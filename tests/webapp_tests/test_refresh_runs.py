@@ -1079,6 +1079,52 @@ def test_grouped_queue_keeps_exact_run_and_initiating_scope(app, client, monkeyp
     registry.clear()
 
 
+def test_maintenance_jobs_do_not_create_or_change_vulnerability_artifacts(app, client, monkeypatch):
+    from src.controllers import refresh_jobs as jobs
+    from src.controllers.operation_queue import _Job, queue
+    from src.controllers.operation_registry import registry
+
+    registry.clear()
+    submitted = []
+    monkeypatch.setattr(type(queue), "submit", lambda self, **kwargs: submitted.append(_Job(**kwargs)))
+    monkeypatch.setattr(jobs, "_run_scorecard_refresh", lambda ctx: ctx.report(1, 1, "Maintenance complete"))
+    maintenance = {"kind": "refresh", "source": "scorecard", "variant_ids": [VARIANT]}
+    epss = {"kind": "refresh", "source": "epss", "ids": [CVE],
+            "options": {"project_id": PROJECT, "variant_id": VARIANT}}
+    with app.app_context():
+        original = create_run({"epss": [CVE]})
+        _change(original, 0.6)
+        finish_source(original, "epss")
+    latest = client.get("/api/refresh-runs/latest").get_json()
+    assert latest["run_id"] == original and latest["changes"]
+
+    try:
+        response = client.post("/api/operations", json={"jobs": [maintenance]})
+        assert response.status_code == 202
+        standalone = response.get_json()["queue_id"]
+        standalone_job = submitted.pop()
+        queue._execute(standalone_job)
+        assert registry.get(standalone_job.op_id)["status"] == "done"
+        assert client.get(f"/api/refresh-runs/{standalone}").status_code == 404
+        assert client.get("/api/refresh-runs/latest").get_json() == latest
+
+        response = client.post("/api/operations", json={"jobs": [epss, maintenance]})
+        assert response.status_code == 202
+        mixed = response.get_json()["queue_id"]
+        with patch.object(jobs, "EPSS_DB") as api:
+            api.return_value.api_get_epss_batch.return_value = {CVE: {"score": 0.8}}
+            queue._execute(submitted[0])
+        before_maintenance = client.get(f"/api/refresh-runs/{mixed}").get_json()
+        assert before_maintenance["status"] == "complete"
+        assert before_maintenance["scope"] == {"project_id": PROJECT, "variant_id": VARIANT}
+        assert before_maintenance["sources"] == ["epss"]
+        queue._execute(submitted[1])
+        assert registry.get(submitted[1].op_id)["status"] == "done"
+        assert client.get(f"/api/refresh-runs/{mixed}").get_json() == before_maintenance
+    finally:
+        registry.clear()
+
+
 @pytest.mark.parametrize("source", ["nvd", "epss"])
 @pytest.mark.parametrize("scope, location", [
     ({"project_id": PROJECT}, "absent"),

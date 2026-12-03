@@ -15,7 +15,7 @@ declare module '@tanstack/react-table' {
 }
 
 // These cells pad themselves so the whole cell stays clickable.
-const unpaddedCellColumnIds = new Set(['id', 'dependencies', 'source_files', 'compiler_flags']);
+const unpaddedCellColumnIds = new Set(['id', 'dependencies', 'source_files', 'compiler_flags', 'maintenance']);
 const leftPinnedColumnIds = new Set(['select-checkbox']);
 const rightPinnedColumnIds = new Set(['actions', 'ai-actions']);
 

@@ -179,6 +179,33 @@ def test_deferred_refresh_is_reserved_with_its_scan_batch(client, ids):
     assert refresh["cancellable"] is True
 
 
+def test_scorecard_refresh_keeps_variant_scope_without_a_vulnerability_run(app, client, ids):
+    from src.controllers.refresh_jobs import run_scorecard_refresh
+    from src.models.refresh_run import RefreshRun
+
+    with patch("src.controllers.operation_queue.OperationQueue.submit") as submit:
+        response = client.post("/api/operations", json={"jobs": [
+            {"kind": "refresh", "source": "scorecard", "variant_ids": [ids["variant_a"]]},
+        ]})
+
+    assert response.status_code == 202
+    payload = response.get_json()
+    operation = payload["operations"][0]
+    assert operation["options"] == {"variant_ids": [ids["variant_a"]], "force": False}
+    assert operation["scope"] == {
+        "project_id": None,
+        "variant_id": None,
+        "variant_ids": [ids["variant_a"]],
+        "variants": [{"variant_id": ids["variant_a"], "project_id": ids["project_id"]}],
+    }
+    job = submit.call_args.kwargs
+    assert job["runner"] is run_scorecard_refresh
+    with app.app_context(), patch("src.controllers.refresh_jobs._run_scorecard_refresh") as runner:
+        job["runner"](job["ctx"])
+        runner.assert_called_once_with(job["ctx"])
+        assert _db.session.get(RefreshRun, payload["queue_id"]) is None
+
+
 def test_scan_options_are_carried_onto_the_operation(client, ids):
     response = client.post("/api/operations", json={"jobs": [
         {"kind": "scan", "source": "nvd", "variant_ids": [ids["variant_a"]],

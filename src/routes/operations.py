@@ -22,6 +22,7 @@ from ..controllers.operation_registry import (
     KIND_REFRESH,
     KIND_SCAN,
     LANE_PIPELINE,
+    is_vulnerability_refresh,
     new_queue_id,
     registry,
 )
@@ -52,11 +53,12 @@ REFRESH_LABELS = {
     "epss": "EPSS",
     "ghsa": "GHSA",
     "euvd": "ENISA EUVD",
+    "scorecard": "OpenSSF Scorecard",
 }
 
 # The order the frontend used to enforce by awaiting each manager in turn.
 SCAN_ORDER = ["grype", "nvd", "osv", "scc"]
-REFRESH_ORDER = ["nvd", "epss", "ghsa", "euvd"]
+REFRESH_ORDER = ["nvd", "epss", "ghsa", "euvd", "scorecard"]
 
 VALID_MODES = ("local", "api")
 MAX_BATCH_OPERATIONS = 100
@@ -271,6 +273,19 @@ def _explicit_refresh_options(
     return {"ids": ids, "mode": mode}
 
 
+def _scorecard_refresh_options(job: dict, options: dict) -> dict:
+    if job.get("ids") is not None:
+        raise _PlanError("scorecard refresh is scoped by variant_ids, not ids")
+    raw_variant_ids = job.get("variant_ids")
+    if not isinstance(raw_variant_ids, list) or not raw_variant_ids:
+        raise _PlanError("scorecard refresh requires variant_ids")
+    variant_ids = [_canonical_variant_id(raw_id) for raw_id in raw_variant_ids]
+    for variant_id in variant_ids:
+        if VariantController.get(uuid_module.UUID(variant_id)) is None:
+            raise _PlanError(f"Variant not found: {variant_id}", status=404)
+    return {"variant_ids": variant_ids, "force": _bool_option(options, "force", False)}
+
+
 def _plan_refresh_job(job: dict) -> List[dict]:
     source = job.get("source")
     if not isinstance(source, str) or source not in REFRESH_JOBS:
@@ -296,8 +311,9 @@ def _plan_refresh_job(job: dict) -> List[dict]:
         if scope["project_id"] and str(variant.project_id) != scope["project_id"]:
             raise _PlanError("variant_id does not belong to project_id")
         scope["project_id"] = str(variant.project_id)
-    if deferred:
-        job_options = _deferred_refresh_options(source, job, mode)
+    if source == "scorecard" or deferred:
+        job_options = (_scorecard_refresh_options(job, options) if source == "scorecard"
+                       else _deferred_refresh_options(source, job, mode))
         scope["variant_ids"] = job_options["variant_ids"]
         variant_scopes: list[dict] = []
         for identifier in job_options["variant_ids"]:
@@ -314,7 +330,6 @@ def _plan_refresh_job(job: dict) -> List[dict]:
                 str(item.id) for item in Variant.get_by_project(uuid_module.UUID(scope["project_id"]))
             ]
         job_options = _explicit_refresh_options(source, job, mode, scoped_variant_ids)
-
     return [{
         "op_id": refresh_op_id(source),
         "kind": KIND_REFRESH,
@@ -323,7 +338,7 @@ def _plan_refresh_job(job: dict) -> List[dict]:
         "lane": LANE_PIPELINE,
         "scope": scope,
         "options": job_options,
-        "runner": run_deferred_refresh if deferred else REFRESH_JOBS[source],
+        "runner": run_deferred_refresh if deferred and source != "scorecard" else REFRESH_JOBS[source],
     }]
 
 
@@ -375,7 +390,7 @@ class _ConflictError(Exception):
 
 def _enqueue(planned: List[dict]) -> Tuple[str, List[dict]]:
     queue_id = new_queue_id()
-    refresh_items = [item for item in planned if item["kind"] == KIND_REFRESH]
+    refresh_items = [item for item in planned if is_vulnerability_refresh(item)]
     if refresh_items:
         from ..helpers.refresh_runs import create_run
         scopes = [item["scope"] for item in refresh_items]

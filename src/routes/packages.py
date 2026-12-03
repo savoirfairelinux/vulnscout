@@ -8,7 +8,10 @@ from flask.typing import ResponseReturnValue
 from sqlalchemy import case, func
 
 from ..extensions import db
-from ..models import Finding, Observation, Package, Scan
+from ..controllers.package_health import package_health, scorecard_enabled
+from ..helpers.active_scans import active_package_ids_for_scans
+from ._scan_helpers import parse_uuid_or_400
+from ..models import Finding, Observation, Package, Project, Scan
 from ..models.sbom_package import SBOMPackage, PackageEvidence
 from ._scan_queries import _package_rows
 from ._evidence_scope import package_evidence, resolve_evidence_scope
@@ -55,6 +58,71 @@ def _historical_package_links(
 
 
 def init_app(app: Flask) -> None:
+
+    @app.route('/api/packages/health')
+    def package_health_index() -> ResponseReturnValue:
+        """Return cached upstream repository and OpenSSF Scorecard data for packages in scope.
+
+        The ``scorecard`` refresh operation fills this cache; unresolved packages are absent.
+
+        OpenAPI:
+        query variant_id uuid optional Scope to one variant.
+        query compare_variant_id uuid optional Also include a compared variant.
+        query project_id uuid optional Scope to a project; explicit variants must belong to it.
+        query variant_ids string optional Comma-separated list of variant IDs.
+        query package_id string optional Return one package string ID, including every Scorecard check.
+        response 200 PackageHealthMap Repository and Scorecard state keyed by package string ID.
+        response 400 Error Missing scope or invalid identifiers.
+        response 404 Error Project or selected variant not found.
+        """
+        from flask import request
+        raw_variant_ids = [value for value in (request.args.get('variant_id'), request.args.get('compare_variant_id'))
+                           if value]
+        raw_variant_ids += [value.strip() for value in (request.args.get('variant_ids') or '').split(',')
+                            if value.strip()]
+        project_id = request.args.get('project_id')
+        if not raw_variant_ids and not project_id:
+            return {"error": "A project or variant scope is required"}, 400
+        scope_args = {}
+        if project_id is not None:
+            project_uuid, err = parse_uuid_or_400(project_id, "project_id")
+            if err:
+                return err
+            if db.session.get(Project, project_uuid) is None:
+                return {"error": "Project not found"}, 404
+            scope_args["project_id"] = project_id
+        # Health is the union of the selected variants, including for pair comparisons.
+        variants: dict[str, None] = {}
+        for raw_id in raw_variant_ids:
+            variant_uuid, err = parse_uuid_or_400(raw_id, "variant_id")
+            if err:
+                return err
+            variants[str(variant_uuid)] = None
+        variant_ids = list(variants)
+        if len(variant_ids) == 1:
+            scope_args["variant_id"] = variant_ids[0]
+        elif variant_ids:
+            scope_args["variant_ids"] = ",".join(variant_ids)
+        scope, scope_error = resolve_evidence_scope(scope_args, historical=False, allow_unscoped_cross_project=True)
+        if scope is None:
+            return scope_error if scope_error is not None else ({"error": "Internal error"}, 500)
+        if project_id is not None and variant_ids and not scope.variants:
+            return {"error": "Variant not found"}, 404
+        scan_ids = scope.scans(scope.active_sboms_by_variant)
+        package_ids = active_package_ids_for_scans(scan_ids)
+        package_filter = request.args.get('package_id')
+        if package_filter:
+            package_ids &= _exact_package_ids(package_filter)
+        health = package_health(package_ids, scan_ids, details=bool(package_filter))
+        names: dict[uuid.UUID, str] = {}
+        health_ids = list(health)
+        for start in range(0, len(health_ids), 500):
+            names.update({package.id: package.string_id for package in db.session.scalars(
+                db.select(Package).where(Package.id.in_(health_ids[start:start + 500])))})
+        return {
+            "enabled": scorecard_enabled(),
+            "packages": {names[package_id]: value for package_id, value in health.items() if package_id in names},
+        }
 
     @app.route('/api/packages')
     def index_pkg() -> ResponseReturnValue:
