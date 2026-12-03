@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY, patch
 
 import pytest
+from flask import Flask
 from sqlalchemy import event, text
 
 from src.bin.webapp import create_app
