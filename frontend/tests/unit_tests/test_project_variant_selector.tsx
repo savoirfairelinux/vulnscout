@@ -176,6 +176,30 @@ describe('ProjectVariantSelector', () => {
         expect(screen.queryByText('Project & Variant')).not.toBeInTheDocument();
     });
 
+    test('exposes the trigger as a named disclosure followed by its labelled panel', async () => {
+        const user = userEvent.setup();
+        render(<ProjectVariantSelector defaultProject={PROJECTS[0]} onApply={jest.fn()} />);
+        const trigger = await screen.findByRole('button', { name: 'Project: ProjectAlpha, All variants' });
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+        await user.click(trigger);
+        const panel = screen.getByRole('group', { name: 'Project & Variant' });
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        expect(trigger).toHaveAttribute('aria-controls', panel.id);
+        expect(trigger.nextElementSibling).toBe(panel);
+        expect(screen.getByRole('combobox', { name: 'Project' })).toBeInTheDocument();
+        expect(await screen.findByRole('group', { name: 'Variants' })).toBeInTheDocument();
+
+        await user.click(screen.getByRole('radio', { name: 'Compare variants' }));
+        expect(screen.getByRole('combobox', { name: 'Base variant' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Compare variant' })).toBeInTheDocument();
+
+        screen.getByRole('combobox', { name: 'Project' }).focus();
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('group', { name: 'Project & Variant' })).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+    });
+
     // -----------------------------------------------------------------------
     // Project and variant lists in the panel
     // -----------------------------------------------------------------------

@@ -1,5 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useRef, useEffect, useId } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLayerGroup, faChevronDown, faSort } from '@fortawesome/free-solid-svg-icons';
 import Projects from '../handlers/project';
@@ -47,6 +46,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
     const [isOpen, setIsOpen] = useState(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLFieldSetElement>(null);
+    const ids = useId();
 
     const [projects, setProjects] = useState<Project[]>([]);
     const [variants, setVariants] = useState<Variant[]>([]);
@@ -252,7 +252,9 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
     // Close on Escape
     useEffect(() => {
         function handleEscape(event: KeyboardEvent) {
-            if (event.key === 'Escape' && !applyPendingRef.current) setIsOpen(false);
+            if (event.key !== 'Escape' || applyPendingRef.current) return;
+            if (panelRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
+            setIsOpen(false);
         }
         if (isOpen) {
             document.addEventListener('keydown', handleEscape);
@@ -282,6 +284,8 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                 setAppliedLabel(label);
                 applyScope(scope);
             }
+            // The panel unmounts with focus on Apply; keep focus on its trigger.
+            buttonRef.current?.focus();
             setIsOpen(false);
         };
         const result = onApply(...args, draftIncludeOutdated, evidenceOnly);
@@ -366,6 +370,11 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     if (!isOpen) setDraftEvidence(null);
                     setIsOpen(!isOpen);
                 }}
+                aria-label={appliedProject
+                    ? `Project: ${appliedProject}, ${appliedLabel || 'All variants'}`
+                    : 'Select Project'}
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? `${ids}-panel` : undefined}
                 className={[
                     'flex items-center h-full px-4 py-2',
                     bgHoverColor,
@@ -385,9 +394,11 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                 <FontAwesomeIcon icon={faChevronDown} className="text-xs" />
             </button>
 
-            {isOpen && createPortal(
+            {isOpen && (
                 <fieldset
                     ref={panelRef}
+                    id={`${ids}-panel`}
+                    aria-labelledby={`${ids}-title`}
                     disabled={applyPending}
                     className="fixed z-[9999] bg-cyan-900 text-neutral-50 border border-cyan-700 rounded-lg shadow-xl p-4 w-72 min-w-0 overflow-y-auto"
                     style={{
@@ -396,13 +407,14 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                         maxHeight: `calc(100dvh - ${panelPosition.top + 8}px)`,
                     }}
                 >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300 mb-3">
+                    <p id={`${ids}-title`} aria-hidden="true" className="text-xs font-semibold uppercase tracking-wide text-cyan-300 mb-3">
                         Project &amp; Variant
                     </p>
 
                     {/* Project select */}
-                    <label className="block text-sm mb-1">Project</label>
+                    <label htmlFor={`${ids}-project`} className="block text-sm mb-1">Project</label>
                     <select
+                        id={`${ids}-project`}
                         value={selectedProjectId}
                         onChange={e => {
                             pendingRestoreRef.current = null;
@@ -418,7 +430,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     </select>
 
                     {/* Mode selector — exclusive choice */}
-                    <div className="flex flex-col gap-1.5 mb-3">
+                    <div role="radiogroup" aria-label="Variant mode" className="flex flex-col gap-1.5 mb-3">
                         <label className="flex items-center gap-2 text-sm cursor-pointer">
                             <input
                                 type="radio"
@@ -447,7 +459,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     {mode === 'select' && (
                         <div className="border-t border-cyan-700 pt-3 mb-4">
                             <div className="flex items-center justify-between mb-1">
-                                <label className="block text-sm">Variants</label>
+                                <span id={`${ids}-variants`} aria-hidden="true" className="block text-sm">Variants</span>
                                 <button
                                     type="button"
                                     onClick={() => setSelectedVariantIds(
@@ -459,7 +471,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                     {allSelected ? 'Clear all' : 'Select all'}
                                 </button>
                             </div>
-                            <div className="max-h-44 overflow-y-auto rounded border border-cyan-600 bg-cyan-800 p-2 flex flex-col gap-1">
+                            <div role="group" aria-labelledby={`${ids}-variants`} className="max-h-44 overflow-y-auto rounded border border-cyan-600 bg-cyan-800 p-2 flex flex-col gap-1">
                                 {!selectedProjectId && (
                                     <span className="text-xs text-cyan-300">Select a project first</span>
                                 )}
@@ -493,7 +505,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     {/* Compare variants mode */}
                     {mode === 'compare' && (
                         <div className="border-t border-cyan-700 pt-3 mb-4">
-                            <div className="flex flex-col gap-1.5 mb-3">
+                            <div role="radiogroup" aria-label="Comparison" className="flex flex-col gap-1.5 mb-3">
                                 {([
                                     { value: 'difference', symbol: 'Exclusion', desc: 'Only present in compared variant' },
                                     { value: 'intersection', symbol: 'Intersection', desc: 'common to both variants' },
@@ -512,8 +524,9 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                     </label>
                                 ))}
                             </div>
-                            <label className="block text-sm mb-1">Base variant</label>
+                            <label htmlFor={`${ids}-base`} className="block text-sm mb-1">Base variant</label>
                             <select
+                                id={`${ids}-base`}
                                 value={compareBaseVariantId}
                                 onChange={e => setCompareBaseVariantId(e.target.value)}
                                 disabled={!selectedProjectId}
@@ -523,8 +536,9 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                     <option key={v.id} value={v.id}>{v.name}</option>
                                 ))}
                             </select>
-                            <label className="block text-sm mb-1">Compare variant</label>
+                            <label htmlFor={`${ids}-compare`} className="block text-sm mb-1">Compare variant</label>
                             <select
+                                id={`${ids}-compare`}
                                 value={selectedCompareVariantId}
                                 onChange={e => setSelectedCompareVariantId(e.target.value)}
                                 disabled={!compareBaseVariantId}
@@ -553,7 +567,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
 
                     <div className="border-t border-cyan-700 pt-3 mb-4">
                         <div className="relative mb-1 flex items-center gap-2 text-sm">
-                            <span>Evidence mode</span>
+                            <span aria-hidden="true">Evidence mode</span>
                             <HelpPopover ariaLabel="Evidence mode help" role="tooltip" className="!static"
                                 surfaceClassName="!inset-x-0 !bottom-full !top-auto !mb-2 !mt-0 !w-full">
                                 <p>Applies to evidence in Vulnerabilities, SBOM, and Metrics.</p>
@@ -591,8 +605,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     >
                         Apply
                     </button>
-                </fieldset>,
-                document.body
+                </fieldset>
             )}
         </>
     );

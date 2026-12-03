@@ -256,7 +256,7 @@ function renderExplorerWithSelector(path: string) {
 }
 
 function openScopeSelector(name = 'Default Project') {
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name} `) }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Project: ${name},`) }));
 }
 
 function evidenceButton(name: 'Current' | 'Ever observed') {
@@ -488,7 +488,7 @@ describe('Explorer saved-scope validation', () => {
         renderExplorerWithSelector(ROUTES.scans);
         const current = () => evidenceButton('Current');
         const everObserved = () => evidenceButton('Ever observed');
-        await screen.findByRole('button', { name: /^Default Project / });
+        await screen.findByRole('button', { name: /^Project: Default Project,/ });
         openScopeSelector();
         expect(current()).toHaveAttribute('aria-pressed', 'true');
         expect(everObserved()).toHaveAttribute('aria-pressed', 'false');
@@ -547,7 +547,7 @@ describe('Explorer saved-scope validation', () => {
             ? [{ id: 'v9', name: 'Other Variant', project_id: 'p2' }]
             : defaultVariants);
         renderExplorerWithSelector(ROUTES.vulnerabilities);
-        await screen.findByRole('button', { name: /^Default Project / });
+        await screen.findByRole('button', { name: /^Project: Default Project,/ });
         openScopeSelector();
         fireEvent.change(screen.getByRole('combobox'), { target: { value: 'p2' } });
         await screen.findByRole('checkbox', { name: 'Other Variant' });
@@ -561,7 +561,7 @@ describe('Explorer saved-scope validation', () => {
         expect(apply).toBeDisabled();
         expect(Config.setFrontendScope).not.toHaveBeenCalled();
         expect(screen.getByTestId('vulnerability-evidence-mode')).toHaveTextContent('current');
-        expect(screen.getByRole('button', { name: /^Default Project / })).toBeVisible();
+        expect(screen.getByRole('button', { name: /^Project: Default Project,/ })).toBeVisible();
         await act(async () => rejectPackages(new Error('Unavailable')));
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to load historical evidence');
         expect(apply).toBeEnabled();
@@ -581,7 +581,7 @@ describe('Explorer saved-scope validation', () => {
         mockProjectsList.mockResolvedValue([SERVER_CONFIG.project]);
         mockVariantsList.mockResolvedValue(defaultVariants);
         renderExplorerWithSelector(ROUTES.ai);
-        await screen.findByRole('button', { name: /^Default Project / });
+        await screen.findByRole('button', { name: /^Project: Default Project,/ });
         fireEvent.click(screen.getByRole('button', { name: 'make dirty' }));
         openScopeSelector();
         fireEvent.click(evidenceButton('Ever observed'));
@@ -605,7 +605,7 @@ describe('Explorer saved-scope validation', () => {
         async tab => {
             mockGetFrontendScope.mockReturnValue(null);
             renderExplorerWithSelector(ROUTES[tab]);
-            await screen.findByRole('button', { name: /^Default Project / });
+            await screen.findByRole('button', { name: /^Project: Default Project,/ });
             openScopeSelector();
             const variants = screen.getByRole('radio', { name: 'Select Variants' });
             const current = evidenceButton('Current');
@@ -639,7 +639,7 @@ describe('Explorer saved-scope validation', () => {
         const enrichment = jest.spyOn(Packages, 'enrich_with_vulns').mockImplementation(rows => rows);
         try {
             renderExplorerWithSelector(ROUTES.packages);
-            await screen.findByRole('button', { name: /^Default Project / });
+            await screen.findByRole('button', { name: /^Project: Default Project,/ });
             fireEvent.click(screen.getByRole('button', { name: button }));
             expect(screen.getByTestId('vuln-filter-value')).toHaveTextContent('pkg-1');
             const ids = () => screen.getByTestId('drilled-finding-ids').textContent;
@@ -684,7 +684,7 @@ describe('Explorer saved-scope validation', () => {
             mockGetFrontendScope.mockReturnValue(null);
             mockVariantsList.mockResolvedValue(defaultVariants);
             renderExplorerWithSelector(ROUTES.packages);
-            await screen.findByRole('button', { name: /^Default Project / });
+            await screen.findByRole('button', { name: /^Project: Default Project,/ });
             openScopeSelector();
             const historical = evidenceButton('Ever observed');
             fireEvent.click(historical);
