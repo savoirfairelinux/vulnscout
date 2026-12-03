@@ -91,7 +91,7 @@ describe('ConfirmationModal', () => {
         render(<ConfirmationModal {...defaultProps} />);
 
         // ACT
-        const closeButton = screen.getByRole('button', { name: /close modal/i });
+        const closeButton = screen.getByRole('button', { name: 'Close dialog' });
         await user.click(closeButton);
 
         // ASSERT
@@ -205,7 +205,7 @@ describe('ConfirmationModal', () => {
         expect(modal).toBeInTheDocument();
         expect(modal).toHaveAttribute('tabIndex', '-1');
         
-        const closeButton = screen.getByRole('button', { name: /close modal/i });
+        const closeButton = screen.getByRole('button', { name: 'Close dialog' });
         expect(closeButton).toBeInTheDocument();
     });
 

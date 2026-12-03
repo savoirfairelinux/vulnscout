@@ -1830,7 +1830,6 @@ type PendingAiEditTransition =
             size="fullscreen"
             titleId="vulnerability_modal_title"
             onClose={handleClose}
-            closeLabel="Close modal"
             closeDisabled={aiEditSaving}
             closeOnEscape={false}
             closeOnPanel={true}

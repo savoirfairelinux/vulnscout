@@ -3476,7 +3476,7 @@ describe('Vulnerability Modal', () => {
             await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
             await user.type(within(aiPanel()).getByPlaceholderText(/Free text notes/), ' revised');
             await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
-            const controls = ['Close', 'Close modal', 'Previous vulnerability', 'Next vulnerability']
+            const controls = ['Close', 'Close dialog', 'Previous vulnerability', 'Next vulnerability']
                 .map(name => screen.getByRole('button', { name }));
             for (const control of controls) {
                 expect(control).toBeDisabled();

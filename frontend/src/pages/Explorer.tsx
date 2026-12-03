@@ -586,9 +586,12 @@ function Explorer() {
     }, [agentDocked]);
 
     useEffect(() => {
-        const background = [mainContent.current, navigation.current];
-        background.forEach(element => { if (element) element.inert = agentOpen && agentOverlay; });
-        return () => { background.forEach(element => { if (element) element.inert = false; }); };
+        if (!agentOpen || !agentOverlay) return;
+        // Leave elements an open dialog already made inert to that dialog.
+        const background = [mainContent.current, navigation.current]
+            .filter((element): element is HTMLElement => element !== null && !element.hasAttribute('inert'));
+        background.forEach(element => element.setAttribute('inert', ''));
+        return () => background.forEach(element => element.removeAttribute('inert'));
     }, [agentOpen, agentOverlay]);
 
     useEffect(() => {
@@ -893,7 +896,7 @@ function Explorer() {
                 </Routes>
             </div>
             </main>
-            {(agentOpen || agentMounted) && <aside ref={agentPanel} id="agent-panel" tabIndex={-1} role={agentOverlay ? 'dialog' : 'complementary'} aria-modal={agentOverlay && agentOpen ? true : undefined} aria-label="Agent chat" hidden={!agentOpen} onKeyDown={event => {
+            {(agentOpen || agentMounted) && <aside ref={agentPanel} id="agent-panel" data-modal-companion tabIndex={-1} role={agentOverlay ? 'dialog' : 'complementary'} aria-modal={agentOverlay && agentOpen ? true : undefined} aria-label="Agent chat" hidden={!agentOpen} onKeyDown={event => {
                 if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
                 if (event.key === 'Escape') {
                     event.preventDefault();

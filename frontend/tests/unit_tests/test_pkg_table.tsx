@@ -709,7 +709,7 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: 'Package dependencies' })).toBeTruthy();
             expect(await within(await screen.findByRole('complementary', { name: 'Package inspector' }))
                 .findByRole('heading', { name: packages[0].id })).toBeTruthy();
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             expect(screen.queryByRole('dialog')).toBeNull();
             expectScopedDependencyRequests(fetch);
         } finally {
@@ -733,7 +733,7 @@ describe('Packages Table', () => {
                 expect(await within(await screen.findByRole('complementary', { name: 'Package inspector' }))
                     .findByRole('heading', { name: packages[1].id })).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expectScopedDependencyRequests(fetch);
         } finally {
@@ -806,13 +806,13 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: `Compiler flags and defines: ${packages[0].id}` })).toBeTruthy();
             expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
             expect(detailRequests()).toHaveLength(1);
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             for (const key of ['{Enter}', ' ']) {
                 compilerButton.focus();
                 await user.keyboard(key);
                 expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expect(detailRequests()).toHaveLength(3);
             expect(JSON.parse(window.localStorage.getItem(key)!)).toContain('Compiler Flags');
@@ -923,13 +923,13 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: `Compiler flags and defines: ${packages[0].id}` })).toBeTruthy();
             expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
             expect(detailRequests()).toHaveLength(1);
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             for (const key of ['{Enter}', ' ']) {
                 compilerButton.focus();
                 await user.keyboard(key);
                 expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expect(detailRequests()).toHaveLength(3);
             expect(JSON.parse(window.localStorage.getItem(key)!)).toContain('Compiler Flags');

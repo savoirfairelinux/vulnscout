@@ -42,7 +42,7 @@ describe("ModalShell", () => {
 
         fireEvent.keyDown(document, { key: "Escape" });
         fireEvent.mouseDown(screen.getByTestId("modal-backdrop"));
-        await user.click(screen.getByRole("button", { name: "Close modal" }));
+        await user.click(screen.getByRole("button", { name: "Close dialog" }));
 
         expect(defaultProps.onClose).toHaveBeenCalledTimes(3);
     });
@@ -81,7 +81,7 @@ describe("ModalShell", () => {
         );
 
         const dialog = screen.getByRole("dialog");
-        const first = screen.getByRole("button", { name: "Close modal" });
+        const first = screen.getByRole("button", { name: "Close dialog" });
         const last = screen.getByRole("button", { name: "Last" });
         expect(dialog).toHaveFocus();
         expect(document.body).toHaveStyle({ overflow: "hidden" });
@@ -97,6 +97,44 @@ describe("ModalShell", () => {
         expect(opener).toHaveFocus();
         expect(document.body).not.toHaveStyle({ overflow: "hidden" });
         opener.remove();
+    });
+
+    test("makes the rest of the page inert while open, except companion regions", () => {
+        const onClose = jest.fn();
+        const { rerender } = render(
+            <div>
+                <nav aria-label="Main"><a href="/sbom">SBOM</a></nav>
+                <main>
+                    <p>Page content</p>
+                    <ModalShell {...defaultProps} onClose={onClose}><button type="button">Inside</button></ModalShell>
+                </main>
+                <aside data-modal-companion><button type="button">Companion</button></aside>
+            </div>
+        );
+
+        expect(screen.getByRole("navigation", { hidden: true })).toHaveAttribute("inert");
+        expect(screen.getByText("Page content")).toHaveAttribute("inert");
+        expect(screen.getByRole("dialog").closest("[inert]")).toBeNull();
+        const companion = screen.getByRole("button", { name: "Companion" });
+        expect(companion.closest("[inert]")).toBeNull();
+
+        companion.focus();
+        fireEvent.keyDown(companion, { key: "Tab" });
+        fireEvent.keyDown(companion, { key: "Escape" });
+        expect(companion).toHaveFocus();
+        expect(onClose).not.toHaveBeenCalled();
+
+        rerender(
+            <div>
+                <nav aria-label="Main"><a href="/sbom">SBOM</a></nav>
+                <main>
+                    <p>Page content</p>
+                    <ModalShell {...defaultProps} isOpen={false} onClose={onClose}>Content</ModalShell>
+                </main>
+                <aside data-modal-companion><button type="button">Companion</button></aside>
+            </div>
+        );
+        expect(document.querySelector("[inert]")).toBeNull();
     });
 
     test("keeps the focus lifecycle stable when onClose changes", () => {
@@ -138,7 +176,8 @@ describe("ModalShell", () => {
         expect(screen.getByRole("dialog")).toHaveClass("max-w-3xl");
         expect(screen.getByRole("dialog")).toHaveClass("border-neutral-700", "bg-neutral-900");
         expect(screen.getByText("Content")).toHaveClass("custom-content", "overflow-y-auto");
-        expect(screen.getByRole("contentinfo")).toHaveClass("border-neutral-700", "bg-neutral-950/60");
+        expect(screen.getByRole("button", { name: "Save" }).parentElement).toHaveClass("border-neutral-700", "bg-neutral-950/60");
+        expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
     });
 
     test("renders the fullscreen preset", () => {
@@ -157,7 +196,7 @@ describe("ModalShell", () => {
         const region = screen.getByRole("region");
         expect(region).toHaveClass("max-w-none", "border-neutral-700", "bg-neutral-900");
         expect(region).not.toHaveClass("[&_.text-sm]:!text-lg", "[&_input]:h-5");
-        expect(screen.getByRole("contentinfo")).toHaveClass("px-6", "py-3");
+        expect(screen.getByRole("button", { name: "Next" }).parentElement).toHaveClass("px-6", "py-3");
     });
 
     test("renders standardized modal actions", () => {

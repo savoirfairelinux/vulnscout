@@ -1071,7 +1071,7 @@ describe("Settings scoped project and variant views", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Analyze empty scans/ }));
     expect(await screen.findByRole("list", { name: "Empty scans deletion plan" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "Empty scans deletion plan" })).not.toBeInTheDocument());
   });
 

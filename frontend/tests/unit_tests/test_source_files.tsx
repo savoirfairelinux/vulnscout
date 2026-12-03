@@ -88,7 +88,7 @@ test('details expose paths, hashes, source documents, and build evidence with fi
     expect(screen.getByText('No recorded files match these filters.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(screen.getByRole('button', { name: /Inspect lib\/listed.c/ })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close modal' }));
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(close).toHaveBeenCalled();
     expect(load).toHaveBeenCalledWith(pkg.id, 'variant', undefined, undefined, undefined, undefined);
 });
