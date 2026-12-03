@@ -10,16 +10,22 @@ the same JSON schema.
 from __future__ import annotations
 
 import datetime
+from typing import cast
+
+from ..helpers.fixs_scrapper import FixsScrapper, NvdCve
+
+
+def _configurations(cve: dict) -> list[dict]:
+    configurations = cve.get("configurations", [])
+    if isinstance(configurations, dict):
+        return [configurations]
+    if not isinstance(configurations, list):
+        return []
+    return [configuration for configuration in configurations if isinstance(configuration, dict)]
 
 
 def extract_affected_cpes(cve: dict) -> list[str]:
     """Return deduplicated vulnerable CPE criteria from NVD configurations."""
-    configurations = cve.get("configurations", [])
-    if isinstance(configurations, dict):
-        configurations = [configurations]
-    if not isinstance(configurations, list):
-        return []
-
     affected_cpes: list[str] = []
 
     def visit_nodes(nodes: object) -> None:
@@ -36,9 +42,8 @@ def extract_affected_cpes(cve: dict) -> list[str]:
                     affected_cpes.append(criteria)
             visit_nodes(node.get("nodes", []))
 
-    for configuration in configurations:
-        if isinstance(configuration, dict):
-            visit_nodes(configuration.get("nodes", []))
+    for configuration in _configurations(cve):
+        visit_nodes(configuration.get("nodes", []))
     return affected_cpes
 
 
@@ -126,6 +131,8 @@ def extract_cve_details(cve: dict) -> dict:
             if val and val not in weaknesses:
                 weaknesses.append(val)
 
+    fixes = FixsScrapper()
+    fixes.search_in_nvd({"cve": cast(NvdCve, {**cve, "configurations": _configurations(cve)})})
     return {
         "description": description,
         "status": severity,
@@ -140,6 +147,8 @@ def extract_cve_details(cve: dict) -> dict:
         "weaknesses": weaknesses or None,
         "cpes": extract_affected_cpes(cve),
         "nvd_last_modified": cve.get("lastModified"),
+        "patch_url": api_references_filter_patches(cve.get("references", [])),
+        "versions_data": fixes.list_per_packages(),
     }
 
 

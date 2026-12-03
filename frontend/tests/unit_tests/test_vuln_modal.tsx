@@ -7,7 +7,7 @@ import "@testing-library/jest-dom";
 import React from 'react';
 
 import type { Vulnerability } from "../../src/handlers/vulnerabilities";
-import Vulnerabilities from "../../src/handlers/vulnerabilities";
+import Vulnerabilities, { asVulnerability } from "../../src/handlers/vulnerabilities";
 import Assessments from "../../src/handlers/assessments";
 import type { Assessment } from "../../src/handlers/assessments";
 import Iso8601Duration from '../../src/handlers/iso8601duration';
@@ -17,6 +17,10 @@ import { __resetAgentQueue, __setEventSourceFactory } from '../../src/handlers/a
 import AssessmentReviews from "../../src/handlers/assessmentReviews";
 import { AGENT_WRITE_EVENT } from '../../src/types/agent';
 import type { AssessmentReview } from "../../src/handlers/assessmentReviews";
+import VulnerabilityRefreshRun from "../../src/handlers/vulnerabilityRefreshRun";
+import Operations from "../../src/handlers/operations";
+import * as OperationStore from "../../src/handlers/operationStore";
+import type { Operation } from "../../src/types/operation";
 
 
 describe('Vulnerability Modal', () => {
@@ -4178,25 +4182,8 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         simplified_status: 'Pending Assessment',
     };
 
-    type ProviderResponse = { status: number; body: object };
-    const success = (payload: object = updatedVulnPayload): ProviderResponse => ({ status: 200, body: { vulnerabilities: [payload] } });
-    const failure = (body: object = {}): ProviderResponse => ({ status: 503, body });
-    const refreshResponse = (nvd = success(), epss = success(), euvd = success()) =>
-        JSON.stringify({ results: { nvd, epss, euvd } });
-
-    beforeEach(() => {
-        jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue({
-            ...vulnerability,
-            texts: updatedVulnPayload.texts,
-            severity: updatedVulnPayload.severity,
-        });
-    });
-
-    afterEach(() => {
-        jest.mocked(Vulnerabilities.getDetails).mockRestore();
-    });
-
     test.each([
+        { variantId: undefined, projectId: undefined, includeOutdated: false },
         { variantId: 'variant-a', projectId: 'project-a', includeOutdated: false },
         { variantId: undefined, projectId: 'project-a', includeOutdated: false },
         { variantId: 'variant-a', projectId: 'project-a', includeOutdated: true },
@@ -4241,337 +4228,310 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
             data_updated_at: '2026-11-10T12:00:00Z',
             severity: { severity: 'critical', min_score: 8.1, max_score: 9.8, cvss: [customCvss] },
         };
-        jest.mocked(Vulnerabilities.getDetails).mockResolvedValue(details);
+        const getDetails = jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue(details);
         fetchMock.resetMocks();
-        fetchMock.mockResponse(async request => ({
-            body: request.url.includes('/refresh?')
-                ? (includeOutdated
-                    ? refreshResponse(success(), { status: 200, body: { vulnerabilities: [], outcome: 'no_record' } })
-                    : refreshResponse())
-                : JSON.stringify([]),
-        }));
+        fetchMock.mockResponse(JSON.stringify([]));
+        const operations = ['nvd', 'epss'].map(source => ({
+            op_id: `refresh:${source}`, source, status: 'done',
+        })) as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'metadata', operations });
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockResolvedValue(operations);
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            run_id: 'metadata', scope: { project_id: projectId ?? null, variant_id: variantId ?? null },
+            sources: ['nvd', 'epss'], source_status: { nvd: 'complete', epss: 'complete' }, status: 'complete',
+            started_at: '2026-01-01', finished_at: '2026-01-01',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            coverage: [
+                { source: 'nvd', vuln_id: vulnerability.id, status: 'complete', error: null },
+                { source: 'epss', vuln_id: vulnerability.id, status: includeOutdated ? 'no_record' : 'complete', error: null },
+            ],
+        });
         const patchVuln = jest.fn();
         const { rerender } = render(<VulnModal vuln={scopedVuln} variantId={variantId} projectId={projectId} includeOutdated={includeOutdated}
             onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
 
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        await waitFor(() => expect(patchVuln).toHaveBeenCalledTimes(1));
-        const refreshCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/refresh?'));
-        expect(refreshCalls).toHaveLength(1);
-        const refreshUrl = new URL(String(refreshCalls[0][0]), 'http://localhost');
-        expect(refreshUrl.searchParams.get('project_id')).toBe(projectId);
-        expect(refreshUrl.searchParams.get('variant_id')).toBe(variantId ?? null);
-        if (includeOutdated) {
-            expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId, undefined, undefined, true);
-            expect(screen.getByText('EPSS returned no record.')).toBeInTheDocument();
-        } else {
-            expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId);
+        try {
+            await userEvent.setup().click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await waitFor(() => expect(patchVuln).toHaveBeenCalledTimes(1));
+            expect(enqueue).toHaveBeenCalledWith(['nvd', 'epss'].map(source => ({
+                kind: 'refresh', source, ids: [vulnerability.id],
+                options: {
+                    mode: 'api', refresh_type: 'individual',
+                    ...(projectId ? { project_id: projectId } : {}), ...(variantId ? { variant_id: variantId } : {}),
+                },
+            })));
+            if (includeOutdated) {
+                expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId, undefined, undefined, true);
+                expect(screen.getByText('EPSS returned no record.')).toBeInTheDocument();
+            } else {
+                expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId);
+            }
+            const refreshed = patchVuln.mock.calls[0][1](scopedVuln) as Vulnerability;
+            expect(refreshed).toEqual({
+                ...scopedVuln,
+                aliases: details.aliases,
+                related_vulnerabilities: details.related_vulnerabilities,
+                texts: details.texts,
+                urls: details.urls,
+                cpes: details.cpes,
+                published: details.published,
+                nvd_fetched_at: details.nvd_fetched_at,
+                ghsa_fetched_at: undefined,
+                data_fetched_at: details.data_fetched_at,
+                data_updated_at: details.data_updated_at,
+                severity: details.severity,
+                epss: includeOutdated ? scopedVuln.epss : updatedVulnPayload.epss,
+            });
+            rerender(<VulnModal vuln={refreshed} variantId={variantId} projectId={projectId} includeOutdated={includeOutdated}
+                onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
+            expect(screen.getByText('Fresh scoped description')).toBeInTheDocument();
+            expect(screen.getByText(includeOutdated ? 'NVD Updated' : 'Updated')).toBeInTheDocument();
+            expect(screen.queryByText('other-project@2')).not.toBeInTheDocument();
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); exact.mockRestore(); getDetails.mockRestore();
         }
-        const refreshed = patchVuln.mock.calls[0][1](scopedVuln) as Vulnerability;
-        expect(refreshed).toEqual({
-            ...scopedVuln,
-            aliases: details.aliases,
-            related_vulnerabilities: details.related_vulnerabilities,
-            texts: details.texts,
-            urls: details.urls,
-            cpes: details.cpes,
-            published: details.published,
-            nvd_fetched_at: details.nvd_fetched_at,
-            ghsa_fetched_at: undefined,
-            data_fetched_at: details.data_fetched_at,
-            data_updated_at: details.data_updated_at,
-            severity: details.severity,
-            epss: includeOutdated ? scopedVuln.epss : updatedVulnPayload.epss,
-        });
-        rerender(<VulnModal vuln={refreshed} variantId={variantId} projectId={projectId} includeOutdated={includeOutdated}
-            onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-        expect(screen.getByText('Fresh scoped description')).toBeInTheDocument();
-        expect(screen.getByText(includeOutdated ? 'NVD, ENISA EUVD Updated' : 'Updated')).toBeInTheDocument();
-        expect(screen.queryByText('other-project@2')).not.toBeInTheDocument();
-    });
-
-    test('reports detail reload errors while retaining successful EPSS and EUVD updates', async () => {
-        jest.mocked(Vulnerabilities.getDetails).mockRejectedValue(new Error('HTTP 503'));
-        fetchMock.resetMocks();
-        fetchMock.mockResponse(async request => ({
-            body: request.url.includes('/refresh?') ? refreshResponse() : JSON.stringify([]),
-        }));
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
-            appendCVSS={() => null} patchVuln={patchVuln} />);
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        expect(await screen.findByText(/Failed to load refreshed vulnerability details: Error: HTTP 503/)).toBeInTheDocument();
-        expect(screen.getByText('EPSS, ENISA EUVD Updated')).toBeInTheDocument();
-        expect(screen.queryByText('Updated')).not.toBeInTheDocument();
-        expect(patchVuln.mock.calls[0][1](vulnerability)).toEqual(expect.objectContaining({
-            texts: vulnerability.texts, severity: vulnerability.severity, epss: updatedVulnPayload.epss,
-        }));
-    });
-
-    test('shows no provider record separately from an individual refresh failure', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponse(async request => ({
-            body: request.url.includes('/refresh?')
-                ? refreshResponse({ status: 200, body: { vulnerabilities: [], outcome: 'no_record' } }, failure(), success())
-                : JSON.stringify([]),
-        }));
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
-            appendCVSS={() => null} patchVuln={jest.fn()} />);
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        expect(await screen.findByText('NVD returned no record.')).toBeInTheDocument();
-        expect(screen.getByText(/EPSS API unavailable/)).toBeInTheDocument();
-        expect(screen.queryByText(/NVD API unavailable/)).not.toBeInTheDocument();
-    });
-
-    test('applies refreshed ENISA EUVD and EU KEV data to the modal', async () => {
-        const euvd = {
-            id: 'EUVD-2010-0001', known_exploited: true, sources: ['CISA'], date_added: '2026-11-01',
-            url: 'https://euvd.enisa.europa.eu/vulnerability/EUVD-2010-0001',
-        };
-        fetchMock.resetMocks();
-        fetchMock.mockResponse(async request => {
-            if (request.url.includes('/refresh?')) return { body: refreshResponse(failure(), success(), success({
-                ...updatedVulnPayload, aliases: [euvd.id], euvd, euvd_fetched_at: '2026-11-11T10:00:00Z',
-            })) };
-            return { body: JSON.stringify([]) };
-        });
-        const patchVuln = jest.fn();
-        const { rerender } = render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
-            appendCVSS={() => null} patchVuln={patchVuln} />);
-        expect(screen.queryByText('EU KEV — Known Exploited')).not.toBeInTheDocument();
-
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        await waitFor(() => expect(patchVuln).toHaveBeenCalledTimes(1));
-        const refreshed = patchVuln.mock.calls[0][1](vulnerability) as Vulnerability;
-        expect(refreshed).toEqual(expect.objectContaining({
-            aliases: [euvd.id], euvd, euvd_fetched_at: '2026-11-11T10:00:00Z',
-            texts: vulnerability.texts, packages: vulnerability.packages,
-        }));
-        expect(screen.getByText('EPSS, ENISA EUVD Updated')).toBeInTheDocument();
-
-        rerender(<VulnModal vuln={refreshed} onClose={() => {}} appendAssessment={() => {}}
-            appendCVSS={() => null} patchVuln={patchVuln} />);
-        expect(screen.getByRole('link', { name: euvd.id })).toHaveAttribute('href', euvd.url);
-        expect(screen.getByText('EU KEV — Known Exploited')).toBeInTheDocument();
-    });
-
-    test('reports an ENISA EUVD refresh failure while keeping NVD and EPSS updates', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponse(async request => {
-            return { body: request.url.includes('/refresh?')
-                ? refreshResponse(success(), success(), failure()) : JSON.stringify([]) };
-        });
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
-            appendCVSS={() => null} patchVuln={() => {}} />);
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        expect(await screen.findByText('NVD, EPSS Updated')).toBeInTheDocument();
-        expect(screen.getByText(/ENISA EUVD unavailable/)).toBeInTheDocument();
     });
 
     test('refresh button renders in header when not readOnly', () => {
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        expect(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD')).toBeInTheDocument();
+        expect(screen.getByTitle('Refresh from NVD & EPSS')).toBeInTheDocument();
     });
 
     test('refresh button is not rendered in readOnly mode', () => {
         render(<VulnModal vuln={vulnerability} readOnly={true} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        expect(screen.queryByTitle('Refresh from NVD, EPSS & ENISA EUVD')).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Refresh from NVD & EPSS')).not.toBeInTheDocument();
     });
 
-    test('calls patchVuln with updated vulnerability on successful refresh', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse());
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledWith(vulnerability.id, expect.any(Function));
+    test.each(['done', 'cancelled'] as const)('reports exact coverage for a %s GHSA operation', async status => {
+        const vuln = { ...vulnerability, id: 'GHSA-abcd-1234-efgh' };
+        const operations = [{ op_id: 'refresh:ghsa', source: 'ghsa', status }] as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'ghsa', operations });
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockResolvedValue(operations);
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            run_id: 'ghsa', scope: { project_id: null, variant_id: null }, sources: ['ghsa'],
+            source_status: { ghsa: status === 'done' ? 'complete' : 'incomplete' },
+            status: status === 'done' ? 'complete' : 'incomplete',
+            started_at: '2026-01-01', finished_at: '2026-01-01',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            coverage: [{
+                source: 'ghsa', vuln_id: vuln.id.toUpperCase(), status: status === 'done' ? 'complete' : 'cancelled', error: null,
+            }],
         });
+        const details = jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue(vuln);
+        try {
+            const patchVuln = jest.fn();
+            render(<VulnModal vuln={vuln} onClose={() => {}} appendAssessment={() => {}}
+                appendCVSS={() => null} patchVuln={patchVuln} />);
+            await userEvent.click(screen.getByTitle('Refresh from GitHub Advisory Database'));
+            expect(enqueue).toHaveBeenCalledWith([{
+                kind: 'refresh', source: 'ghsa', ids: [vuln.id], options: { mode: 'api', refresh_type: 'individual' },
+            }]);
+            if (status === 'done') {
+                expect(await screen.findByText('Updated')).toBeInTheDocument();
+                expect(patchVuln).toHaveBeenCalledWith(vuln.id, expect.any(Function));
+            } else {
+                expect(await screen.findByText(/Refresh incomplete: GHSA cancelled/)).toBeInTheDocument();
+                expect(patchVuln).not.toHaveBeenCalled();
+                expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+            }
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); exact.mockRestore(); details.mockRestore();
+        }
     });
 
-    test('preserves VEX status, assessments, packages_current, variants and found_by from original vuln after refresh', async () => {
-        const assessment = {
-            id: 'a1', vuln_id: 'CVE-2010-1234', variant_id: 'v1', timestamp: '2025-01-01T00:00:00Z',
-            status: 'not_affected', simplified_status: 'Not Affected',
-            justification: 'component_not_present', impact_statement: '', status_notes: '', workaround: '',
-            packages: [], origin: '', responses: [],
+    test('scoped refresh groups providers, reloads scoped details and invalidates open history on partial failure', async () => {
+        const operation = (source: string, status: 'done' | 'error') => ({
+            op_id: `refresh:${source}`, source, status, error: status === 'error' ? 'Provider unavailable' : null,
+        }) as Operation;
+        const operations = [operation('nvd', 'done'), operation('epss', 'error')];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'q-scoped', operations });
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockResolvedValue(operations);
+        const details = jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue({ ...vulnerability, texts: [{ title: 'description', content: 'Scoped details' }] });
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            scope: { project_id: 'p-one', variant_id: 'v-one' }, sources: ['nvd', 'epss'],
+            started_at: '2026-01-01', finished_at: '2026-01-01', status: 'incomplete',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            run_id: 'q-scoped', source_status: { nvd: 'complete', epss: 'incomplete' },
+            coverage: [
+                { source: 'nvd', vuln_id: vulnerability.id, status: 'complete', error: null },
+                { source: 'epss', vuln_id: vulnerability.id, status: 'failed', error: 'Provider unavailable' },
+            ],
+        });
+        const latest = jest.spyOn(VulnerabilityRefreshRun, 'latest').mockResolvedValue(null);
+        const subscribe = jest.spyOn(OperationStore, 'subscribe').mockReturnValue(() => {});
+        try {
+            const patchVuln = jest.fn();
+            render(<VulnModal vuln={vulnerability} projectId="p-one" variantId="v-one" onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
+            await userEvent.click(screen.getByRole('button', { name: 'Expand data history' }));
+            await screen.findByText(/No refresh baseline/);
+            await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await waitFor(() => expect(details).toHaveBeenCalledWith(vulnerability.id, 'v-one', 'p-one'));
+            expect(enqueue).toHaveBeenCalledWith([
+                { kind: 'refresh', source: 'nvd', ids: [vulnerability.id], options: { mode: 'api', project_id: 'p-one', variant_id: 'v-one', refresh_type: 'individual' } },
+                { kind: 'refresh', source: 'epss', ids: [vulnerability.id], options: { mode: 'api', project_id: 'p-one', variant_id: 'v-one', refresh_type: 'individual' } },
+            ]);
+            expect(wait).toHaveBeenCalledWith('q-scoped', ['refresh:nvd', 'refresh:epss'], {
+                signal: expect.any(AbortSignal), timeoutMs: expect.any(Number),
+            });
+            expect(exact).toHaveBeenCalledWith('q-scoped', vulnerability.id, { projectId: 'p-one', variantId: 'v-one' });
+            await waitFor(() => expect(patchVuln).toHaveBeenCalled());
+            expect(patchVuln.mock.calls[0][1](vulnerability).texts).toEqual([{ title: 'description', content: 'Scoped details' }]);
+            expect(screen.getByText(/Refresh incomplete: EPSS error/)).toBeInTheDocument();
+            await waitFor(() => expect(latest).toHaveBeenCalledTimes(2));
+            expect(latest).toHaveBeenLastCalledWith(vulnerability.id, { projectId: 'p-one', variantId: 'v-one' }, expect.any(AbortSignal));
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); details.mockRestore(); exact.mockRestore(); latest.mockRestore(); subscribe.mockRestore();
+        }
+    });
+
+    test('data history uses the selected variants in a multi-variant union', async () => {
+        const latest = jest.spyOn(VulnerabilityRefreshRun, 'latest').mockResolvedValue(null);
+        const subscribe = jest.spyOn(OperationStore, 'subscribe').mockReturnValue(() => {});
+        try {
+            render(<VulnModal vuln={vulnerability} projectId="p-one"
+                comparisonScope={{ variantIds: ['v-one', 'v-two'], multiOperation: 'union' }}
+                onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+            await userEvent.click(screen.getByRole('button', { name: 'Expand data history' }));
+            expect(latest).toHaveBeenCalledWith(vulnerability.id,
+                { projectId: 'p-one', variantIds: ['v-one', 'v-two'] }, expect.any(AbortSignal));
+        } finally {
+            latest.mockRestore(); subscribe.mockRestore();
+        }
+    });
+
+    test('done operations with skipped and failed coverage never display Updated', async () => {
+        const operations = ['nvd', 'epss'].map(source => ({ op_id: `refresh:${source}`, source, status: 'done' })) as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'q-incomplete', operations });
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockResolvedValue(operations);
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            scope: { project_id: 'p-one', variant_id: null }, sources: ['nvd', 'epss'],
+            started_at: '2026-01-01', finished_at: '2026-01-01', status: 'incomplete',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            run_id: 'q-incomplete', source_status: { nvd: 'incomplete', epss: 'incomplete' },
+            coverage: [
+                { source: 'nvd', vuln_id: vulnerability.id, status: 'skipped', error: 'No provider record' },
+                { source: 'epss', vuln_id: vulnerability.id, status: 'failed', error: 'Provider offline' },
+            ],
+        });
+        const details = jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue(vulnerability);
+        try {
+            render(<VulnModal vuln={vulnerability} projectId="p-one" onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+            await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await screen.findByText(/Refresh incomplete: NVD skipped.*EPSS failed/);
+            expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); exact.mockRestore(); details.mockRestore();
+        }
+    });
+
+    test('scoped refresh merges a parsed details response without losing assessed membership state', async () => {
+        const assessment: Assessment = {
+            id: 'assessment-refresh', vuln_id: vulnerability.id, packages: ['pkg@1.0.0'],
+            status: 'fixed', simplified_status: 'Fixed', justification: '', impact_statement: '',
+            status_notes: '', workaround: '', timestamp: '2026-01-01T00:00:00Z', origin: 'custom', responses: [],
         };
-        const vulnWithAssessment: Vulnerability = {
-            ...vulnerability,
-            found_by: ['grype', 'osv'],
-            simplified_status: 'Not Affected',
-            assessments: [assessment],
-            packages_current: ['libfoo@1.2.3'],
-            variants: ['variant-a'],
+        const operations = ['nvd', 'epss'].map(source => ({ op_id: `refresh:${source}`, source, status: 'done' })) as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'q-assessed', operations });
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockResolvedValue(operations);
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            scope: { project_id: 'p-one', variant_id: 'v-one' }, sources: ['nvd', 'epss'],
+            started_at: '2026-01-01', finished_at: '2026-01-01', status: 'complete',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            run_id: 'q-assessed', source_status: { nvd: 'complete', epss: 'complete' },
+            coverage: operations.map(operation => ({ source: operation.source, vuln_id: vulnerability.id, status: 'complete', error: null })),
+        });
+        const assessed = {
+            ...vulnerability, simplified_status: 'Fixed', assessments: [assessment],
+            packages_current: ['pkg@1.0.0'], packages_current_by_variant: { 'v-one': ['pkg@1.0.0'] },
+            variants: ['v-one'], found_by: ['sbom'],
         };
-
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse());
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={vulnWithAssessment} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledWith(vulnWithAssessment.id, expect.any(Function));
-            expect(patchVuln.mock.calls[0][1](vulnWithAssessment)).toEqual(
-                expect.objectContaining({
-                    found_by: ['grype', 'osv'],
-                    simplified_status: 'Not Affected',
-                    assessments: [assessment],
-                    packages_current: ['libfoo@1.2.3'],
-                    variants: ['variant-a'],
-                })
-            );
-        });
+        // Use the production parser: detail payloads do not carry enriched row state.
+        const parsed = asVulnerability({ id: vulnerability.id, texts: [{ title: 'description', content: 'New provider data' }], epss: { score: 0.9 } });
+        if (Array.isArray(parsed)) throw new Error('Invalid test details');
+        const details = jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue(parsed);
+        try {
+            const patchVuln = jest.fn();
+            render(<VulnModal vuln={assessed} projectId="p-one" variantId="v-one" onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
+            await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await waitFor(() => expect(patchVuln).toHaveBeenCalled());
+            expect(patchVuln.mock.calls[0][1](assessed)).toEqual(expect.objectContaining({
+                simplified_status: 'Fixed', assessments: [assessment], packages: assessed.packages,
+                packages_current: assessed.packages_current, packages_current_by_variant: assessed.packages_current_by_variant,
+                variants: ['v-one'], found_by: ['sbom'], epss: expect.objectContaining({ score: 0.9 }),
+                texts: [{ title: 'description', content: 'New provider data' }],
+            }));
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); exact.mockRestore(); details.mockRestore();
+        }
     });
 
-    test('shows "Updated" success cue after a successful refresh', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse());
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText('Updated')).toBeInTheDocument();
-        });
+    test('a refresh finishing after a shared-CVE scope change never patches the new scope', async () => {
+        const operations = [{ op_id: 'refresh:nvd', source: 'nvd', status: 'done' }] as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'old-scope', operations });
+        let finish: (value: Operation[]) => void = () => {};
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+        const details = jest.spyOn(Vulnerabilities, 'getDetails');
+        try {
+            const patchVuln = jest.fn();
+            const props = { vuln: vulnerability, onClose: () => {}, appendAssessment: () => {}, appendCVSS: () => null, patchVuln };
+            const { rerender } = render(<VulnModal {...props} projectId="p-one" />);
+            await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await waitFor(() => expect(wait).toHaveBeenCalled());
+            rerender(<VulnModal {...props} projectId="p-two" />);
+            expect(wait.mock.calls[0][2]?.signal?.aborted).toBe(true);
+            finish(operations);
+            await waitFor(() => expect(screen.getByTitle('Refresh from NVD & EPSS')).not.toBeDisabled());
+            expect(details).not.toHaveBeenCalled();
+            expect(patchVuln).not.toHaveBeenCalled();
+            expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); details.mockRestore();
+        }
     });
 
-    test('shows error message when NVD and EPSS refresh APIs are unavailable', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse(failure(), failure(), failure()));
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD.*unavailable.*EPSS API unavailable.*ENISA EUVD unavailable/i)).toBeInTheDocument();
+    test.each(['queue', 'details'])('unmounting during %s prevents stale refresh work after remount', async (stage) => {
+        const operations = [{ op_id: 'refresh:nvd', source: 'nvd', status: 'done' }] as Operation[];
+        const enqueue = jest.spyOn(Operations, 'enqueue').mockResolvedValue({ ok: true, queueId: 'old-scope', operations });
+        let finishQueue: (value: Operation[]) => void = () => {};
+        let finishDetails: (value: Vulnerability) => void = () => {};
+        const wait = jest.spyOn(OperationStore, 'waitForQueue').mockReturnValue(stage === 'queue'
+            ? new Promise(resolve => { finishQueue = resolve; }) : Promise.resolve(operations));
+        const details = jest.spyOn(Vulnerabilities, 'getDetails').mockReturnValue(new Promise(resolve => { finishDetails = resolve; }));
+        const exact = jest.spyOn(VulnerabilityRefreshRun, 'exact').mockResolvedValue({
+            scope: { project_id: 'p-one', variant_id: null }, sources: ['nvd'],
+            started_at: '2026-01-01', finished_at: '2026-01-01', status: 'complete',
+            summary: { total_changes: 0, changed_vulnerabilities: 0, first_enrichments: 0 },
+            changes: [], total: 0, limit: 1, offset: 0,
+            run_id: 'old-scope', source_status: { nvd: 'complete' },
+            coverage: [{ source: 'nvd', vuln_id: vulnerability.id, status: 'complete', error: null }],
         });
-    });
-
-    test('shows rate-limit hint with NVD_API_KEY suggestion when server returns 429 and no key', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'rate_limited', api_key_configured: false })));
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD rate-limited.*NVD API key/i)).toBeInTheDocument();
-        });
-    });
-
-    test('shows exhausted-key hint when 429 and api key is already configured', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'rate_limited', api_key_configured: true }), failure()));
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD rate-limited.*exhausted/i)).toBeInTheDocument();
-        });
-    });
-
-    test('single refresh sends mode "api" in one refresh request', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse());
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            const nvdCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/refresh?'));
-            expect(nvdCall).toBeDefined();
-            expect(JSON.parse(String(nvdCall![1]!.body))).toEqual({ mode: 'api' });
-        });
-    });
-
-    test('does not render an NVD source selector', () => {
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        expect(screen.queryByRole('radio', { name: 'Git repository' })).not.toBeInTheDocument();
-        expect(screen.queryByRole('radio', { name: 'API' })).not.toBeInTheDocument();
-    });
-
-    test('shows API-key-rejected message when NVD returns unauthorized', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'unauthorized' })));
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD API key rejected/i)).toBeInTheDocument();
-        });
-    });
-
-    test('shows API-unavailable hint when NVD is unavailable', async () => {
-        fetchMock.resetMocks();
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(refreshResponse(failure()));
-
-        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        const user = userEvent.setup();
-
-        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD API unavailable/i)).toBeInTheDocument();
-        });
+        try {
+            const patchVuln = jest.fn();
+            const props = { vuln: vulnerability, onClose: () => {}, appendAssessment: () => {}, appendCVSS: () => null, patchVuln };
+            const oldModal = render(<VulnModal {...props} projectId="p-one" />);
+            await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
+            await waitFor(() => expect(stage === 'queue' ? wait : details).toHaveBeenCalled());
+            oldModal.unmount();
+            expect(wait.mock.calls[0][2]?.signal?.aborted).toBe(true);
+            render(<VulnModal {...props} projectId="p-two" />);
+            await act(async () => {
+                if (stage === 'queue') finishQueue(operations);
+                else finishDetails(vulnerability);
+            });
+            if (stage === 'queue') {
+                expect(exact).not.toHaveBeenCalled();
+                expect(details).not.toHaveBeenCalled();
+            }
+            expect(patchVuln).not.toHaveBeenCalled();
+            expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+        } finally {
+            enqueue.mockRestore(); wait.mockRestore(); details.mockRestore(); exact.mockRestore();
+        }
     });
 
     test('clears success cue and error when navigating to a different vulnerability', async () => {
@@ -4720,183 +4680,6 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
     });
 });
 
-
-// ---------------------------------------------------------------------------
-// Refresh button (NVD + EPSS for CVEs, GHSA for GHSA advisories)
-// ---------------------------------------------------------------------------
-
-describe('Refresh button', () => {
-    const baseVuln = {
-        id: 'CVE-2010-1234',
-        aliases: ['CVE-2008-3456'],
-        related_vulnerabilities: [],
-        namespace: 'nvd:cve',
-        found_by: ['hardcoded'],
-        datasource: 'https://nvd.nist.gov/vuln/detail/CVE-2010-1234',
-        packages: ['aaabbbccc@1.0.0'],
-        packages_current: [],
-        urls: [],
-        texts: [],
-        severity: { severity: 'low', min_score: 3, max_score: 3, cvss: [] },
-        epss: { score: 0.356789, percentile: 0.7546 },
-        effort: {
-            optimistic: new Iso8601Duration('PT4H'),
-            likely: new Iso8601Duration('P1DT2H'),
-            pessimistic: new Iso8601Duration('P1W2D'),
-        },
-        fix: { state: 'unknown' },
-        simplified_status: 'active',
-        variants: [],
-        assessments: [],
-    };
-
-    const makeVulnBody = (id: string, epssScore: number) => ({
-        id,
-        found_by: [],
-        datasource: 'nvd',
-        namespace: 'nvd',
-        aliases: [],
-        related_vulnerabilities: [],
-        urls: [],
-        texts: [],
-        fix: {},
-        severity: { severity: 'low', min_score: 3, max_score: 3, cvss: [] },
-        epss: { score: epssScore, percentile: 0.9 },
-        effort: {},
-        packages: [],
-        packages_current: [],
-        variants: [],
-        assessments: [],
-        simplified_status: 'active',
-    });
-
-    beforeEach(() => {
-        fetchMock.resetMocks();
-        jest.spyOn(Vulnerabilities, 'getDetails').mockImplementation(async id => ({ ...baseVuln, id }));
-    });
-
-    afterEach(() => {
-        jest.mocked(Vulnerabilities.getDetails).mockRestore();
-    });
-
-    test('NVD + EPSS refresh success calls patchVuln and shows Updated badge', async () => {
-        // Mount fetches
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        const provider = { status: 200, body: { vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] } };
-        fetchMock.mockResponseOnce(JSON.stringify({ results: { nvd: provider, epss: provider, euvd: provider } }));
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-
-        const user = userEvent.setup();
-        const refreshBtn = screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i);
-        await user.click(refreshBtn);
-
-        await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledTimes(1);
-        });
-
-        // After NVD, EPSS and EUVD succeed, "Updated" badge should appear
-        expect(await screen.findByText('Updated')).toBeInTheDocument();
-    });
-
-    test('NVD rate-limited shows error message', async () => {
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        fetchMock.mockResponseOnce(JSON.stringify({ results: {
-            nvd: { status: 429, body: { error_code: 'rate_limited', api_key_configured: false } },
-            epss: { status: 200, body: { vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] } },
-            euvd: { status: 503, body: {} },
-        } }));
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-
-        const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD rate-limited/i)).toBeInTheDocument();
-        });
-    });
-
-    test('NVD, EPSS and EUVD all unavailable shows combined error', async () => {
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        const failure = { status: 503, body: {} };
-        fetchMock.mockResponseOnce(JSON.stringify({ results: { nvd: failure, epss: failure, euvd: failure } }));
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-
-        const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i));
-
-        await waitFor(() => {
-            expect(screen.getByText(/NVD.*unavailable/i)).toBeInTheDocument();
-        });
-        expect(patchVuln).not.toHaveBeenCalled();
-    });
-
-    test('GHSA refresh success calls patchVuln', async () => {
-        const ghsaVuln = {
-            ...baseVuln,
-            id: 'GHSA-abcd-1234-efgh',
-            namespace: 'github:advisory',
-        };
-
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        fetchMock.mockResponseOnce(JSON.stringify({ results: { ghsa: { status: 200, body: {
-            vulnerabilities: [makeVulnBody('GHSA-abcd-1234-efgh', 0.3)],
-        } } } }));
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={ghsaVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-
-        const user = userEvent.setup();
-        const refreshBtn = screen.getByTitle(/Refresh from GitHub Advisory Database/i);
-        await user.click(refreshBtn);
-
-        await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledTimes(1);
-        });
-    });
-
-    test('GHSA refresh failure shows error message', async () => {
-        const ghsaVuln = {
-            ...baseVuln,
-            id: 'GHSA-abcd-1234-efgh',
-            namespace: 'github:advisory',
-        };
-
-        fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify([])); // variants
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
-        fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        fetchMock.mockResponseOnce(JSON.stringify({ results: { ghsa: { status: 503, body: {} } } }));
-
-        const patchVuln = jest.fn();
-        render(<VulnModal vuln={ghsaVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
-
-        const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from GitHub Advisory Database/i));
-
-        await waitFor(() => {
-            expect(screen.getByText(/GitHub Advisory Database refresh failed/i)).toBeInTheDocument();
-        });
-        expect(patchVuln).not.toHaveBeenCalled();
-    });
-});
 
 describe("VulnModal AI review block", () => {
     const baseVulnerability: Vulnerability = {

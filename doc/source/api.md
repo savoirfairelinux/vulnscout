@@ -1995,6 +1995,9 @@ unsupported without querying the provider. Scoped requests must contain only
 targets in active findings in the selected scope; unknown and out-of-scope IDs
 are both rejected. NVD API mode accepts at most 1000 CVE targets; unsupported
 identifiers do not count toward this limit.
+Set `options.refresh_type` to `"individual"` on every job in a refresh-only
+batch targeting the same single vulnerability and scope to label its run as
+an individual refresh.
 Deferred refresh jobs resolve the variant's newly discovered IDs after
 preceding scans; `exclude_ids` omits the pre-scan baseline, including non-CVE
 IDs for NVD and EPSS. Scan options `exclude_kernel` and `exclude_native`
@@ -2041,11 +2044,14 @@ GET /api/refresh-runs/<run_id>/metadata
 GET /api/refresh-runs/<run_id>/export?format=json|csv
 ```
 
-All accept optional `project_id`, `variant_id`, `vuln_id`, `source`, `field`,
+All accept optional `project_id`, `variant_id` (or comma-separated `variant_ids`),
+`vuln_id`, `source`, `field`,
 `kind=first_enrichment|changed`, and
 `change_type=addition|modification|removal`. Scope uses immutable captured active
 observation/package links, including shared CVEs, and removes other scopes'
-package links. `latest` chooses by scoped target coverage, not by whether any
+package links. With `variant_ids`, runs initiated only from unselected variants
+are excluded, and coverage and changes include only selected package links.
+`latest` chooses by scoped target coverage, not by whether any
 fields changed. Empty-target runs match only their captured initiating scope.
 `limit` defaults to 100 (maximum 1000), `offset` to 0; pagination applies to
 changes in detail responses and to runs in list responses. Exports include all
@@ -2088,8 +2094,8 @@ Package links contain `package_id`, `package` (supplier-aware string ID), `name`
 `version`, `variant_id`, and `project_id`. Run lists return
 `{runs: [...], total, limit, offset}`; each run has the detail metadata, `status`
 and `summary` but no `coverage`, `changes`, `total`, `limit` or `offset`, so a
-page only costs work for the runs it contains. Summary counts cover
-the complete filtered change set, not just the current page; changed CVEs include
+page only costs work for the runs it contains. Summary counts cover the complete
+filtered change set, not just the current page; changed CVEs include
 first enrichments. A zero-change run with complete coverage is successful.
 `refreshed_vulnerabilities` counts distinct identifiers with at least one
 `complete` outcome in scope. `no_record_vulnerabilities` counts distinct

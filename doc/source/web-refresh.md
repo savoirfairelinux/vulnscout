@@ -62,9 +62,9 @@ comparison still targets only its vulnerabilities.
 Runs follow the Scan tab's timeline,
 with provider markers, dated cards, status badges and highlighted change counts.
 Cards distinguish **Full refresh** (including custom provider selections) from
-**Individual refresh** launched from a vulnerability's details. One individual
-CVE refresh records NVD, EPSS, and ENISA EUVD / EU KEV together; GHSA refreshes
-record GitHub Advisory Database. Use **Hide individual refreshes** to filter
+**Individual refresh** for one vulnerability. The modal queues NVD and EPSS for
+CVEs, or GitHub Advisory Database for GHSA identifiers. The individual refresh API
+also checks ENISA EUVD / EU KEV for CVEs. Use **Hide individual refreshes** to filter
 them out. Older runs without recorded origin are labelled **Refresh type unknown**
 and remain visible when this filter is enabled.
 Use **View Refresh Result** to open a fullscreen popup like the Scan result popup.

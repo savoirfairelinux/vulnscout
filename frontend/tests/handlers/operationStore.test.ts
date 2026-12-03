@@ -370,6 +370,37 @@ describe("waitForOperation", () => {
 });
 
 describe("waitForQueue", () => {
+    it("releases its stream when the wait is aborted", async () => {
+        const controller = new AbortController();
+        const pending = waitForQueue("q-1", ["scan:grype:v1"], { signal: controller.signal });
+        const stream = FakeEventSource.latest();
+
+        controller.abort();
+
+        await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        expect(stream.closed).toBe(true);
+    });
+
+    it("times out and releases its stream when a fresh snapshot loses the operation", async () => {
+        jest.useFakeTimers();
+        try {
+            const pending = waitForQueue("q-1", ["scan:grype:v1"], { timeoutMs: 1000 });
+            const stream = FakeEventSource.latest();
+            stream.send("snapshot", { seq: 1, operations: [
+                operation({ op_id: "scan:grype:v1", queue_id: "q-1", status: "running" }),
+            ] });
+            stream.send("snapshot", { seq: 2, operations: [] });
+            const failure = expect(pending).rejects.toThrow("Check Data history");
+
+            jest.advanceTimersByTime(1000);
+
+            await failure;
+            expect(stream.closed).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     it("resolves once every operation in the batch has settled", async () => {
         const stream = connect();
         stream.send("snapshot", {

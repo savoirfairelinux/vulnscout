@@ -5,6 +5,7 @@
 import csv
 import io
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -24,7 +25,7 @@ from src.models import (
     Finding, Observation, Package, Project, Scan, SBOMDocument, SBOMObservation, SBOMPackage, Variant, Vulnerability,
 )
 from src.models.metrics import Metrics
-from src.models.refresh_run import RefreshChange, RefreshRun, RefreshRunSource
+from src.models.refresh_run import RefreshChange, RefreshRun, RefreshRunSource, RefreshTarget
 from src.models.time_estimate import TimeEstimate
 from src.models.vulnerability_history import VulnerabilityHistory
 from sqlalchemy.orm import Session
@@ -38,7 +39,9 @@ VARIANT = "22222222-2222-2222-2222-222222222222"
 @pytest.fixture()
 def app(monkeypatch, tmp_path):
     (tmp_path / "status").write_text("__END_OF_SCAN_SCRIPT__")
-    monkeypatch.setenv("FLASK_SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
+    monkeypatch.setenv("FLASK_SQLALCHEMY_DATABASE_URI", os.getenv(
+        "VULNSCOUT_TEST_POSTGRES_URI", f"sqlite:///{tmp_path / 'database.db'}",
+    ))
     monkeypatch.setenv("FLASK_TESTING", "true")
     monkeypatch.setenv("FLASK_SCAN_FILE", str(tmp_path / "status"))
     application = create_app()
@@ -328,6 +331,58 @@ def test_shared_cve_visibility_is_captured_and_package_links_are_scope_filtered(
                       query_string={"project_id": other_id}).status_code == 404
     listed = client.get("/api/refresh-runs", query_string={"project_id": PROJECT}).get_json()["runs"]
     assert {item["run_id"] for item in listed} == {run, scoped}
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_comparison_history_excludes_newer_run_and_provider_from_unselected_sibling(app, client, deferred):
+    with app.app_context():
+        finding = db.session.scalar(db.select(Finding).where(Finding.vulnerability_id == CVE))
+        variants = [Variant(id=uuid.uuid4(), name=name, project_id=uuid.UUID(PROJECT))
+                    for name in ("selected sibling", "unselected sibling")]
+        db.session.add_all(variants)
+        db.session.flush()
+        for variant in variants:
+            scan = Scan(id=uuid.uuid4(), variant_id=variant.id, scan_type="sbom")
+            db.session.add(scan)
+            db.session.flush()
+            db.session.add(Observation(finding_id=finding.id, scan_id=scan.id))
+        db.session.commit()
+        selected, unselected = (str(variant.id) for variant in variants)
+        sibling_scope = {"project_id": PROJECT, "variant_id": unselected}
+        older = create_run({"epss": [CVE], "nvd": [CVE]}, scope={
+            "source_scopes": {"epss": {"project_id": PROJECT, "variant_id": VARIANT}, "nvd": sibling_scope},
+        })
+        _change(older, 0.7)
+        finish_source(older, "epss")
+        with capture_source(older, "nvd"):
+            db.session.add(Metrics(vulnerability_id=CVE, version="3.1", author="provider",
+                                   score=9.8, vector="CVSS:3.1/AV:N"))
+            target_result("nvd", CVE)
+            db.session.commit()
+        finish_source(older, "nvd")
+        newer = create_run({"epss": [CVE]}, scope=(
+            {"project_id": PROJECT, "variant_id": None, "variants": [sibling_scope]} if deferred else sibling_scope
+        ))
+        _change(newer, 0.6)
+        finish_source(newer, "epss")
+
+    project = {"project_id": PROJECT, "vuln_id": CVE}
+    assert client.get("/api/refresh-runs/latest", query_string=project).get_json()["run_id"] == newer
+    scope = {**project, "variant_ids": f"{VARIANT},{selected}"}
+    latest = client.get("/api/refresh-runs/latest", query_string=scope).get_json()
+    assert latest["run_id"] == older
+    assert latest["source_status"] == {"epss": "complete"}
+    assert latest["total"] == 1
+    for rows in (latest["changes"], latest["coverage"]):
+        assert [row["source"] for row in rows] == ["epss"]
+        assert {package["variant_id"] for package in rows[0]["packages"]} == {VARIANT, selected}
+    assert client.get(f"/api/refresh-runs/{newer}", query_string=scope).status_code == 404
+    assert [run["run_id"] for run in client.get("/api/refresh-runs", query_string=scope).get_json()["runs"]] == [older]
+
+
+@pytest.mark.parametrize("scope", [{"variant_ids": ""}, {"variant_ids": VARIANT, "variant_id": VARIANT}])
+def test_invalid_refresh_run_variant_scope_does_not_fall_back_to_broader_view(client, scope):
+    assert client.get("/api/refresh-runs/latest", query_string=scope).status_code == 400
 
 
 def test_mixed_batch_sources_are_visible_only_in_their_initiating_project(app, client):
@@ -684,10 +739,18 @@ def test_consecutive_epss_failures_release_the_transaction_before_the_next_reque
 
 def test_expired_exact_run_never_substitutes_latest_and_can_be_pruned(app, client):
     with app.app_context():
+        if db.engine.dialect.name == "sqlite":
+            assert db.session.execute(db.text("PRAGMA foreign_keys")).scalar() == 0
         expired = create_run({"epss": [CVE]}, run_id="expired")
+        _change(expired, 0.5)
         db.session.get(RefreshRun, expired).started_at = datetime.now(timezone.utc) - timedelta(days=91)
         db.session.commit()
         create_run({"epss": [CVE]}, run_id="newest")
+        _change("newest", 0.6)
+        for model in (RefreshChange, RefreshTarget):
+            assert db.session.scalar(db.select(db.func.count()).select_from(model).where(
+                model.run_id == expired,
+            )) == 1
     assert client.get("/api/refresh-runs/expired").status_code == 404
     assert client.get("/api/refresh-runs/expired/export").status_code == 404
     assert client.get("/api/refresh-runs/expired/metadata").status_code == 404
@@ -699,6 +762,13 @@ def test_expired_exact_run_never_substitutes_latest_and_can_be_pruned(app, clien
     with app.app_context():
         assert db.session.get(RefreshRun, expired) is None
         assert db.session.get(RefreshRun, "newest") is not None
+        for model in (RefreshChange, RefreshTarget):
+            assert db.session.scalar(db.select(db.func.count()).select_from(model).where(
+                model.run_id == expired,
+            )) == 0
+            assert db.session.scalar(db.select(db.func.count()).select_from(model).where(
+                model.run_id == "newest",
+            )) == 1
     result = app.test_cli_runner().invoke(args=["prune-refresh-runs"])
     assert result.exit_code == 0
     assert result.output == "Removed 0 expired refresh runs.\n"
@@ -981,7 +1051,8 @@ def test_stale_loaded_instance_records_actual_committed_predecessor(app, client)
     assert (row["before"], row["after"]) == (0.6, 0.7)
 
 
-def test_artifact_rolls_back_with_failed_write_and_records_incomplete(app, client, monkeypatch):
+@pytest.mark.parametrize("failed_commit", [1, 2])
+def test_artifact_rolls_back_with_failed_write_and_records_incomplete(app, client, monkeypatch, failed_commit):
     with app.app_context():
         run = create_run({"epss": [CVE]})
         commit = db.session.commit
@@ -989,7 +1060,7 @@ def test_artifact_rolls_back_with_failed_write_and_records_incomplete(app, clien
 
         def fail_once():
             calls.append(1)
-            if len(calls) == 1:
+            if len(calls) == failed_commit:
                 raise RuntimeError("write rejected")
             return commit()
 
@@ -1045,10 +1116,18 @@ def test_zero_target_initiating_scope_and_skipped_deferred_source_are_visible(ap
     assert data["run_id"] == run and data["status"] == "incomplete"
     assert data["source_status"] == {"epss": "incomplete"}
     assert data["coverage"] == []
+    for params in ({}, {"project_id": PROJECT}, {"project_id": PROJECT, "variant_id": VARIANT}):
+        response = client.get("/api/refresh-runs", query_string=params)
+        assert response.status_code == 200
+        listing = response.get_json()
+        assert listing["total"] == 1
+        assert [entry["run_id"] for entry in listing["runs"]] == [run]
+        assert "changes" not in listing["runs"][0]
     assert client.get(f"/api/refresh-runs/{run}?project_id={uuid.uuid4()}").status_code == 404
 
 
-def test_grouped_queue_keeps_exact_run_and_initiating_scope(app, client, monkeypatch):
+@pytest.mark.parametrize("individual", [False, True])
+def test_grouped_queue_keeps_exact_run_and_initiating_scope(app, client, monkeypatch, individual):
     from src.controllers import refresh_jobs as jobs
     from src.controllers.operation_queue import queue
     from src.controllers.operation_registry import registry
@@ -1057,15 +1136,21 @@ def test_grouped_queue_keeps_exact_run_and_initiating_scope(app, client, monkeyp
     monkeypatch.setattr(type(queue), "submit", lambda self, **kwargs: submitted.append(kwargs))
     payload = {"jobs": [
         {"kind": "refresh", "source": source, "ids": [CVE],
-         "options": {"project_id": PROJECT, "variant_id": VARIANT}}
+         "options": {"project_id": PROJECT, "variant_id": VARIANT,
+                     **({"refresh_type": "individual"} if individual else {})}}
         for source in ("nvd", "epss")
     ]}
     response = client.post("/api/operations", json=payload)
     assert response.status_code == 202
-    run = response.get_json()["queue_id"]
+    queued = response.get_json()
+    assert all(operation["cancellable"] for operation in queued["operations"])
+    run = queued["queue_id"]
     data = client.get(f"/api/refresh-runs/{run}").get_json()
     assert data["status"] == "running"
     assert data["scope"] == {"project_id": PROJECT, "variant_id": VARIANT}
+    assert data["refresh_type"] == ("individual" if individual else "full")
+    visible = client.get("/api/refresh-runs?hide_individual=true").get_json()["runs"]
+    assert any(item["run_id"] == run for item in visible) == (not individual)
     with app.app_context(), patch.object(jobs, "_get_scc_engine"), \
             patch.object(jobs, "_refresh_nvd_record", return_value=True), \
             patch.object(jobs, "EPSS_DB") as api:
@@ -1194,8 +1279,9 @@ def test_cancel_unsupported_refresh_keeps_committed_skip_batch(
     job, = submitted
     updates = []
 
-    def record_skip_update(_conn, _cursor, statement, parameters, _context, _executemany):
-        if statement.startswith("UPDATE refresh_run_targets") and parameters[:1] == ("skipped",):
+    def record_skip_update(_conn, _cursor, statement, _parameters, context, _executemany):
+        if (statement.startswith("UPDATE refresh_run_targets")
+                and context.compiled_parameters[0].get("status") == "skipped"):
             updates.append(statement)
 
     if cancel_after_batch:
@@ -1262,7 +1348,6 @@ def test_cli_refresh_partial_run_is_nonzero_but_exports_remain_available(app):
     assert data["status"] == "incomplete" and data["changes"]
     duplicate = app.test_cli_runner().invoke(args=["refresh-vulnerability-data", "--run-id", "cli-partial"])
     assert duplicate.exit_code == 1 and "already exists" in duplicate.output
-
 
 def test_queued_cancellation_waits_and_never_overwrites_concurrently_committed_outcomes(monkeypatch, tmp_path):
     """Cancelling EPSS while NVD holds an uncommitted write must keep NVD's outcome."""
@@ -1385,3 +1470,334 @@ def test_reserved_latest_identity_is_rejected_so_exact_urls_never_resolve_anothe
     assert result.exit_code == 1 and "reserved" in result.output
     with app.app_context():
         assert db.session.get(RefreshRun, "latest") is None
+@pytest.mark.parametrize("length", [38, 39, 128])
+def test_caller_run_identity_matches_history_column_capacity(app, length):
+    with app.app_context():
+        if length > 38:
+            with pytest.raises(ValueError, match="38"):
+                create_run({"epss": [CVE]}, run_id="x" * length)
+        else:
+            run = create_run({"epss": [CVE]}, run_id="x" * length)
+            _change(run, 0.6)
+            finish_source(run, "epss")
+
+
+def test_list_pages_before_loading_changes_and_aggregates_filtered_summaries(app, client):
+    with app.app_context():
+        for index in range(5):
+            run = create_run({"epss": [CVE]}, run_id=f"page-{index}")
+            _change(run, 0.4 + index / 10)
+            finish_source(run, "epss")
+        queries = []
+
+        def record(_connection, _cursor, statement, _params, _context, _many):
+            queries.append(statement)
+
+        event.listen(db.engine, "before_cursor_execute", record)
+        try:
+            response = client.get("/api/refresh-runs", query_string={
+                "limit": 1, "offset": 1, "project_id": PROJECT, "vuln_id": CVE,
+                "source": "epss", "change_type": "modification",
+            })
+            assert response.status_code == 200
+            data = response.get_json()
+            assert data["total"] == 5
+            assert [run["run_id"] for run in data["runs"]] == ["page-3"]
+            assert data["runs"][0]["summary"] == {
+                "total_changes": 1, "changed_vulnerabilities": 1, "first_enrichments": 0,
+                "refreshed_vulnerabilities": 1, "no_record_vulnerabilities": 0,
+            }
+            change_queries = [statement for statement in queries if "FROM refresh_changes" in statement]
+            assert len(change_queries) == 1
+            assert "count(" in change_queries[0].lower()
+            assert "refresh_changes.snapshot \n" not in change_queries[0]
+            empty = client.get("/api/refresh-runs", query_string={"project_id": str(uuid.uuid4())}).get_json()
+            assert empty["total"] == 0 and empty["runs"] == []
+        finally:
+            event.remove(db.engine, "before_cursor_execute", record)
+
+
+def test_queued_provider_cancellation_cannot_overwrite_executing_provider(app, client):
+    with app.app_context():
+        run_id = create_run({"epss": [CVE], "nvd": [CVE]})
+    worker_loaded = threading.Event()
+    cancelled = threading.Event()
+    errors = []
+
+    def worker():
+        try:
+            with app.app_context():
+                run = db.session.get(RefreshRun, run_id)
+                from src.models.refresh_run import RefreshTarget
+                assert db.session.scalar(db.select(db.func.count()).select_from(RefreshTarget).where(
+                    RefreshTarget.run_id == run_id,
+                )) == 2
+                worker_loaded.set()
+                assert cancelled.wait(5)
+                _change(run_id, 0.8)
+                finish_source(run_id, "epss")
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    try:
+        assert worker_loaded.wait(5)
+        with app.app_context():
+            finish_source(run_id, "nvd", "cancelled", "Cancelled while queued")
+    finally:
+        cancelled.set()
+        thread.join(10)
+    assert not thread.is_alive()
+    assert not errors
+    data = client.get(f"/api/refresh-runs/{run_id}").get_json()
+    assert data["status"] == "incomplete" and data["finished_at"] is not None
+    assert data["source_status"] == {"epss": "complete", "nvd": "incomplete"}
+    assert [(entry["source"], entry["status"]) for entry in data["coverage"]] == [
+        ("epss", "complete"), ("nvd", "cancelled"),
+    ]
+    assert data["changes"][0]["after"] == 0.8
+
+
+def test_target_reporting_updates_only_indexed_target_rows(app):
+    from src.models.refresh_run import RefreshTarget
+    with app.app_context():
+        ids = [f"CVE-2099-{index:04d}" for index in range(1000)]
+        run = create_run({"epss": ids})
+        queries = []
+
+        def record(_connection, _cursor, statement, _params, _context, _many):
+            queries.append(statement)
+
+        event.listen(db.engine, "before_cursor_execute", record)
+        try:
+            with capture_source(run, "epss"):
+                for identifier in ids[:5]:
+                    target_result("epss", identifier)
+                db.session.commit()
+        finally:
+            event.remove(db.engine, "before_cursor_execute", record)
+        assert not any("refresh_run_target_links" in sql and "UPDATE" in sql
+                       for sql in queries)
+        assert len([sql for sql in queries if sql.startswith("UPDATE refresh_run_targets")]) == 5
+        assert db.session.scalar(db.select(db.func.count()).select_from(RefreshTarget).where(
+            RefreshTarget.run_id == run, RefreshTarget.status == "complete",
+        )) == 5
+
+
+@pytest.mark.skipif(not os.getenv("VULNSCOUT_TEST_POSTGRES_URI"), reason="Requires isolated PostgreSQL test database")
+@pytest.mark.parametrize("field", ["epss_score", "cvss_score"])
+def test_independent_concurrent_sessions_capture_locked_predecessor(postgres_app, field):
+    with postgres_app.app_context():
+        Vulnerability.create_record(id=CVE, epss_score=0.1)
+        if field == "epss_score":
+            model, identifier, attribute = Vulnerability, CVE, "epss_score"
+            record = db.session.get(model, identifier)
+            record.epss_score = 0.1
+        else:
+            record = Metrics(vulnerability_id=CVE, version="3.1", author="concurrent",
+                             score=0.1, vector="CVSS:3.1/AV:N")
+            db.session.add(record)
+            db.session.flush()
+            model, identifier, attribute = Metrics, record.id, "score"
+        db.session.commit()
+        first = create_run({"epss": [CVE]}, run_id="writer-first")
+        second = create_run({"epss": [CVE]}, run_id="writer-second")
+        engine = db.engine
+    loaded = threading.Barrier(2)
+    predecessor_read = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+    second_finished = threading.Event()
+    errors = []
+
+    def hold_first(_connection, _cursor, statement, _params, _context, _many):
+        if (threading.current_thread().name == "writer-first" and statement.startswith("SELECT ")
+                and ("vulnerabilities.epss_score" in statement or "metrics.score" in statement)
+                and ("FOR UPDATE" in statement or "FOR NO KEY UPDATE" in statement)):
+            predecessor_read.set()
+            assert release_first.wait(10)
+
+    def write(run_id, score):
+        try:
+            with postgres_app.app_context(), Session(engine) as session:
+                record = session.get(model, identifier)
+                loaded.wait(10)
+                if run_id == second:
+                    assert predecessor_read.wait(10)
+                    second_started.set()
+                with capture_source(run_id, "epss"):
+                    setattr(record, attribute, score)
+                    session.commit()
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            if run_id == second:
+                second_finished.set()
+
+    event.listen(engine, "after_cursor_execute", hold_first)
+    threads = [threading.Thread(target=write, name=run, args=(run, score))
+               for run, score in [(first, 0.2), (second, 0.3)]]
+    try:
+        for thread in threads:
+            thread.start()
+        assert predecessor_read.wait(10)
+        assert second_started.wait(10)
+        assert not second_finished.wait(0.3), "Second writer bypassed the predecessor row lock"
+    finally:
+        release_first.set()
+        for thread in threads:
+            thread.join(15)
+        event.remove(engine, "after_cursor_execute", hold_first)
+    assert all(not thread.is_alive() for thread in threads)
+    assert not errors
+    with postgres_app.app_context():
+        db.session.expire_all()
+        first_row = db.session.scalar(
+            db.select(RefreshChange).where(RefreshChange.run_id == first)
+        ).snapshot
+        second_row = db.session.scalar(
+            db.select(RefreshChange).where(RefreshChange.run_id == second)
+        ).snapshot
+
+    def value(row, key):
+        return row[key] if field == "epss_score" else row[key]["score"]
+
+    assert (value(first_row, "before"), value(first_row, "after")) == (0.1, 0.2)
+    assert (value(second_row, "before"), value(second_row, "after")) == (0.2, 0.3)
+
+
+@pytest.mark.parametrize("mode", ["api", "local"])
+def test_shared_nvd_refresh_preserves_patch_and_fix_enrichment(app, mode):
+    from src.controllers import refresh_jobs as jobs
+    cve = {
+        "id": CVE, "references": [{"url": "https://example.invalid/new-patch", "tags": ["Patch"]}],
+        "configurations": [{"nodes": [{"cpeMatch": [{
+            "vulnerable": True, "criteria": "cpe:2.3:a:vendor:package:*:*:*:*:*:*:*:*",
+            "versionEndExcluding": "2.0",
+        }]}]}],
+    }
+    with app.app_context():
+        record = db.session.get(Vulnerability, CVE)
+        record.patch_url = ["https://example.invalid/old-patch"]
+        record.versions_data = {"old": {"fix": ["1.0"], "affected": []}}
+        db.session.commit()
+        with patch.object(jobs, "_get_scc_engine") as engine, patch.object(jobs, "NVD_DB") as api:
+            api.return_value.api_get_cve.return_value = (200, {"vulnerabilities": [{"cve": cve}]})
+            engine.return_value.nvd_snapshot_lookup.return_value.return_value = cve
+            run = create_run({"nvd": [CVE]})
+            jobs.run_nvd_refresh(JobContext("test:nvd", {"ids": [CVE], "mode": mode}, run))
+        record = db.session.get(Vulnerability, CVE)
+        assert record.patch_url == ["https://example.invalid/new-patch"]
+        assert record.versions_data["package (nvd-cpe-match)"]["fix"] == [">=? 2.0"]
+
+
+def test_processing_refresh_preserves_caller_identity(app):
+    from src.bin import cmd_process
+    from src.controllers import ControllersCache
+    with app.app_context(), patch.object(cmd_process, "_refresh_source", return_value=True):
+        cmd_process.refresh_vulnerability_sources(ControllersCache(), [CVE], run_id="process-exact")
+        assert db.session.get(RefreshRun, "process-exact") is not None
+    with patch.object(cmd_process, "_run_main") as process:
+        result = app.test_cli_runner().invoke(args=[
+            "process", "--refresh-vulnerability-data", "--refresh-run-id", "process-forwarded",
+        ])
+        assert result.exit_code == 0, result.output
+        assert process.call_args.kwargs["refresh_run_id"] == "process-forwarded"
+
+
+@pytest.mark.parametrize("existing_nvd", [False, True])
+def test_shared_nvd_refresh_preserves_other_authors_cvss(app, existing_nvd):
+    from src.controllers import refresh_jobs as jobs
+    with app.app_context():
+        db.session.query(Metrics).filter_by(vulnerability_id=CVE).delete()
+        vendor = Metrics(vulnerability_id=CVE, version="3.1", author="scanner",
+                         score=4.2, vector="scanner-vector")
+        db.session.add(vendor)
+        if existing_nvd:
+            db.session.add(Metrics(vulnerability_id=CVE, version="3.1", author="nvd",
+                                   score=5.0, vector="old-nvd-vector"))
+        db.session.commit()
+        run = create_run({"nvd": [CVE]})
+        with patch.object(jobs, "_get_scc_engine") as engine, \
+                patch.object(jobs, "extract_cve_details", return_value={
+                    "base_score": 9.8, "cvss_version": "3.1", "cvss_vector": "new-nvd-vector",
+                }):
+            engine.return_value.nvd_snapshot_lookup.return_value.return_value = {"id": CVE}
+            jobs.run_nvd_refresh(JobContext("test:nvd", {"ids": [CVE], "mode": "local"}, run))
+        metrics = db.session.scalars(db.select(Metrics).where(
+            Metrics.vulnerability_id == CVE, Metrics.version == "3.1",
+        )).all()
+        assert {metric.author: (float(metric.score), metric.vector) for metric in metrics} == {
+            "scanner": (4.2, "scanner-vector"), "nvd": (9.8, "new-nvd-vector"),
+        }
+        assert len(metrics) == 2
+
+
+@pytest.mark.parametrize("paused_call", [1, 2])
+def test_queued_cancellation_during_actual_nvd_provider_calls(app, client, paused_call):
+    from src.controllers import refresh_jobs as jobs
+    second = "CVE-2099-1111"
+    with app.app_context():
+        Vulnerability.create_record(id=second)
+        run_id = create_run({"nvd": [CVE, second], "epss": [CVE]})
+    provider_waiting = threading.Event()
+    release_provider = threading.Event()
+    cancelled = threading.Event()
+    errors = []
+    transactions = []
+    calls = []
+
+    def fetch(identifier, **_kwargs):
+        calls.append(identifier)
+        transactions.append(db.session().in_transaction())
+        if len(calls) == paused_call:
+            provider_waiting.set()
+            assert release_provider.wait(10)
+        return 200, {"vulnerabilities": [{"cve": {
+            "id": identifier, "descriptions": [{"lang": "en", "value": "Refreshed by NVD"}],
+        }}]}
+
+    def worker():
+        try:
+            with app.app_context():
+                jobs.run_nvd_refresh(JobContext(
+                    "test:nvd", {"ids": [CVE, second], "mode": "api"}, run_id,
+                ))
+        except BaseException as exc:
+            errors.append(exc)
+
+    def cancel():
+        try:
+            with app.app_context():
+                finish_source(run_id, "epss", "cancelled", "Cancelled while queued")
+            cancelled.set()
+        except BaseException as exc:
+            errors.append(exc)
+
+    with patch.object(jobs, "NVD_DB") as api, patch.object(jobs, "_nvd_sleep_interval", return_value=0):
+        api.return_value.api_get_cve.side_effect = fetch
+        thread = threading.Thread(target=worker)
+        canceller = threading.Thread(target=cancel)
+        thread.start()
+        try:
+            assert provider_waiting.wait(5), errors
+            canceller.start()
+            assert cancelled.wait(3), "Queued cancellation blocked behind a provider network call"
+            if paused_call == 2:
+                data = client.get(f"/api/refresh-runs/{run_id}").get_json()
+                assert any(row["field"] == "description" and row["after"] == "Refreshed by NVD"
+                           for row in data["changes"])
+                assert next(row for row in data["coverage"]
+                            if row["source"] == "nvd" and row["vuln_id"] == CVE)["status"] == "complete"
+        finally:
+            release_provider.set()
+            thread.join(15)
+            if canceller.ident is not None:
+                canceller.join(15)
+    assert not thread.is_alive() and not canceller.is_alive()
+    assert not errors
+    assert transactions == [False, False]
+    data = client.get(f"/api/refresh-runs/{run_id}").get_json()
+    assert data["source_status"] == {"nvd": "complete", "epss": "incomplete"}
+    assert next(row for row in data["coverage"] if row["source"] == "epss")["status"] == "cancelled"

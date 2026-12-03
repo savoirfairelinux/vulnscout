@@ -315,6 +315,9 @@ def _plan_refresh_job(job: dict) -> List[dict]:
             ]
         job_options = _explicit_refresh_options(source, job, mode, scoped_variant_ids)
 
+    if options.get("refresh_type") == "individual" and not deferred and len(job_options["ids"]) == 1:
+        job_options["refresh_type"] = "individual"
+
     return [{
         "op_id": refresh_op_id(source),
         "kind": KIND_REFRESH,
@@ -384,6 +387,11 @@ def _enqueue(planned: List[dict]) -> Tuple[str, List[dict]]:
             "source_scopes": {item["source"]: item["scope"] for item in refresh_items},
             "variants": [variant for item in scopes for variant in item.get("variants", [])],
         }
+        if (len(refresh_items) == len(planned)
+                and all(item["options"].get("refresh_type") == "individual" for item in refresh_items)
+                and all(item == scopes[0] for item in scopes)
+                and len({identifier for item in refresh_items for identifier in item["options"]["ids"]}) == 1):
+            scope = {**scope, "refresh_type": "individual"}
         create_run(
             {item["source"]: item["options"].get("ids", []) for item in refresh_items},
             run_id=queue_id, scope=scope,
