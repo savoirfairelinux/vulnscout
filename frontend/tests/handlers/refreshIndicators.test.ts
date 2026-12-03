@@ -13,9 +13,9 @@ const cvss = (author: string, score: number, metric: string) => change(`cvss:3.1
     before: { score: 5, vector: 'V' }, after: { score, vector: `V${score}` }, kind: 'changed', indicator: 'updated',
     cvss: { version: '3.1', author, metric_id: metric },
 });
-const gauge = (author: string, score: number, variant_id?: string): CVSS => ({
+const gauge = (author: string, score: number, metric_id?: string, variant_id?: string): CVSS => ({
     author, version: '3.1', severity: 'high', vector_string: `V${score}`, base_score: score,
-    exploitability_score: 1, impact_score: 1, variant_id,
+    exploitability_score: 1, impact_score: 1, metric_id, variant_id,
 });
 
 describe('refresh indicators API client', () => {
@@ -36,6 +36,8 @@ describe('refresh indicators API client', () => {
 
         await RefreshIndicators.forVulnerability('CVE-1', {});
         expect((fetch as jest.Mock).mock.calls[1][0]).toMatch(/\/refresh-indicators$/);
+        await RefreshIndicators.forVulnerability('CVE-1', { variantId: '' });
+        expect((fetch as jest.Mock).mock.calls[2][0]).toMatch(/\/refresh-indicators\?variant_id=$/);
     });
 
     test('returns null for unknown vulnerabilities and throws on failures', async () => {
@@ -85,12 +87,12 @@ describe('refresh indicator selection', () => {
         expect(activeIndicators(null)).toEqual([]);
     });
 
-    test('matches CVSS by version and author, then by value when the author has several scores', () => {
+    test('matches only the exact metric, even when two cards have identical values', () => {
         const live = activeIndicators(data);
-        expect(cvssIndicators(live, gauge('other', 4.2)).map(item => item.field)).toEqual(['cvss:3.1:other:m3']);
-        expect(cvssIndicators(live, gauge('nvd@nist.gov', 6.1)).map(item => item.field)).toEqual(['cvss:3.1:nvd@nist.gov:m2']);
-        expect(cvssIndicators(live, gauge('nobody', 9.8))).toEqual([]);
-        expect(cvssIndicators(live, gauge('other', 4.2, 'variant'))).toEqual([]);
+        expect(cvssIndicators(live, gauge('nvd@nist.gov', 6.1, 'm2')).map(item => item.field)).toEqual(['cvss:3.1:nvd@nist.gov:m2']);
+        expect(cvssIndicators(live, gauge('nvd@nist.gov', 6.1, 'unchanged'))).toEqual([]);
+        expect(cvssIndicators(live, gauge('nvd@nist.gov', 6.1))).toEqual([]);
+        expect(cvssIndicators(live, gauge('other', 4.2, 'm3', 'variant'))).toEqual([]);
     });
 
     test('links to the Refresh tab for one run', () => {

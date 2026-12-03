@@ -2130,7 +2130,10 @@ this vulnerability completed, using the same scope visibility as the routes
 above. This drives the **New**/**Updated** indicators of the vulnerability
 details modal. A newer failed, skipped, cancelled or pending target never
 replaces them and is reported as `later_attempt`. Reading the endpoint does not
-acknowledge anything. Returns `404` for an unknown vulnerability.
+acknowledge anything. Each supplied scope parameter must be a single valid UUID
+and is returned in canonical form. Empty, malformed, or repeated scope parameters
+return `400`. Omitting both parameters requests unscoped indicators. Returns
+`404` for an unknown vulnerability.
 
 ```json
 {
@@ -2169,7 +2172,7 @@ cancelled runs.
 
 ## Vulnerability History
 
-Every change to a vulnerability's data is recorded, whichever path wrote it: SBOM import, scans, bulk refreshes or single-CVE refreshes. Tracked fields are the description, severity (`status`), published date, attack vector, EPSS score, links, weaknesses, affected CPEs, patch links, the ENISA EUVD fields, and scanner-level CVSS scores, keyed `cvss:<version>:<author>`. User-entered, variant-scoped CVSS scores are not tracked.
+Every change to a vulnerability's data is recorded, whichever path wrote it: SBOM import, scans, bulk refreshes or single-CVE refreshes. Tracked fields are the description, severity (`status`), published date, attack vector, EPSS score, links, weaknesses, affected CPEs, patch links, the ENISA EUVD fields, and scanner-level CVSS scores, keyed `cvss:<version>:<author>:<metric_id>`. CVSS records from the vulnerability API include `metric_id` so clients can match changes to the exact card. User-entered, variant-scoped CVSS scores are not tracked.
 
 Each change stores the value it replaced, when it happened, and its source: `sbom`, `grype`, `osv`, `scc`, `nvd`, `epss`, `ghsa`, or `euvd`. The live value is not duplicated; the API derives the value each change produced. Values already stored when the history table was created get no row until their first change.
 

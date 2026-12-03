@@ -1412,9 +1412,12 @@ def test_refresh_indicators_report_new_updated_and_removed_values_with_previous_
     with app.app_context():
         metric = Metrics(vulnerability_id=CVE, version="3.1", author="nvd@nist.gov", score=7.5,
                          vector="CVSS:3.1/AV:N/AC:L")
-        db.session.add(metric)
+        unchanged = Metrics(vulnerability_id=CVE, version=metric.version, author=metric.author, score=9.8,
+                            vector=metric.vector)
+        db.session.add_all([metric, unchanged])
         db.session.commit()
         metric_id = str(metric.id)
+        unchanged_id = str(unchanged.id)
         run = _run({"nvd": [CVE], "epss": [CVE]}, "nvd-1", 60)
         with capture_source(run, "nvd"):
             record = db.session.get(Vulnerability, CVE)
@@ -1446,6 +1449,11 @@ def test_refresh_indicators_report_new_updated_and_removed_values_with_previous_
     assert cvss["before"] == {"score": 7.5, "vector": "CVSS:3.1/AV:N/AC:L"}
     assert cvss["after"] == {"score": 9.8, "vector": "CVSS:3.1/AV:N/AC:L"}
     assert cvss["cvss"] == {"version": "3.1", "author": "nvd@nist.gov", "metric_id": metric_id}
+    assert f"cvss:3.1:nvd@nist.gov:{unchanged_id}" not in changes
+    details = client.get(f"/api/vulnerabilities/{CVE}", query_string={"variant_id": VARIANT})
+    assert details.status_code == 200
+    assert {card["metric_id"] for card in details.get_json()["severity"]["cvss"]
+            if card["author"] == "nvd@nist.gov" and card["base_score"] == 9.8} == {metric_id, unchanged_id}
     # An unchanged value produces no indicator but an explicit, checked no-change state.
     assert sources["epss"]["state"] == "no_change" and sources["epss"]["changes"] == []
     assert sources["epss"]["run"]["run_id"] == "nvd-1"
@@ -1481,6 +1489,37 @@ def test_reordered_lists_and_timestamp_only_updates_are_not_changes(app, client)
         )).all() == []
     nvd = _indicators(client)["nvd"]
     assert (nvd["state"], nvd["changes"]) == ("no_change", [])
+
+
+def test_refresh_reorder_of_stale_links_records_persisted_predecessor(tmp_path):
+    application = Flask(__name__)
+    application.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{tmp_path / 'refresh.db'}"
+    db.init_app(application)
+    with application.app_context():
+        db.create_all()
+        original = ["https://example.org/a", "https://example.org/b"]
+        persisted = [original[0], NEW_LINK]
+        Vulnerability.create_record(id=CVE, links=original)
+        run = create_run({"nvd": [CVE]}, run_id="stale-reorder")
+
+        with Session(db.engine) as refresh, Session(db.engine) as writer:
+            stale = refresh.get(Vulnerability, CVE)
+            assert stale.links == original
+            writer.get(Vulnerability, CVE).links = persisted
+            writer.commit()
+            with capture_source(run, "nvd"):
+                stale.links = list(reversed(original))
+                refresh.commit()
+
+        history = db.session.scalars(db.select(VulnerabilityHistory).where(
+            VulnerabilityHistory.queue_id == run, VulnerabilityHistory.field == "links",
+        )).one()
+        assert history.old_value == persisted
+        change = db.session.scalars(db.select(RefreshChange).where(
+            RefreshChange.run_id == run, RefreshChange.field == "links",
+        )).one()
+        assert change.snapshot["before"] == persisted
+        assert change.snapshot["after"] == list(reversed(original))
 
 
 def test_later_refresh_replaces_only_the_sources_it_checked(app, client):
@@ -1541,10 +1580,28 @@ def test_refresh_indicators_follow_project_scope_and_persist_across_reloads(app,
         assert demo_scope["run"]["run_id"] == "demo" and demo_scope["state"] == "changed"
         assert _by_field(demo_scope)["epss_score"]["before"] == pytest.approx(0.31132)
     assert _indicators(client, project_id=PROJECT, variant_id=VARIANT)["epss"]["run"]["run_id"] == "demo"
+    normalized = client.get(f"/api/vulnerabilities/{CVE}/refresh-indicators", query_string={
+        "project_id": uuid.UUID(PROJECT).hex, "variant_id": uuid.UUID(VARIANT).urn,
+    }).get_json()
+    assert normalized["scope"] == {"project_id": PROJECT, "variant_id": VARIANT}
+    assert normalized["sources"][0]["run"]["run_id"] == "demo"
     other_scope = _indicators(client, project_id=other_id)["epss"]
     assert (other_scope["run"]["run_id"], other_scope["state"]) == ("other", "no_change")
     assert _indicators(client)["epss"]["run"]["run_id"] == "other"
     assert _indicators(client, project_id=str(uuid.uuid4())) == {}
+
+
+@pytest.mark.parametrize("scope,invalid_key", [
+    ({"project_id": ""}, "project_id"),
+    ({"project_id": "not-a-uuid"}, "project_id"),
+    ({"project_id": PROJECT, "variant_id": ""}, "variant_id"),
+    ({"variant_id": "not-a-uuid"}, "variant_id"),
+    ([("project_id", PROJECT), ("project_id", "")], "project_id"),
+])
+def test_refresh_indicators_reject_invalid_supplied_scope(client, scope, invalid_key):
+    response = client.get(f"/api/vulnerabilities/{CVE}/refresh-indicators", query_string=scope)
+    assert response.status_code == 400
+    assert invalid_key in response.get_json()["error"]
 
 
 def test_refresh_indicators_expose_missing_baseline_partial_runs_and_superseded_values(app, client):

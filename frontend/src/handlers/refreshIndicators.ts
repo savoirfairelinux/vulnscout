@@ -124,17 +124,10 @@ export const activeIndicators = (data: VulnerabilityRefreshIndicators | null | u
 export const indicatorsFor = (indicators: readonly ActiveIndicator[], ...fields: string[]): ActiveIndicator[] =>
     indicators.filter(indicator => fields.includes(indicator.field) && indicator.indicator !== 'removed');
 
-const sameScore = (indicator: ActiveIndicator, cvss: CVSS): boolean => {
-    const after = indicator.after as { score?: unknown; vector?: unknown } | null;
-    return after?.score === cvss.base_score && (after?.vector ?? null) === (cvss.vector_string || null);
-};
-
-/** The indicator of a provider CVSS score, matched by version and author (and value when ambiguous). */
+/** Match the persisted metric, not other cards from the same provider. */
 export const cvssIndicators = (indicators: readonly ActiveIndicator[], cvss: CVSS): ActiveIndicator[] => {
-    if (cvss.variant_id) return [];
-    const matching = indicators.filter(indicator => indicator.cvss && indicator.indicator !== 'removed'
-        && indicator.cvss.version === cvss.version && indicator.cvss.author === (cvss.author || 'unknown'));
-    return matching.length > 1 ? matching.filter(indicator => sameScore(indicator, cvss)) : matching;
+    if (cvss.variant_id || !cvss.metric_id) return [];
+    return indicators.filter(indicator => indicator.cvss?.metric_id === cvss.metric_id && indicator.indicator !== 'removed');
 };
 
 /** Entries of a collection field that the latest refresh added and that are still present. */
@@ -166,8 +159,8 @@ const RefreshIndicators = {
         signal?: AbortSignal,
     ): Promise<VulnerabilityRefreshIndicators | null> {
         const params = new URLSearchParams();
-        if (scope.projectId) params.set('project_id', scope.projectId);
-        if (scope.variantId) params.set('variant_id', scope.variantId);
+        if (scope.projectId !== undefined) params.set('project_id', scope.projectId);
+        if (scope.variantId !== undefined) params.set('variant_id', scope.variantId);
         const query = params.toString() ? `?${params}` : '';
         const response = await fetch(
             `${import.meta.env.VITE_API_URL}/api/vulnerabilities/${encodeURIComponent(vulnId)}/refresh-indicators${query}`,

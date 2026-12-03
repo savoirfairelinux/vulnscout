@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Savoir-faire Linux, Inc.
 // SPDX-License-Identifier: GPL-3.0-only
 
-import type { ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { fieldLabel, formatHistoryValue, sourceLabel } from '../handlers/vulnerabilityHistory';
 import { formatRefreshDate, indicatorLabel, refreshRunPath } from '../handlers/refreshIndicators';
@@ -58,7 +58,7 @@ function EntryList({ field, label, kind, entries }: Readonly<{ field: string; la
 }
 
 /** Before/after values of one refreshed field, keeping removed values inspectable. */
-export function IndicatorValues({ change }: Readonly<{ change: FieldIndicator }>) {
+export function IndicatorValues({ change, listEntries = true }: Readonly<{ change: FieldIndicator; listEntries?: boolean }>) {
     const listed = change.added !== undefined || change.removed !== undefined;
     const values = <div className="grid min-w-0 gap-2 md:grid-cols-2">
         <div className="min-w-0">
@@ -70,7 +70,7 @@ export function IndicatorValues({ change }: Readonly<{ change: FieldIndicator }>
             <pre className={valueBox}>{change.after === null ? 'No value (removed by the provider)' : formatHistoryValue(change.field, change.after)}</pre>
         </div>
     </div>;
-    if (!listed) return values;
+    if (!listed || !listEntries) return values;
     return <div className="space-y-2">
         <EntryList field={change.field} label="Added entries" kind="new" entries={change.added ?? []} />
         <EntryList field={change.field} label="Removed entries" kind="removed" entries={change.removed ?? []} />
@@ -96,6 +96,21 @@ export function IndicatorNotes({ change, source }: Readonly<{ change: FieldIndic
     </>;
 }
 
+function RefreshDetails({ indicator, entry }: Readonly<{ indicator: ActiveIndicator; entry?: string }>) {
+    const label = entry === undefined ? indicatorLabel(indicator.indicator) : 'Added';
+    return <div className="mt-1 block w-[min(32rem,80vw)] max-w-full space-y-2 rounded-lg border border-gray-600 bg-gray-900 p-3 text-xs font-normal text-gray-300">
+        <p>
+            {label} by the {sourceLabel(indicator.source)} refresh of
+            {' '}<time dateTime={indicator.run.started_at}>{formatRefreshDate(indicator.run.started_at)}</time>
+            {' '}(changed <time dateTime={indicator.changed_at}>{formatRefreshDate(indicator.changed_at)}</time>).
+        </p>
+        <RunStatusNote run={indicator.run} source={indicator.source} />
+        <IndicatorValues change={indicator} listEntries={entry === undefined} />
+        <IndicatorNotes change={indicator} source={indicator.source} />
+        <RefreshRunLink runId={indicator.run.run_id}>View this refresh in the Refresh tab</RefreshRunLink>
+    </div>;
+}
+
 /** Expandable New/Updated badge on a field of the vulnerability details. */
 export function FieldRefreshIndicator({ indicators }: Readonly<{ indicators: readonly ActiveIndicator[] }>) {
     if (!indicators.length) return null;
@@ -106,25 +121,25 @@ export function FieldRefreshIndicator({ indicators }: Readonly<{ indicators: rea
                 <IndicatorBadge kind={indicator.indicator} />
                 <span className="sr-only">{` ${fieldLabel(indicator.field)} by ${sourceLabel(indicator.source)}: show refresh details`}</span>
             </summary>
-            <div className="mt-1 block w-[min(32rem,80vw)] space-y-2 rounded-lg border border-gray-600 bg-gray-900 p-3 text-xs font-normal text-gray-300">
-                <p>
-                    {indicatorLabel(indicator.indicator)} by the {sourceLabel(indicator.source)} refresh of
-                    {' '}<time dateTime={indicator.run.started_at}>{formatRefreshDate(indicator.run.started_at)}</time>
-                    {' '}(changed <time dateTime={indicator.changed_at}>{formatRefreshDate(indicator.changed_at)}</time>).
-                </p>
-                <RunStatusNote run={indicator.run} source={indicator.source} />
-                <IndicatorValues change={indicator} />
-                <IndicatorNotes change={indicator} source={indicator.source} />
-                <RefreshRunLink runId={indicator.run.run_id}>View this refresh in the Refresh tab</RefreshRunLink>
-            </div>
+            <RefreshDetails indicator={indicator} />
         </details>)}
     </>;
 }
 
 /** Marks one collection entry (link, CPE) the latest refresh added. */
-export function EntryRefreshIndicator({ indicator }: Readonly<{ indicator?: ActiveIndicator }>) {
+export function EntryRefreshIndicator({ indicator, entry }: Readonly<{ indicator?: ActiveIndicator; entry: string }>) {
+    const [expanded, setExpanded] = useState(false);
+    const detailsId = useId();
     if (!indicator) return null;
-    return <span className="mr-2 align-middle" title={`Added by the ${sourceLabel(indicator.source)} refresh of ${formatRefreshDate(indicator.run.started_at)}`}>
-        <IndicatorBadge kind="new" />
-    </span>;
+    return <div className="mr-2 inline-block max-w-full align-middle text-left">
+        <button type="button" aria-expanded={expanded} aria-controls={detailsId}
+            className="inline-flex items-center gap-1 rounded focus-visible:ring-2 focus-visible:ring-sky-400"
+            onClick={() => setExpanded(open => !open)}>
+            <IndicatorBadge kind="new" />
+            <span className="sr-only">{` ${entry} by ${sourceLabel(indicator.source)}: show refresh details`}</span>
+        </button>
+        <div id={detailsId} hidden={!expanded}>
+            {expanded && <RefreshDetails indicator={indicator} entry={entry} />}
+        </div>
+    </div>;
 }

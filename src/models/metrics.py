@@ -128,6 +128,7 @@ class Metrics(Base):
     def to_dict(self) -> dict:
         """Return a CVSS-compatible dict representation of this metrics record."""
         return {
+            "metric_id": str(self.id),
             "variant_id": str(self.variant_id) if self.variant_id is not None else None,
             "version": self.version or "",
             "vector_string": self.vector or "",

@@ -6,6 +6,7 @@ import csv
 import io
 import json
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from flask import Response, abort, current_app, jsonify, request
 from sqlalchemy import ColumnElement, case, exists, func, or_, select, true
@@ -282,7 +283,7 @@ def _run_reference(run: RefreshRun, params: dict, cache: dict[str, dict]) -> dic
     return cache[run.run_id]
 
 
-def vulnerability_indicators(vuln: Vulnerability, params: dict) -> dict:
+def vulnerability_indicators(vuln: Vulnerability, scope: dict[str, str]) -> dict:
     """Per-source deltas of the latest refresh that successfully checked ``vuln``.
 
     Each source is resolved independently: its newest retained, in-scope
@@ -293,7 +294,6 @@ def vulnerability_indicators(vuln: Vulnerability, params: dict) -> dict:
     """
     from ..helpers.refresh_runs import reconcile_interrupted_runs
     reconcile_interrupted_runs()
-    scope = {key: params[key] for key in SCOPE_KEYS if params.get(key)}
     rows = db.session.execute(
         select(RefreshTarget, RefreshRun).join(RefreshRun, RefreshRun.run_id == RefreshTarget.run_id)
         .where(*_target_filter(RefreshTarget.run_id, {**scope, "vuln_id": vuln.id}),
@@ -416,9 +416,21 @@ def init_app(app):
         query project_id uuid optional Restrict to refreshes visible in a project.
         query variant_id uuid optional Restrict to refreshes visible in a variant.
         response 200 JsonObject Object with vuln_id, scope and per-source indicator states.
+        response 400 Error A supplied scope parameter is not a single valid UUID.
         response 404 Error Vulnerability not found.
         """
+        scope = {}
+        for key in SCOPE_KEYS:
+            values = request.args.getlist(key)
+            if not values:
+                continue
+            if len(values) != 1:
+                return {"error": f"{key} must be supplied at most once"}, 400
+            try:
+                scope[key] = str(UUID(values[0]))
+            except ValueError:
+                return {"error": f"{key} must be a UUID"}, 400
         vuln = db.session.get(Vulnerability, vuln_id.upper())
         if vuln is None:
             return {"error": "Vulnerability not found"}, 404
-        return jsonify(vulnerability_indicators(vuln, request.args.to_dict()))
+        return jsonify(vulnerability_indicators(vuln, scope))

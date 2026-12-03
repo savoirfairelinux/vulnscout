@@ -9,10 +9,12 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
 import type { Vulnerability } from "../../src/handlers/vulnerabilities";
+import { asCVSS } from '../../src/handlers/vulnerabilities';
 import Iso8601Duration from '../../src/handlers/iso8601duration';
 import VulnModal from '../../src/components/VulnModal';
 
 const METRIC = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const UNCHANGED_METRIC = '0f8fad5b-d9cb-469f-a165-70867728950f';
 const CVSS_FIELD = `cvss:3.1:nvd@nist.gov:${METRIC}`;
 const NEW_LINK = 'https://example.org/patches/CVE-2010-1234.patch';
 const OLD_LINK = 'https://old.example.org/advisory';
@@ -37,13 +39,13 @@ const vulnerability: Vulnerability = {
         cvss: [
             {
                 author: 'nvd@nist.gov', version: '3.1', severity: 'critical', vector_string: 'CVSS:3.1/AV:N/AC:L',
-                base_score: 9.8, exploitability_score: 3.9, impact_score: 5.9,
+                base_score: 9.8, exploitability_score: 3.9, impact_score: 5.9, metric_id: METRIC,
             },
             {
-                author: 'security-advisories@github.com', version: '3.1', severity: 'high',
-                vector_string: 'CVSS:3.1/AV:L/AC:L', base_score: 7.5, exploitability_score: 1.8, impact_score: 5.9,
+                author: 'nvd@nist.gov', version: '3.1', severity: 'critical', vector_string: 'CVSS:3.1/AV:N/AC:L',
+                base_score: 9.8, exploitability_score: 3.9, impact_score: 5.9, metric_id: UNCHANGED_METRIC,
             },
-        ],
+        ].flatMap(asCVSS),
     },
     epss: { score: 0.25, percentile: 0.5 },
     effort: {
@@ -110,7 +112,7 @@ function serve(byScope: (url: URL) => unknown) {
     });
 }
 
-const renderModal = (props: { projectId?: string; variantId?: string } = {}) => render(
+const renderModal = (props: Pick<React.ComponentProps<typeof VulnModal>, 'projectId' | 'variantId' | 'comparisonScope'> = {}) => render(
     <MemoryRouter>
         <VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null}
             patchVuln={() => {}} {...props} />
@@ -134,7 +136,8 @@ describe('VulnModal refresh indicators', () => {
         expect(cvss).toHaveTextContent('Refreshed value9.8 (CVSS:3.1/AV:N/AC:L)');
         expect(within(cvss).getByRole('link', { name: 'View this refresh in the Refresh tab' }))
             .toHaveAttribute('href', '/refresh?run=run-nvd');
-        // The CVSS score of another author is untouched.
+        // A second, identical-looking CVSS card did not change.
+        expect(screen.getAllByRole('heading', { name: 'CVSS 3.1' })).toHaveLength(2);
         expect(screen.getAllByTestId(/^refresh-indicator-cvss:/)).toHaveLength(1);
 
         const links = screen.getByTestId('refresh-indicator-links');
@@ -149,6 +152,35 @@ describe('VulnModal refresh indicators', () => {
         // Unchanged EPSS data gets no badge.
         expect(screen.queryByTestId('refresh-indicator-epss_score')).not.toBeInTheDocument();
         expect(screen.getByTestId('refresh-indicator-summary')).toHaveTextContent('Latest refresh: 1 new · 3 updated');
+    });
+
+    test('opens the details for an added link by keyboard', async () => {
+        serve(() => indicators(nvdChanged()));
+        renderModal();
+        const badge = await screen.findByRole('button', { name: /New https:.*patch.* show refresh details/ });
+        const row = within(badge.closest('li') as HTMLElement);
+        expect(row.queryByText('Previous value')).not.toBeInTheDocument();
+
+        badge.focus();
+        await userEvent.keyboard('{Enter}');
+        expect(badge).toHaveAttribute('aria-expanded', 'true');
+        expect(row.getByText(/Added by the NVD refresh of/).querySelector('time'))
+            .toHaveAttribute('datetime', '2026-11-01T10:00:00+00:00');
+        expect(row.getByText('Previous value')).toBeInTheDocument();
+        expect(row.getByText(new RegExp(OLD_LINK))).toBeInTheDocument();
+        expect(row.getByRole('link', { name: 'View this refresh in the Refresh tab' }))
+            .toHaveAttribute('href', '/refresh?run=run-nvd');
+    });
+
+    test('does not request single-scope indicators for comparison data', async () => {
+        serve(() => indicators(nvdChanged()));
+        renderModal({ projectId: 'project-1', variantId: 'variant-2', comparisonScope: { baseVariantId: 'variant-1' } });
+
+        await userEvent.click(screen.getByRole('button', { name: 'Expand data history' }));
+        expect(await screen.findByTestId(`history-${CVSS_FIELD}`)).toBeInTheDocument();
+        expect(indicatorRequests()).toEqual([]);
+        expect(screen.queryByTestId(/^refresh-indicator-/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Latest refresh per source' })).not.toBeInTheDocument();
     });
 
     test('keeps removed entries and long previous values inspectable in Data history', async () => {

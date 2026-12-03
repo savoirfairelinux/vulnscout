@@ -157,6 +157,7 @@ type PendingAiEditTransition =
     // Full-row saves belong to the snapshot the modal opened with. Its callback
     // carries that revision so Explorer can reread instead of installing a stale row.
     const [patchVuln] = useState(() => props.patchVuln);
+    const isComparison = !!comparisonScope?.baseVariantId || (comparisonScope?.variantIds?.length ?? 0) > 1;
     const docUrl = useDocUrl("interactive-mode.html#vulnerability-details");
     const [isEditing, setIsEditing] = useState(initialIsEditing);
     const agentMessageQueue = useAgentQueue();
@@ -630,16 +631,17 @@ type PendingAiEditTransition =
         setPendingTargetEdit(null);
     }, [assessmentScope, isEditing]);
     useEffect(() => {
-        const controller = new AbortController();
         setRefreshIndicators(undefined);
         setRefreshIndicatorsError(null);
+        if (isComparison) return;
+        const controller = new AbortController();
         RefreshIndicators.forVulnerability(vuln.id, { projectId, variantId }, controller.signal)
             .then(data => { if (!controller.signal.aborted) setRefreshIndicators(data); })
             .catch(error => { if (!controller.signal.aborted) setRefreshIndicatorsError(String(error)); });
         return () => controller.abort();
-    }, [vuln.id, projectId, variantId, historyVersion]);
+    }, [vuln.id, projectId, variantId, historyVersion, isComparison]);
 
-    const liveIndicators = useMemo(() => activeIndicators(refreshIndicators), [refreshIndicators]);
+    const liveIndicators = useMemo(() => isComparison ? [] : activeIndicators(refreshIndicators), [refreshIndicators, isComparison]);
     const newLinks = useMemo(() => addedEntries(liveIndicators, 'links'), [liveIndicators]);
     const newCpes = useMemo(() => addedEntries(liveIndicators, 'cpes'), [liveIndicators]);
 
@@ -1991,7 +1993,7 @@ type PendingAiEditTransition =
                                 <div className="flex flex-wrap gap-2">
                                     {vuln.severity.cvss.map((cvss) => (
                                     <div
-                                        key={encodeURIComponent(
+                                        key={cvss.metric_id ?? encodeURIComponent(
                                         `${cvss.variant_id ?? 'global'}-${cvss.author}-${cvss.version}-${cvss.base_score}`
                                         )}
                                         className="bg-gray-800 p-2 rounded-xl min-w-[216px]"
@@ -2069,7 +2071,7 @@ type PendingAiEditTransition =
                             </h3>
                             <ul className="max-h-64 overflow-y-auto bg-gray-800 p-2 px-4 rounded-lg">
                                 {vuln.urls.map(url => (
-                                    <li key={encodeURIComponent(url)} className="truncate"><EntryRefreshIndicator indicator={newLinks.get(url)} /><a className="underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
+                                    <li key={encodeURIComponent(url)}><EntryRefreshIndicator indicator={newLinks.get(url)} entry={url} /><a className="break-all underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
                                 ))}
                             </ul>
                         </div>
@@ -2116,7 +2118,7 @@ type PendingAiEditTransition =
                                 {showCpeList && (
                                     <ul className="max-h-64 overflow-y-auto space-y-1 rounded-lg bg-gray-800 p-3 text-sm">
                                         {vuln.cpes?.map(cpe => (
-                                            <li key={cpe}><EntryRefreshIndicator indicator={newCpes.get(cpe)} /><code className="break-all">{cpe}</code></li>
+                                            <li key={cpe}><EntryRefreshIndicator indicator={newCpes.get(cpe)} entry={cpe} /><code className="break-all">{cpe}</code></li>
                                         ))}
                                     </ul>
                                 )}
@@ -2124,7 +2126,8 @@ type PendingAiEditTransition =
                         )}
 
                         <VulnHistory vulnId={vuln.id} reloadKey={historyVersion}
-                            refreshIndicators={refreshIndicators} refreshIndicatorsError={refreshIndicatorsError} />
+                            refreshIndicators={refreshIndicators} refreshIndicatorsError={refreshIndicatorsError}
+                            showRefreshIndicators={!isComparison} />
 
                         <div className="mb-6 mt-6" tabIndex={isEditing ? undefined : -1}>
                             <TimeEstimateEditor

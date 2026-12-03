@@ -22,6 +22,7 @@ type Props = {
     /** Server-derived latest-refresh deltas; `undefined` while loading. */
     refreshIndicators?: VulnerabilityRefreshIndicators | null;
     refreshIndicatorsError?: string | null;
+    showRefreshIndicators?: boolean;
 };
 
 const dateOptions: Intl.DateTimeFormatOptions = {
@@ -96,7 +97,7 @@ function SourceRefreshSummary({ entry }: Readonly<{ entry: SourceIndicators }>) 
     );
 }
 
-function VulnHistory({ vulnId, reloadKey = 0, refreshIndicators, refreshIndicatorsError = null }: Readonly<Props>) {
+function VulnHistory({ vulnId, reloadKey = 0, refreshIndicators, refreshIndicatorsError = null, showRefreshIndicators = true }: Readonly<Props>) {
     const [expanded, setExpanded] = useState(false);
     const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -112,7 +113,7 @@ function VulnHistory({ vulnId, reloadKey = 0, refreshIndicators, refreshIndicato
         return () => { cancelled = true; };
     }, [expanded, vulnId, reloadKey]);
 
-    const live = activeIndicators(refreshIndicators);
+    const live = showRefreshIndicators ? activeIndicators(refreshIndicators) : [];
     const summary = indicatorSummary(live);
 
     const renderRefresh = () => {
@@ -198,7 +199,7 @@ function VulnHistory({ vulnId, reloadKey = 0, refreshIndicators, refreshIndicato
             </div>
             {expanded && (
                 <div className="space-y-4">
-                    {renderRefresh()}
+                    {showRefreshIndicators && renderRefresh()}
                     <div>
                         <h4 className="mb-2 font-semibold text-gray-200">All recorded changes</h4>
                         {renderBody()}

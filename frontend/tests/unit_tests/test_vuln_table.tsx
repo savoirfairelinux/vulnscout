@@ -1842,6 +1842,17 @@ describe('Vulnerability Table', () => {
         });
     });
 
+    test.each([
+        { baseVariantId: 'base', variantId: 'comparison', compareOperation: 'difference' },
+        { variantIds: ['first', 'second'], multiOperation: 'union' },
+    ])('does not request single-scope indicators from a comparison table', async scope => {
+        render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null}
+            patchVuln={() => {}} projectId="project" {...scope} />);
+        fireEvent.click(screen.getAllByTitle('Click to view details').find(cell => cell.textContent === 'CVE-2010-1234')!);
+        expect(await screen.findByTestId('vuln-modal-backdrop')).toBeInTheDocument();
+        expect(fetchMock.mock.calls.some(([request]) => String(request).includes('/refresh-indicators'))).toBe(false);
+    });
+
     test('opening a compact vulnerability loads its deferred description', async () => {
         const compactVuln: Vulnerability = {
             ...vulnerabilities[0],
