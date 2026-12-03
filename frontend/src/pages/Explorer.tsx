@@ -39,7 +39,7 @@ import Projects from '../handlers/project';
 import Variants from '../handlers/variant';
 
 const tabLabels: Record<string, string> = {
-        metrics: 'Metrics',
+        metrics: 'Dashboard',
         packages: 'SBOM',
         vulnerabilities: 'Vulnerabilities',
         scans: 'Scans',
