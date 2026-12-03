@@ -63,13 +63,24 @@ def _dependency_changes(scan: Scan, previous: Optional[Scan], *, include_details
             or not current_docs):
         result["status"] = "incomparable_scope"
         return result
-    if any(not d.dependencies_recorded or d.dependency_snapshot is None
-           for d in [*current_docs, *previous_docs]):
+    documents = [*current_docs, *previous_docs]
+    if any(not d.dependencies_recorded for d in documents):
         result["status"] = "not_recorded"
         return result
 
-    current = {tuple(edge) for d in current_docs for edge in d.dependency_snapshot or []}
-    before = {tuple(edge) for d in previous_docs for edge in d.dependency_snapshot or []}
+    # Project only this pair's graphs; assigning JSON to ORM documents would
+    # retain every visited graph for the lifetime of a history list request.
+    pairs: dict[uuid.UUID, set[tuple[str, ...]]] = {scan.id: set(), previous.id: set()}
+    snapshots = db.session.execute(
+        db.select(SBOMDocument.scan_id, SBOMDocument.dependency_snapshot)
+        .where(SBOMDocument.scan_id.in_([scan.id, previous.id]))
+    ).all()
+    if len(snapshots) != len(documents) or any(snapshot is None for _, snapshot in snapshots):
+        result["status"] = "not_recorded"
+        return result
+    for scan_id, snapshot in snapshots:
+        pairs[scan_id].update(tuple(edge) for edge in snapshot)
+    current, before = pairs[scan.id], pairs[previous.id]
     added, removed = current - before, before - current
     result.update(status="available", added_count=len(added), removed_count=len(removed))
     if not include_details:

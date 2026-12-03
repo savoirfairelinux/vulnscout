@@ -26,8 +26,10 @@ class SBOMDocument(Base):
     scan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scans.id"), index=True)
     # False until parsed with dependency support, so missing relationships are not reported as zero.
     dependencies_recorded: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Older registrations can still point to mutable CLI inputs, but cannot supply new historical evidence.
+    dependency_snapshot_eligible: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Immutable import evidence, independent of subsequent edits to the live graph.
-    dependency_snapshot: Mapped[list[list[str]] | None] = mapped_column(JSON)
+    dependency_snapshot: Mapped[list[list[str]] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
     jsonld_groups: Mapped[list[dict] | None] = mapped_column(JSON)
     files: Mapped[list["SBOMFile"]] = relationship(back_populates="sbom_document", cascade="all, delete-orphan")
     builds: Mapped[list["SBOMBuild"]] = relationship(back_populates="sbom_document", cascade="all, delete-orphan")
@@ -60,7 +62,9 @@ class SBOMDocument(Base):
         """Create a new SBOM document with the given path, source_name and optional format
         under scan_id, persist it and return it.
         """
-        sbomdocument = SBOMDocument(path=path, source_name=source_name, format=format, scan_id=scan_id)
+        sbomdocument = SBOMDocument(
+            path=path, source_name=source_name, format=format, scan_id=scan_id, dependency_snapshot_eligible=True,
+        )
         db.session.add(sbomdocument)
         db.session.commit()
         return sbomdocument

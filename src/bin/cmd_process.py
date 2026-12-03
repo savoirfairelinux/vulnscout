@@ -420,10 +420,14 @@ def read_inputs(controllers: ControllersCache, scan_id=None):
     # and canonicalisation. Never recreate historical evidence from a live graph.
     from ..models.package_dependency import PackageDependency
 
+    eligible = {doc.id: doc for doc in parsed_documents if doc.dependency_snapshot_eligible}
     pending_snapshots = {
-        doc.id: doc for doc in parsed_documents
-        if doc.dependencies_recorded and doc.dependency_snapshot is None
-    }
+        doc_id: eligible[doc_id] for doc_id in _db.session.scalars(
+            _db.select(SBOMDocument.id).where(
+                SBOMDocument.id.in_(eligible), SBOMDocument.dependency_snapshot.is_(None),
+            )
+        )
+    } if eligible else {}
     snapshots: dict[uuid.UUID, set[tuple[str, str]]] = {doc_id: set() for doc_id in pending_snapshots}
     if snapshots:
         for doc_id, source, target in _db.session.execute(

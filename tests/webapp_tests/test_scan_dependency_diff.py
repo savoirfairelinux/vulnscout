@@ -1,8 +1,10 @@
 """Import history compares frozen package-pair links, never mutable live edges."""
 
 import json
+import re
 from datetime import datetime, timezone
 from importlib import import_module
+from pathlib import Path
 
 import pytest
 from alembic.migration import MigrationContext
@@ -37,20 +39,28 @@ def imports(app, tmp_path):
     def create(edges=(), *, owner=None, name='inventory.json', fmt='cdx', version='1'):
         scan = Scan.create('Import', owner or variant.id)
         path = tmp_path / f'{scan.id}.json'
-        path.write_text(json.dumps({
-            'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
-            'components': [
-                {'type': 'library', 'bom-ref': name, 'name': name,
-                 'version': version if name == 'lib' else '1'}
-                for name in ('app', 'lib', 'util')
-            ],
-            'dependencies': [{'ref': source, 'dependsOn': [target]} for source, target in edges],
-        }))
+        _write_inventory(path, edges, version)
         doc = SBOMDocument.create(str(path), name, scan.id, format=fmt)
         read_inputs(ControllersCache(), scan.id)
         return scan, doc
 
     return create
+
+
+def _write_inventory(path, edges, version='1'):
+    path.write_text(json.dumps({
+        'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
+        'components': [
+            {'type': 'library', 'bom-ref': name, 'name': name,
+             'version': version if name == 'lib' else '1'}
+            for name in ('app', 'lib', 'util')
+        ],
+        'dependencies': [{'ref': source, 'dependsOn': [target]} for source, target in edges],
+    }))
+
+
+def _selects_snapshot(statement):
+    return re.search(r'\bsbom_documents\.dependency_snapshot\b', statement.split('FROM', 1)[0])
 
 
 def diff(app, scan):
@@ -113,7 +123,8 @@ def test_import_does_not_load_other_projects_dependency_snapshots(app, imports):
     snapshot_reads = []
 
     def capture_snapshot_reads(connection, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().upper().startswith('SELECT') and 'sbom_documents.dependency_snapshot' in statement:
+        if (statement.lstrip().upper().startswith('SELECT')
+                and re.search(r'\bsbom_documents\.dependency_snapshot\b', statement)):
             snapshot_reads.append((statement, parameters))
 
     event.listen(db.engine, 'before_cursor_execute', capture_snapshot_reads)
@@ -145,6 +156,53 @@ def test_list_exposes_relationship_only_change_counts(app, imports, before, afte
     assert 'dependency_changes' not in row
     assert rows[str(first.id)]['dependencies_added'] is None
     assert rows[str(first.id)]['dependencies_removed'] is None
+
+
+def test_list_projects_only_predecessor_and_current_snapshots_without_loading_them_on_documents(app, imports):
+    history = [imports(edges) for edges in ([], [('app', 'lib')], [('app', 'util')], [])]
+    scan, _ = history[-1]
+    documents = [document for _, document in history]
+    scan_ids = [scan.id.hex for scan, _ in history]
+    expected_pairs = {frozenset(pair) for pair in zip(scan_ids, scan_ids[1:])}
+    db.session.expire_all()
+    reads = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        if _selects_snapshot(statement):
+            reads.append(frozenset(parameters))
+
+    event.listen(db.engine, 'before_cursor_execute', capture)
+    try:
+        response = app.test_client().get(f'/api/variants/{scan.variant_id}/scans')
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', capture)
+    assert response.status_code == 200
+    assert len(reads) == len(expected_pairs)
+    assert set(reads) == expected_pairs
+    assert all('dependency_snapshot' in inspect(document).unloaded for document in documents)
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_diff_exports_do_not_read_dependency_snapshot_payloads(app, imports, bulk):
+    imports([('app', 'lib')])
+    scan, _ = imports([('app', 'util')])
+    single = f'/api/scans/{scan.id}/export-diff'
+    url = f'/api/scans/export?type=diff&variant_id={scan.variant_id}' if bulk else single
+    db.session.expire_all()
+    reads = []
+
+    def capture(connection, cursor, statement, parameters, context, executemany):
+        if _selects_snapshot(statement):
+            reads.append(statement)
+
+    event.listen(db.engine, 'before_cursor_execute', capture)
+    try:
+        response = app.test_client().get(url)
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', capture)
+    assert response.status_code == 200
+    assert not reads
+    assert diff(app, scan)['dependency_changes']['added_count'] == 1
 
 
 @pytest.mark.parametrize('reason', ['unrecorded', 'scope', 'tool'])
@@ -270,20 +328,67 @@ def test_snapshot_migration_keeps_legacy_imports_unknown(app, imports):
     assert document.dependency_snapshot
     db.session.remove()
     migration = import_module('src.migrations.versions.b4e6f8a0c2d4_add_import_dependency_snapshots')
+    eligibility = import_module('src.migrations.versions.16f4a8c21da7_require_snapshot_eligible_documents')
     with db.engine.begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
+            eligibility.downgrade()
+            eligibility.upgrade()
+            assert connection.execute(text('SELECT dependency_snapshot FROM sbom_documents')).scalar()
+            eligibility.downgrade()
             migration.downgrade()
             assert 'dependency_snapshot' not in {c['name'] for c in inspect(connection).get_columns('sbom_documents')}
             migration.upgrade()
+            eligibility.upgrade()
         assert connection.execute(text('SELECT dependency_snapshot FROM sbom_documents')).scalar() is None
         assert connection.execute(text('SELECT COUNT(*) FROM package_dependencies')).scalar() == 1
+
+
+def test_replaying_legacy_cli_input_with_changed_contents_cannot_create_historical_evidence(
+        app, tmp_path, monkeypatch):
+    monkeypatch.delenv('MATCH_CONDITION', raising=False)
+    path = tmp_path / 'inventory.json'
+    runner = app.test_cli_runner()
+
+    def cli(*args):
+        result = runner.invoke(args=args)
+        assert result.exit_code == 0, result.output
+
+    merge = ('merge', '--project', 'cli-replay', '--cdx', str(path))
+    _write_inventory(path, [])
+    cli(*merge)
+    cli('process')
+    legacy = Scan.get_latest()
+    document, = SBOMDocument.get_by_scan(legacy.id)
+    document_id, legacy_id = document.id, legacy.id
+    db.session.remove()
+    snapshot = import_module('src.migrations.versions.b4e6f8a0c2d4_add_import_dependency_snapshots')
+    eligibility = import_module('src.migrations.versions.16f4a8c21da7_require_snapshot_eligible_documents')
+    with db.engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
+        eligibility.downgrade()
+        snapshot.downgrade()
+        snapshot.upgrade()
+        eligibility.upgrade()
+
+    _write_inventory(path, [('app', 'util')])
+    cli('process')
+    legacy_document = db.session.get(SBOMDocument, document_id)
+    assert len(legacy_document.package_dependencies) == 1  # The changed file really was reprocessed.
+    assert legacy_document.dependency_snapshot is None
+
+    cli(*merge)
+    cli('process')
+    current = Scan.get_latest()
+    current_document, = SBOMDocument.get_by_scan(current.id)
+    assert len(current_document.dependency_snapshot) == 1
+    result = diff(app, current)
+    assert result['previous_scan_id'] == str(legacy_id)
+    unavailable(result, 'not_recorded')
 
 
 def test_unrecorded_import_cannot_be_rebuilt_from_live_edges(app, imports):
     scan, doc = imports([('app', 'lib')])
     doc.dependency_snapshot = None
     db.session.commit()
-    from pathlib import Path
     Path(doc.path).unlink()
     read_inputs(ControllersCache(), scan.id)
     assert doc.dependency_snapshot is None

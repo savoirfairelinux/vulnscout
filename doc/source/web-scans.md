@@ -115,6 +115,8 @@ matching import.
 
 Relationships are frozen at successful import completion after cross-document
 resolution, not reconstructed from the editable current dependency graph.
+Reprocessing a pre-upgrade CLI scan does not create missing historical
+relationship evidence, even if its original input paths are still readable.
 Identical re-imports (including recorded empty graphs) show zero changes. First
 imports, changed document scopes, and either import lacking a recorded snapshot
 show **No comparable dependency baseline**, with a reason, instead of treating

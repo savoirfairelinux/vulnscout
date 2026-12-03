@@ -1504,7 +1504,7 @@ def init_app(app: Flask) -> None:
         if scan is None:
             return jsonify({"error": "Scan not found"}), 404
 
-        diff = _compute_diff_dict(scan)
+        diff = _compute_diff_dict(scan, include_dependency_changes=True)
 
         scan_type = scan.scan_type or "sbom"
         prev_scan_id = diff["previous_scan_id"]
@@ -1591,7 +1591,7 @@ def init_app(app: Flask) -> None:
     # Export endpoints — server-side data transformation for downloads
     # ------------------------------------------------------------------
 
-    def _compute_diff_dict(scan: Scan) -> dict:
+    def _compute_diff_dict(scan: Scan, *, include_dependency_changes: bool = False) -> dict:
         """Compute the diff dict for a scan (same logic as get_scan_diff)."""
         all_variant_scans = ScanController.get_by_variant(scan.variant_id)
         scan_type = scan.scan_type or "sbom"
@@ -1863,7 +1863,7 @@ def init_app(app: Flask) -> None:
 
         return {
             "previous_scan_id": prev_scan_id,
-            "dependency_changes": _dependency_changes(scan, _prev_scan),
+            **({"dependency_changes": _dependency_changes(scan, _prev_scan)} if include_dependency_changes else {}),
             "is_first": prev_scan_id is None,
             "finding_count": len(current_finding_ids),
             "package_count": len(curr_pkg_ids),
