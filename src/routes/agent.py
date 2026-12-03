@@ -185,8 +185,17 @@ def _mcp_path():
 
 
 def _mcp_api_url():
-    return (os.getenv("VULNSCOUT_AGENT_API_URL")
-            or f"http://127.0.0.1:{os.getenv('FLASK_RUN_PORT') or '7275'}")
+    if override := os.getenv("VULNSCOUT_AGENT_API_URL"):
+        return override
+    loopback = "127.0.0.1"
+    try:
+        listener = ipaddress.IPv6Address(os.getenv("FLASK_RUN_HOST") or "localhost")
+    except ipaddress.AddressValueError:
+        pass
+    else:
+        if listener.ipv4_mapped is None:
+            loopback = "[::1]"
+    return f"http://{loopback}:{os.getenv('FLASK_RUN_PORT') or '7275'}"
 
 
 def _github_form(url, fields):

@@ -244,9 +244,10 @@ host; a container does not automatically inherit the host's identity.
 The Vite dev proxy forwards `/api` to local Flask, with a separate `/api/agent`
 target controlled by `VULNSCOUT_AGENT_API_URL`. In production builds the browser
 uses the same origin as Flask. Free chat's backend MCP connection defaults to
-`http://127.0.0.1:${FLASK_RUN_PORT:-7275}`; it does not use the browser's Host
-or Origin headers. A nonempty `VULNSCOUT_AGENT_API_URL` overrides that callback
-URL. If the development backend is on another port, set `VITE_API_URL` for
+`http://127.0.0.1:${FLASK_RUN_PORT:-7275}`, using `[::1]` instead of `127.0.0.1`
+when `FLASK_RUN_HOST` is a native IPv6 address. It does not use the browser's
+Host or Origin headers. A nonempty `VULNSCOUT_AGENT_API_URL` overrides that
+callback URL. If the development backend is on another port, set `VITE_API_URL` for
 regular endpoints and `VULNSCOUT_AGENT_API_URL` for the agent proxy.
 
 `VULNSCOUT_MCP_SERVER_PATH` optionally overrides the stdio entrypoint. Remove old
