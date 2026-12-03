@@ -95,10 +95,12 @@ deployment, environment, and threat-model context. Save your context before
 requesting an assessment. Upload relevant source files using **Codebase
 References**, as described below.
 
-Context saves have a 30-second deadline. If a save times out, the editor keeps
-your draft and enables saving again, but the server may already have persisted
-the change. Keep a separate copy of your draft, then reload and check the saved
-context before retrying; reloading discards unsaved edits.
+The context PUT and its response have a 30-second deadline; this does not cover
+the separate AI draft cleanup after a successful save. If the PUT times out,
+the editor keeps your draft and enables saving again. The server may still
+finish the first request, but only one save based on the same revision can
+succeed. If the editor reports a conflict, copy your draft before reloading
+to review the saved context; reloading discards unsaved edits.
 
 The agent receives the active page and project/variant scope. Keep that scope
 aligned with the product and packages you want assessed; the same CVE can have

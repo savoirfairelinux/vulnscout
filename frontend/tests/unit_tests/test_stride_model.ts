@@ -139,7 +139,7 @@ describe('Context.saveVariantEditor', () => {
         const draft = {
             ...emptyDraft(), variant_description: ' ', environment: '', other_info: 'info',
         };
-        await Context.saveVariantEditor('v 1', draft);
+        await Context.saveVariantEditor('v 1', draft, 'reviewed-revision');
         const [url, init] = fetchMock.mock.calls[0];
         expect(String(url)).toContain('/api/variants/v%201/context');
         expect(init?.method).toBe('PUT');
@@ -147,6 +147,7 @@ describe('Context.saveVariantEditor', () => {
         expect(body.variant_description).toBeNull();
         expect(body.environment).toBeNull();
         expect(body.other_info).toBe('info');
+        expect(body.expected_revision).toBe('reviewed-revision');
         expect(body).not.toHaveProperty('codebase_path');
         expect(body.system).toEqual({ scope: null, actors: null, entry_points: null, trust_boundaries: null });
         expect(body).not.toHaveProperty('editor_mode');
@@ -157,7 +158,7 @@ describe('Context.saveVariantEditor', () => {
 
     test('returns the saved variant context on success', async () => {
         fetchMock.mockResponseOnce(JSON.stringify(ctxWithEditor({ updated_at: 'now' })));
-        const res = await Context.saveVariantEditor('v1', emptyDraft());
+        const res = await Context.saveVariantEditor('v1', emptyDraft(), null);
         expect(res.editor.updated_at).toBe('now');
     });
 
@@ -166,7 +167,7 @@ describe('Context.saveVariantEditor', () => {
             JSON.stringify({ error: 'invalid', fields: { 'threats[0].target_ids': 'unknown id' } }),
             { status: 400 },
         );
-        const err = await Context.saveVariantEditor('v1', emptyDraft()).catch(e => e);
+        const err = await Context.saveVariantEditor('v1', emptyDraft(), null).catch(e => e);
         expect(err).toBeInstanceOf(ContextSaveError);
         expect(err.status).toBe(400);
         expect(err.message).toBe('invalid');
@@ -175,7 +176,7 @@ describe('Context.saveVariantEditor', () => {
 
     test('uses empty fields when the error body has none', async () => {
         fetchMock.mockResponseOnce(JSON.stringify({ error: 'nope' }), { status: 404 });
-        const err = await Context.saveVariantEditor('v1', emptyDraft()).catch(e => e);
+        const err = await Context.saveVariantEditor('v1', emptyDraft(), null).catch(e => e);
         expect(err).toBeInstanceOf(ContextSaveError);
         expect(err.fields).toEqual({});
         expect(err.status).toBe(404);
@@ -183,7 +184,7 @@ describe('Context.saveVariantEditor', () => {
 
     test('a non-JSON error body gives the HTTP status, not a parse error', async () => {
         fetchMock.mockResponseOnce('<html>Bad Gateway</html>', { status: 502 });
-        const err = await Context.saveVariantEditor('v1', emptyDraft()).catch(e => e);
+        const err = await Context.saveVariantEditor('v1', emptyDraft(), null).catch(e => e);
         expect(err).toBeInstanceOf(ContextSaveError);
         expect(err.message).toBe('Failed to save variant context (502)');
         expect(err.status).toBe(502);
@@ -192,8 +193,8 @@ describe('Context.saveVariantEditor', () => {
 });
 
 describe.each([
-    ['project', () => Context.saveProject('p1', 'description')],
-    ['variant', () => Context.saveVariantEditor('v1', emptyDraft())],
+    ['project', () => Context.saveProject('p1', 'description', null)],
+    ['variant', () => Context.saveVariantEditor('v1', emptyDraft(), null)],
 ] as const)('Context %s save deadline', (_name, save) => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
@@ -211,7 +212,7 @@ describe.each([
         await jest.advanceTimersByTimeAsync(29_999);
         expect(signal?.aborted).toBe(false);
         await jest.advanceTimersByTimeAsync(1);
-        expect(await outcome).toEqual(new Error('Saving context timed out. Your draft was kept. The server may have saved it; reload to check before retrying.'));
+        expect(await outcome).toEqual(new Error('Saving context timed out. Your draft was kept. The server may still save it; a retry will not overwrite a newer save.'));
         expect(signal?.aborted).toBe(true);
         expect(jest.getTimerCount()).toBe(0);
     });
@@ -240,7 +241,7 @@ describe('Context error replies', () => {
     test.each([
         ['get', () => Context.get('p1', 'v1'), 'Failed to load context (502)'],
         ['getProject', () => Context.getProject('p1'), 'Failed to load project context (502)'],
-        ['saveProject', () => Context.saveProject('p1', 'd'), 'Failed to save project context (502)'],
+        ['saveProject', () => Context.saveProject('p1', 'd', null), 'Failed to save project context (502)'],
         ['uploadFile', () => Context.uploadFile('v1', file, ''), 'Failed to upload reference (502)'],
         ['deleteFile', () => Context.deleteFile('v1', 'f1'), 'Failed to delete reference (502)'],
         ['exportAll', () => Context.exportAll(), 'Failed to export context (502)'],

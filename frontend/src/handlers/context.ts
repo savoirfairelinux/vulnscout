@@ -1,6 +1,7 @@
 type ProjectContext = {
     project_id: string;
     description: string | null;
+    context_revision?: string | null;
 };
 
 type VariantContextData = {
@@ -13,6 +14,7 @@ type VariantContextData = {
 
 type VariantContext = VariantContextData & {
     variant_id: string;
+    context_revision?: string | null;
     files?: ContextFile[];
     editor: VariantEditorData;
 };
@@ -84,6 +86,7 @@ type VariantEditorData = {
 
 /** Editable form state for a variant; null text is held as ''. */
 type VariantDraft = {
+    contextRevision?: string | null;
     variant_description: string;
     environment: string;
     other_info: string;
@@ -229,7 +232,7 @@ async function saveContext<T>(path: string, payload: unknown, failure: string): 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-            reject(new Error('Saving context timed out. Your draft was kept. The server may have saved it; reload to check before retrying.'));
+            reject(new Error('Saving context timed out. Your draft was kept. The server may still save it; a retry will not overwrite a newer save.'));
             controller.abort();
         }, 30_000);
     });
@@ -343,15 +346,15 @@ class Context {
         return jsonOrThrow<ProjectContext>(res, 'Failed to load project context');
     }
 
-    static async saveProject(projectId: string, description: string | null): Promise<ProjectContext> {
+    static async saveProject(projectId: string, description: string | null, revision: string | null): Promise<ProjectContext> {
         return saveContext<ProjectContext>(
             `/api/projects/${encodeURIComponent(projectId)}/context`,
-            { description },
+            { description, expected_revision: revision },
             'Failed to save project context',
         );
     }
 
-    static async saveVariantEditor(variantId: string, draft: VariantDraft): Promise<VariantContext> {
+    static async saveVariantEditor(variantId: string, draft: VariantDraft, revision: string | null): Promise<VariantContext> {
         const payload = {
             variant_description: blankToNull(draft.variant_description),
             environment: blankToNull(draft.environment),
@@ -363,6 +366,7 @@ class Context {
                 trust_boundaries: blankToNull(draft.system.trust_boundaries),
             },
             stride: draft.stride,
+            expected_revision: revision,
         };
         return saveContext<VariantContext>(
             `/api/variants/${encodeURIComponent(variantId)}/context`,

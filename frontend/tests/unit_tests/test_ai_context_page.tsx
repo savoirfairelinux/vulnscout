@@ -24,8 +24,8 @@ const AI_ROW = {
     id: 'a1', vuln_id: 'CVE-1', status: 'affected', timestamp: '2026-01-01T00:00:00Z',
     origin: 'ai', packages: [], responses: [],
 };
-const DIRTY_VARIANT_TEXT = "The agent updated the variant context. Your unsaved edits were kept; saving replaces the agent's change.";
-const DIRTY_PROJECT_TEXT = "The agent updated the project description. Your unsaved edits were kept; saving replaces the agent's change.";
+const DIRTY_VARIANT_TEXT = "The agent updated the variant context. Your unsaved edits were kept. Copy them before reloading to review the saved context.";
+const DIRTY_PROJECT_TEXT = "The agent updated the project description. Your unsaved edits were kept. Copy them before reloading to review the saved context.";
 
 type Request = { url: string; method: string; body: string | null };
 type FileRow = { id: string; original_name: string; description: string | null };
@@ -33,6 +33,8 @@ type Backend = {
     description: string; threat: string; aiRows: unknown[]; requests: Request[]; files: FileRow[];
     variantPutError?: { error: string; fields: Record<string, string> };
     echoPut?: boolean;
+    revisionCounter?: number;
+    rejectedContextWrites?: number;
     projects?: { id: string; name: string }[];
     variants?: Record<string, { id: string; name: string; project_id: string }[]>;
     /** Stored context per variant id, served instead of the default one. */
@@ -75,8 +77,11 @@ function respond(backend: Backend, url: string, method: string, body: string | n
         return { requests: [{ id: 'import-request', key: actions[0].key, conversation_id: 'import-conversation' }], skipped: [] };
     }
     if (path === '/api/projects/p1/context') {
-        if (method === 'PUT') backend.description = JSON.parse(body ?? '{}').description;
-        return { project_id: 'p1', description: backend.description };
+        if (method === 'PUT') {
+            backend.description = JSON.parse(body ?? '{}').description;
+            backend.revisionCounter = (backend.revisionCounter ?? 0) + 1;
+        }
+        return { project_id: 'p1', description: backend.description, context_revision: backend.revisionCounter?.toString() ?? null };
     }
     if (path === '/api/context') {
         const variantId = new URL(url).searchParams.get('variant_id') ?? '';
@@ -93,8 +98,9 @@ function respond(backend: Backend, url: string, method: string, body: string | n
         const ctx = variantContext(variantPut[1], backend.threat, backend.files);
         // Echo the saved editor shape back, as the real server does.
         if (!backend.echoPut) return ctx;
-        const values = JSON.parse(body ?? '{}');
-        const saved = { ...ctx, ...values, editor: { ...ctx.editor, ...values } };
+        const { expected_revision: _, ...values } = JSON.parse(body ?? '{}');
+        backend.revisionCounter = (backend.revisionCounter ?? 0) + 1;
+        const saved = { ...ctx, ...values, context_revision: backend.revisionCounter.toString(), editor: { ...ctx.editor, ...values } };
         (backend.contexts ?? (backend.contexts = {}))[variantPut[1]] = saved;
         return saved;
     }
@@ -110,6 +116,14 @@ function mockBackend(overrides: Partial<Backend> = {}): Backend {
         if (hold) await hold.until;
         if (backend.variantPutError && request.method === 'PUT' && request.url.includes('/api/variants/')) {
             return { status: 400, body: JSON.stringify(backend.variantPutError) };
+        }
+        const contextVariant = /\/api\/variants\/([^/]+)\/context$/.exec(request.url)?.[1];
+        if (backend.echoPut && request.method === 'PUT' && contextVariant) {
+            const current = backend.contexts?.[contextVariant] as { context_revision?: string } | undefined;
+            if (JSON.parse(body ?? '{}').expected_revision !== (current?.context_revision ?? null)) {
+                backend.rejectedContextWrites = (backend.rejectedContextWrites ?? 0) + 1;
+                return { status: 409, body: JSON.stringify({ error: 'Context changed on the server. Your draft was kept.' }) };
+            }
         }
         if (backend.failUrls?.some(fragment => request.url.includes(fragment))) {
             return { status: 500, body: JSON.stringify({ error: 'Server unavailable' }),
@@ -297,7 +311,7 @@ describe('AIContext page', () => {
         await waitFor(() => expect(sidebarItem('Variant 2')).toHaveAttribute('aria-current', 'true'));
         const puts = requestsTo(backend, '/api/projects/p1/context', 'PUT');
         expect(puts).toHaveLength(1);
-        expect(JSON.parse(puts[0].body ?? '{}')).toEqual({ description: 'New desc' });
+        expect(JSON.parse(puts[0].body ?? '{}')).toEqual({ description: 'New desc', expected_revision: null });
     });
 
     test('variant save confirmation names the variant scope', async () => {
@@ -612,7 +626,7 @@ describe('AIContext page', () => {
             expect(JSON.parse(puts[0].body ?? '{}')).toEqual({
                 variant_description: 'Gateway', environment: 'Lab', other_info: null,
                 system: { scope: 'TM', actors: null, entry_points: null, trust_boundaries: null },
-                stride,
+                stride, expected_revision: null,
             });
         });
 
@@ -1353,10 +1367,14 @@ describe('AIContext page', () => {
             expect(screen.queryByText('must be text')).not.toBeInTheDocument();
         });
 
-        test('a stalled copied-context save times out, keeps the draft and allows retry', async () => {
+        test.each([false, true])('a stalled copied-context save preserves the draft and the winning write (original finishes first: %s)', async originalWins => {
             const put = deferred();
             const backend = twoProjects({
                 echoPut: true,
+                contexts: {
+                    v1: { ...variantContext('v1', 'Original TM'), context_revision: 'target-revision' },
+                    v3: { ...sourceContext(), context_revision: 'source-revision' },
+                },
                 holds: [{ fragment: '/api/variants/v1/context', method: 'PUT', until: put.promise }],
             });
             const user = userEvent.setup();
@@ -1376,13 +1394,29 @@ describe('AIContext page', () => {
                 expect(screen.getByRole('button', { name: 'Copy from…' })).toBeEnabled();
 
                 backend.holds = [];
+                if (originalWins) {
+                    await act(async () => { put.resolve(); });
+                    expect(backend.contexts?.v1).toMatchObject({ environment: 'Plant' });
+                }
                 fireEvent.change(screen.getByLabelText('Environment'), { target: { value: 'Retried' } });
                 fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-                await waitFor(() => expect(screen.getByText('Saved.')).toBeInTheDocument());
+                if (originalWins) {
+                    expect(await screen.findByText(/Context changed on the server/)).toBeInTheDocument();
+                    expect(screen.getByText('Unsaved changes in Variant 1')).toBeInTheDocument();
+                    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+                    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+                } else {
+                    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+                    await act(async () => { put.resolve(); });
+                    expect(screen.queryByText('Unsaved changes in Variant 1')).not.toBeInTheDocument();
+                }
                 expect(screen.queryByText(/Saving context timed out/)).not.toBeInTheDocument();
-                await act(async () => { put.resolve(); });
                 expect(screen.getByLabelText('Environment')).toHaveValue('Retried');
-                expect(screen.queryByText('Unsaved changes in Variant 1')).not.toBeInTheDocument();
+                const writes = requestsTo(backend, '/api/variants/v1/context', 'PUT');
+                expect(writes.map(write => JSON.parse(write.body ?? '{}').expected_revision))
+                    .toEqual(['target-revision', 'target-revision']);
+                expect(backend.rejectedContextWrites).toBe(1);
+                expect(backend.contexts?.v1).toMatchObject({ environment: originalWins ? 'Plant' : 'Retried' });
                 expect(requestsTo(backend, '/api/variants/v3/context', 'PUT')).toHaveLength(0);
                 expect(jest.getTimerCount()).toBe(0);
             } finally {
@@ -1435,7 +1469,7 @@ describe('AIContext page', () => {
             const [put] = requestsTo(backend, '/api/variants/v1/context', 'PUT');
             expect(JSON.parse(put.body ?? '{}')).toEqual({
                 variant_description: null, environment: null, other_info: null,
-                system: NO_SYSTEM, stride: emptyStrideModel(),
+                system: NO_SYSTEM, stride: emptyStrideModel(), expected_revision: null,
             });
         });
 
@@ -2193,6 +2227,22 @@ describe('AI threat-model drafts', () => {
         expect(requestsTo(backend, 'variant_id=v2')).toHaveLength(0);
         expect(screen.getByLabelText('Variant description')).toHaveValue('Newer edits');
         expect(screen.getByText('Unsaved changes in Variant 1')).toBeInTheDocument();
+    });
+
+    test('a context write conflict keeps the loaded AI draft in the editor', async () => {
+        const backend = mockBackend({ drafts: { v1: aiDraftReply() }, echoPut: true });
+        renderPage({ projectId: 'p1' });
+        await openVariant1();
+        await screen.findByText(LOADED_TEXT);
+        backend.contexts = { v1: { ...variantContext('v1', 'Server context'), context_revision: 'newer' } };
+        backend.drafts = {};
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+        expect(await screen.findByText(/Context changed on the server/)).toBeInTheDocument();
+        expect(screen.getByText(LOADED_TEXT)).toBeInTheDocument();
+        expect(screen.getByText('Unsaved changes in Variant 1')).toBeInTheDocument();
+        expect(requestsTo(backend, '/context/draft', 'DELETE')).toHaveLength(0);
     });
 
     test.each(['Save changes', 'Discard AI draft'])('stale %s preserves a newer draft', async action => {
