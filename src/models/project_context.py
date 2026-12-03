@@ -27,6 +27,7 @@ class ProjectContext(Base):
     # Bumped only when the description actually changes; AI assessments older
     # than this were written against a previous context.  NULL = never modified.
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    write_revision: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
 
     project: Mapped["Project"] = relationship(back_populates="context")
 

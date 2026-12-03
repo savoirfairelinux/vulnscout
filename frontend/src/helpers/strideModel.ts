@@ -58,12 +58,13 @@ export function draftFromContext(ctx: MergedContext): VariantDraft {
             trust_boundaries: editor.system.trust_boundaries ?? '',
         },
         stride: cloneStride(editor.stride),
+        contextRevision: ctx.context_revision,
     };
 }
 
 /** Structural equality; drafts are plain JSON-like data. */
 export function draftsEqual(a: VariantDraft, b: VariantDraft): boolean {
-    return JSON.stringify(a) === JSON.stringify(b);
+    return JSON.stringify({ ...a, contextRevision: undefined }) === JSON.stringify({ ...b, contextRevision: undefined });
 }
 
 /** Next free id for the prefix: max numeric suffix over rows and reserved ids, plus one. */
