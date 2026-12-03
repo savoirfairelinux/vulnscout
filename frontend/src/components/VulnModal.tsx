@@ -64,6 +64,7 @@ type Props = {
 
 // How long the inline "Copied" confirmation stays next to a copy button.
 const COPIED_FEEDBACK_MS = 2000;
+const REFRESH_QUEUE_WAIT_MS = 5 * 60 * 1000;
 
 const hasAssessmentText = (value: string | null | undefined): boolean => Boolean(value?.trim());
 
@@ -594,11 +595,18 @@ type PendingAiEditTransition =
     const refreshScopeKey = JSON.stringify([vuln.id, projectId, variantId, comparisonScope, includeOutdated]);
     const refreshScopeRef = useRef(refreshScopeKey);
     refreshScopeRef.current = refreshScopeKey;
-    const refreshGeneration = useRef(0);
-    useEffect(() => {
-        refreshGeneration.current += 1;
-        return () => { refreshGeneration.current += 1; };
-    }, [refreshScopeKey]);
+    const refreshController = useRef<AbortController | null>(null);
+    useEffect(() => () => refreshController.current?.abort(), [refreshScopeKey]);
+    const historyVariantIds = useMemo(() => {
+        // Difference shows only the compared variant (pair) or the first selected variant (multi).
+        if (comparisonScope?.baseVariantId && variantId) {
+            return comparisonScope.operation === 'intersection' ? [comparisonScope.baseVariantId, variantId] : undefined;
+        }
+        const ids = comparisonScope?.variantIds;
+        if (ids && ids.length >= 2) {
+            return comparisonScope.multiOperation === 'difference' ? ids.slice(0, 1) : ids;
+        }
+    }, [comparisonScope, variantId]);
     // Identifies which copy button was last used, so only that one confirms.
     const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
 
@@ -708,9 +716,10 @@ type PendingAiEditTransition =
     const isGhsaVuln = vuln.id.toUpperCase().startsWith('GHSA-');
 
     const handleRefresh = useCallback(async () => {
-        const generation = refreshGeneration.current;
+        const controller = new AbortController();
+        refreshController.current = controller;
         const scopeChanged = () => refreshScopeRef.current !== refreshScopeKey
-            || refreshGeneration.current !== generation;
+            || controller.signal.aborted;
         setRefreshing(true);
         setRefreshError(null);
         setRefreshedList([]);
@@ -720,8 +729,11 @@ type PendingAiEditTransition =
             const queued = await Operations.enqueue(sources.map(source => Operations.refreshJob(source, [vuln.id], {
                 mode: 'api', project_id: projectId, variant_id: variantId, refresh_type: 'individual',
             })));
+            if (scopeChanged()) return;
             if (!queued.ok) throw new Error(queued.error);
-            const settled = await waitForQueue(queued.queueId, queued.operations.map(operation => operation.op_id));
+            const settled = await waitForQueue(queued.queueId, queued.operations.map(operation => operation.op_id), {
+                signal: controller.signal, timeoutMs: REFRESH_QUEUE_WAIT_MS,
+            });
             if (scopeChanged()) return;
             const run = await VulnerabilityRefreshRun.exact(queued.queueId, vuln.id, { projectId, variantId });
             if (scopeChanged()) return;
@@ -776,6 +788,7 @@ type PendingAiEditTransition =
                 setRefreshError(previous => `${previous ? `${previous} ` : ''}${String(error)} Please try again later.`);
             }
         } finally {
+            if (refreshController.current === controller) refreshController.current = null;
             if (!scopeChanged()) {
                 setRefreshing(false);
                 setHistoryVersion(version => version + 1);
@@ -2045,7 +2058,8 @@ type PendingAiEditTransition =
                             </div>
                         )}
 
-                        <VulnHistory vulnId={vuln.id} projectId={projectId} variantId={variantId} reloadKey={historyVersion} />
+                        <VulnHistory vulnId={vuln.id} projectId={projectId} variantId={historyVariantIds ? undefined : variantId}
+                            variantIds={historyVariantIds} reloadKey={historyVersion} />
 
                         <div className="mb-6 mt-6" tabIndex={isEditing ? undefined : -1}>
                             <TimeEstimateEditor

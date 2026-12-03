@@ -4373,7 +4373,9 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
                 { kind: 'refresh', source: 'nvd', ids: [vulnerability.id], options: { mode: 'api', project_id: 'p-one', variant_id: 'v-one', refresh_type: 'individual' } },
                 { kind: 'refresh', source: 'epss', ids: [vulnerability.id], options: { mode: 'api', project_id: 'p-one', variant_id: 'v-one', refresh_type: 'individual' } },
             ]);
-            expect(wait).toHaveBeenCalledWith('q-scoped', ['refresh:nvd', 'refresh:epss']);
+            expect(wait).toHaveBeenCalledWith('q-scoped', ['refresh:nvd', 'refresh:epss'], {
+                signal: expect.any(AbortSignal), timeoutMs: expect.any(Number),
+            });
             expect(exact).toHaveBeenCalledWith('q-scoped', vulnerability.id, { projectId: 'p-one', variantId: 'v-one' });
             await waitFor(() => expect(patchVuln).toHaveBeenCalled());
             expect(patchVuln.mock.calls[0][1](vulnerability).texts).toEqual([{ title: 'description', content: 'Scoped details' }]);
@@ -4382,6 +4384,21 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
             expect(latest).toHaveBeenLastCalledWith(vulnerability.id, { projectId: 'p-one', variantId: 'v-one' }, expect.any(AbortSignal));
         } finally {
             enqueue.mockRestore(); wait.mockRestore(); details.mockRestore(); exact.mockRestore(); latest.mockRestore(); subscribe.mockRestore();
+        }
+    });
+
+    test('data history uses the selected variants in a multi-variant union', async () => {
+        const latest = jest.spyOn(VulnerabilityRefreshRun, 'latest').mockResolvedValue(null);
+        const subscribe = jest.spyOn(OperationStore, 'subscribe').mockReturnValue(() => {});
+        try {
+            render(<VulnModal vuln={vulnerability} projectId="p-one"
+                comparisonScope={{ variantIds: ['v-one', 'v-two'], multiOperation: 'union' }}
+                onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+            await userEvent.click(screen.getByRole('button', { name: 'Expand data history' }));
+            expect(latest).toHaveBeenCalledWith(vulnerability.id,
+                { projectId: 'p-one', variantIds: ['v-one', 'v-two'] }, expect.any(AbortSignal));
+        } finally {
+            latest.mockRestore(); subscribe.mockRestore();
         }
     });
 
@@ -4466,6 +4483,7 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
             await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
             await waitFor(() => expect(wait).toHaveBeenCalled());
             rerender(<VulnModal {...props} projectId="p-two" />);
+            expect(wait.mock.calls[0][2]?.signal?.aborted).toBe(true);
             finish(operations);
             await waitFor(() => expect(screen.getByTitle('Refresh from NVD & EPSS')).not.toBeDisabled());
             expect(details).not.toHaveBeenCalled();
@@ -4499,6 +4517,7 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
             await userEvent.click(screen.getByTitle('Refresh from NVD & EPSS'));
             await waitFor(() => expect(stage === 'queue' ? wait : details).toHaveBeenCalled());
             oldModal.unmount();
+            expect(wait.mock.calls[0][2]?.signal?.aborted).toBe(true);
             render(<VulnModal {...props} projectId="p-two" />);
             await act(async () => {
                 if (stage === 'queue') finishQueue(operations);

@@ -333,6 +333,58 @@ def test_shared_cve_visibility_is_captured_and_package_links_are_scope_filtered(
     assert {item["run_id"] for item in listed} == {run, scoped}
 
 
+@pytest.mark.parametrize("deferred", [False, True])
+def test_comparison_history_excludes_newer_run_and_provider_from_unselected_sibling(app, client, deferred):
+    with app.app_context():
+        finding = db.session.scalar(db.select(Finding).where(Finding.vulnerability_id == CVE))
+        variants = [Variant(id=uuid.uuid4(), name=name, project_id=uuid.UUID(PROJECT))
+                    for name in ("selected sibling", "unselected sibling")]
+        db.session.add_all(variants)
+        db.session.flush()
+        for variant in variants:
+            scan = Scan(id=uuid.uuid4(), variant_id=variant.id, scan_type="sbom")
+            db.session.add(scan)
+            db.session.flush()
+            db.session.add(Observation(finding_id=finding.id, scan_id=scan.id))
+        db.session.commit()
+        selected, unselected = (str(variant.id) for variant in variants)
+        sibling_scope = {"project_id": PROJECT, "variant_id": unselected}
+        older = create_run({"epss": [CVE], "nvd": [CVE]}, scope={
+            "source_scopes": {"epss": {"project_id": PROJECT, "variant_id": VARIANT}, "nvd": sibling_scope},
+        })
+        _change(older, 0.7)
+        finish_source(older, "epss")
+        with capture_source(older, "nvd"):
+            db.session.add(Metrics(vulnerability_id=CVE, version="3.1", author="provider",
+                                   score=9.8, vector="CVSS:3.1/AV:N"))
+            target_result("nvd", CVE)
+            db.session.commit()
+        finish_source(older, "nvd")
+        newer = create_run({"epss": [CVE]}, scope=(
+            {"project_id": PROJECT, "variant_id": None, "variants": [sibling_scope]} if deferred else sibling_scope
+        ))
+        _change(newer, 0.6)
+        finish_source(newer, "epss")
+
+    project = {"project_id": PROJECT, "vuln_id": CVE}
+    assert client.get("/api/refresh-runs/latest", query_string=project).get_json()["run_id"] == newer
+    scope = {**project, "variant_ids": f"{VARIANT},{selected}"}
+    latest = client.get("/api/refresh-runs/latest", query_string=scope).get_json()
+    assert latest["run_id"] == older
+    assert latest["source_status"] == {"epss": "complete"}
+    assert latest["total"] == 1
+    for rows in (latest["changes"], latest["coverage"]):
+        assert [row["source"] for row in rows] == ["epss"]
+        assert {package["variant_id"] for package in rows[0]["packages"]} == {VARIANT, selected}
+    assert client.get(f"/api/refresh-runs/{newer}", query_string=scope).status_code == 404
+    assert [run["run_id"] for run in client.get("/api/refresh-runs", query_string=scope).get_json()["runs"]] == [older]
+
+
+@pytest.mark.parametrize("scope", [{"variant_ids": ""}, {"variant_ids": VARIANT, "variant_id": VARIANT}])
+def test_invalid_refresh_run_variant_scope_does_not_fall_back_to_broader_view(client, scope):
+    assert client.get("/api/refresh-runs/latest", query_string=scope).status_code == 400
+
+
 def test_mixed_batch_sources_are_visible_only_in_their_initiating_project(app, client):
     with app.app_context():
         project = Project(id=uuid.uuid4(), name="other")

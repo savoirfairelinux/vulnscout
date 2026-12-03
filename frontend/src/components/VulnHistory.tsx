@@ -10,16 +10,14 @@ import VulnerabilityHistory, {
 } from "../handlers/vulnerabilityHistory";
 import type { HistoryEntry } from "../handlers/vulnerabilityHistory";
 import VulnerabilityRefreshRun from "../handlers/vulnerabilityRefreshRun";
-import type { RefreshRun } from "../handlers/vulnerabilityRefreshRun";
+import type { RefreshRun, RefreshScope } from "../handlers/vulnerabilityRefreshRun";
 import { getSnapshot, subscribe } from "../handlers/operationStore";
 import VulnRefreshChanges from "./VulnRefreshChanges";
 
-type Props = {
+type Props = RefreshScope & {
     vulnId: string;
     /** Bump to reload an open history, e.g. after a refresh. */
     reloadKey?: number;
-    projectId?: string;
-    variantId?: string;
 };
 
 const dateOptions: Intl.DateTimeFormatOptions = {
@@ -41,7 +39,7 @@ const changeLabel = (field: string, row: HistoryEntry, isFirst: boolean): string
     return describeChange(field, row.old_value, row.value);
 };
 
-function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId }: Readonly<Props>) {
+function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId, variantIds }: Readonly<Props>) {
     const [expanded, setExpanded] = useState(false);
     const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -49,7 +47,7 @@ function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId }: Read
     const [runLoading, setRunLoading] = useState(true);
     const [runError, setRunError] = useState<string | null>(null);
     const [operationVersion, setOperationVersion] = useState(0);
-    const scoped = Boolean(projectId || variantId);
+    const scoped = Boolean(projectId || variantId || variantIds?.length);
 
     useEffect(() => {
         if (!expanded) return;
@@ -71,7 +69,9 @@ function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId }: Read
         setRunLoading(true);
         setRunError(null);
         setRun(null);
-        VulnerabilityRefreshRun.latest(vulnId, { projectId, variantId }, controller.signal)
+        VulnerabilityRefreshRun.latest(vulnId, {
+            projectId, variantId, ...(variantIds ? { variantIds } : {}),
+        }, controller.signal)
             .then(value => {
                 if (!controller.signal.aborted) {
                     setRun(value);
@@ -85,7 +85,7 @@ function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId }: Read
                 }
             });
         return () => controller.abort();
-    }, [expanded, vulnId, projectId, variantId, reloadKey, operationVersion]);
+    }, [expanded, vulnId, projectId, variantId, variantIds, reloadKey, operationVersion]);
 
     // Fetched only once opened, so the modal's own mount requests stay unchanged.
     useEffect(() => {
@@ -173,7 +173,7 @@ function ScopedVulnHistory({ vulnId, reloadKey = 0, projectId, variantId }: Read
 }
 
 function VulnHistory(props: Readonly<Props>) {
-    return <ScopedVulnHistory key={JSON.stringify([props.vulnId, props.projectId, props.variantId])} {...props} />;
+    return <ScopedVulnHistory key={JSON.stringify([props.vulnId, props.projectId, props.variantId, props.variantIds])} {...props} />;
 }
 
 export default VulnHistory;

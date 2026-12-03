@@ -248,8 +248,17 @@ export const waitForOperation = (
 });
 
 /** Resolves once every operation returned by enqueue has been observed and settled. */
-export const waitForQueue = (queueId: string, expectedOperationIds: readonly string[]): Promise<Operation[]> =>
-    new Promise(resolve => {
+export const waitForQueue = (
+    queueId: string,
+    expectedOperationIds: readonly string[],
+    { signal, timeoutMs }: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<Operation[]> =>
+    new Promise((resolve, reject) => {
+        const abortError = () => new DOMException("Queue wait aborted", "AbortError");
+        if (signal?.aborted) {
+            reject(abortError());
+            return;
+        }
         const completed = new Map<string, Operation>();
         const settled = () => {
             selectByQueue(queueId).forEach(operation => {
@@ -266,12 +275,31 @@ export const waitForQueue = (queueId: string, expectedOperationIds: readonly str
             return;
         }
 
-        const unsubscribe = subscribe(() => {
+        let unsubscribe: (() => void) | undefined;
+        const cleanup = () => {
+            unsubscribe?.();
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", abort);
+        };
+        const abort = () => {
+            cleanup();
+            reject(abortError());
+        };
+        const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+            cleanup();
+            reject(new Error("Stopped waiting for refresh progress; the refresh may still be running. Check Data history for its status."));
+        }, timeoutMs);
+        signal?.addEventListener("abort", abort, { once: true });
+        const check = () => {
+            if (!unsubscribe) return;
             const batch = settled();
             if (!batch) return;
-            unsubscribe();
+            cleanup();
             resolve(batch);
-        });
+        };
+        unsubscribe = subscribe(check);
+        if (signal?.aborted) abort();
+        else check();
     });
 
 // ---- refresh progress adapter ----
