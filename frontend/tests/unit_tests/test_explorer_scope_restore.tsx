@@ -130,12 +130,14 @@ jest.mock('../../src/components/OperationQueueModal', () => ({
 }));
 jest.mock('../../src/pages/Metrics', () => ({
     __esModule: true,
-    default: ({ goToVulnsTabWithFilter, includeOutdated }: {
-        goToVulnsTabWithFilter: (type: 'Severity', value: string) => void; includeOutdated: boolean;
+    default: ({ goToVulnsTabWithFilter, includeOutdated, variantId }: {
+        goToVulnsTabWithFilter: (type: 'Severity', value: string) => void;
+        includeOutdated: boolean;
+        variantId?: string;
     }) => (
         <div>
             <span data-testid="metrics-evidence-mode">{includeOutdated ? 'historical' : 'current'}</span>
-            <button onClick={() => goToVulnsTabWithFilter('Severity', 'high')}>filter vulnerabilities</button>
+            <button data-variant={variantId} onClick={() => goToVulnsTabWithFilter('Severity', 'high')}>filter vulnerabilities</button>
         </div>
     ),
 }));
@@ -403,6 +405,16 @@ describe('Explorer saved-scope validation', () => {
         expect(mockClearFrontendScope).not.toHaveBeenCalled();
         expect(mockVariantsList).not.toHaveBeenCalled();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('passes the restored single-variant scope to Metrics', async () => {
+        mockGetFrontendScope.mockReturnValue(savedScope('saved-project', ['saved-variant']));
+        mockProjectsList.mockResolvedValue([]);
+
+        render(<Explorer />, { wrapper: MemoryRouter });
+
+        await waitFor(() => expect(screen.getByRole('button', { name: 'filter vulnerabilities' }))
+            .toHaveAttribute('data-variant', 'saved-variant'));
     });
 
     test('uses the server default when scope validation fails', async () => {

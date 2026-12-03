@@ -689,6 +689,8 @@ function Explorer() {
         navigate(ROUTES[newTab as TabKey] ?? ROUTES.metrics);
     }
 
+    const comparisonScope = !!currentBaseVariantId || (currentVariantIds?.length ?? 0) > 1;
+
     return (
         <div className="w-screen h-screen bg-gray-200 dark:bg-neutral-800 dark:text-[#eee] flex flex-col overflow-hidden">
             <a
@@ -863,7 +865,7 @@ function Explorer() {
                         vulnerabilities={includeOutdated ? currentVulns : vulns}
                         baseVariantId={currentBaseVariantId} compareOperation={currentOperation}
                         variantIds={currentVariantIds} multiOperation={currentMultiOperation}
-                        comparisonScope={!!currentBaseVariantId || (currentVariantIds?.length ?? 0) > 1} dataRevision={dataRevision} />
+                        comparisonScope={comparisonScope} dataRevision={dataRevision} />
                 } />
                 <Route path={ROUTES.review} element={
                     <Review variantId={currentVariantId} projectId={currentVariantId ? undefined : currentProjectId} onAssessmentChanged={handleAssessmentChanged} onAgentContextChange={setReviewAgentView} />
