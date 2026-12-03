@@ -1,8 +1,12 @@
 import asyncio
+import contextlib
+import errno
 import json
 import os
+import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -65,8 +69,8 @@ def test_agent_enabled_by_default(client):
     assert response.status_code == 200
 
 
-def test_sdk_exposes_only_scoped_reference_and_dependency_tools(monkeypatch):
-    import asyncio
+@pytest.fixture
+def sdk_session_options(monkeypatch):
     from src.routes import agent
 
     captured = {}
@@ -78,7 +82,7 @@ def test_sdk_exposes_only_scoped_reference_and_dependency_tools(monkeypatch):
             pass
 
         async def send_and_wait(self, message, *, timeout=60.0):
-            return SimpleNamespace(data=SimpleNamespace(content="Source inspected"))
+            return SimpleNamespace(data=SimpleNamespace(content="SDK reply"))
 
         async def disconnect(self):
             pass
@@ -98,11 +102,18 @@ def test_sdk_exposes_only_scoped_reference_and_dependency_tools(monkeypatch):
             return Session()
 
     monkeypatch.setattr(agent, "_sdk_client", lambda token: Client())
+    return captured
+
+
+def test_sdk_exposes_only_scoped_reference_and_dependency_tools(sdk_session_options):
+    from src.routes import agent
+
     scope = json.dumps({"project_ids": ["p1"], "variant_ids": ["v1"]})
     response, _ = asyncio.run(agent._reply(
         agent.Conversation(), "Inspect uploaded source", agent._mcp_path(), "model", scope,
     ))
-    assert response == "Source inspected"
+    assert response == "SDK reply"
+    captured = sdk_session_options
     source_tools = {"list_codebase_children", "list_codebase_files", "read_codebase_file", "read_codebase_files",
                     "search_codebase", "search_codebase_file", "run_codebase_shell"}
     assert source_tools <= set(captured["mcp_servers"]["vulnscout"]["tools"])
@@ -311,6 +322,173 @@ def test_status_uses_real_copilot_runtime(client):
     assert response.get_json()["token_connected"] is False
     assert response.get_json()["messages"] == []
     assert "Set-Cookie" not in response.headers
+
+
+@pytest.mark.parametrize(("host", "url_host", "override"), [
+    ("127.0.0.1", "127.0.0.1", None),
+    ("127.0.0.1", "127.0.0.1", ""),
+    ("::1", "[::1]", None),
+])
+def test_chat_mcp_reaches_the_serving_port(client, monkeypatch, sdk_session_options, host, url_host, override):
+    import httpx
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from werkzeug.serving import make_server
+    from src.routes import agent
+    from vulnscout_mcp.client import VulnScoutClient
+
+    if override is None:
+        monkeypatch.delenv("VULNSCOUT_AGENT_API_URL", raising=False)
+    else:
+        monkeypatch.setenv("VULNSCOUT_AGENT_API_URL", override)
+    if host == "::1":
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+                probe.bind((host, 0))
+        except OSError as error:
+            if error.errno in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL, errno.EPROTONOSUPPORT):
+                pytest.skip("IPv6 loopback is unavailable")
+            raise
+    monkeypatch.setenv("FLASK_RUN_HOST", host)
+    monkeypatch.delenv("VULNSCOUT_MCP_SERVER_PATH")
+    server = make_server(host, 0, client.application, threaded=True)
+    worker = threading.Thread(target=server.serve_forever)
+    worker.start()
+    monkeypatch.setenv("FLASK_RUN_PORT", str(server.server_port))
+
+    async def read_variants():
+        scope = json.dumps({"project_ids": [], "variant_ids": []})
+        await agent._reply(agent.Conversation(), "List variants", agent._mcp_path(), "model", scope)
+        config = sdk_session_options["mcp_servers"]["vulnscout"]
+        assert config["env"]["VULNSCOUT_BASE_URL"] == base_url
+        parameters = StdioServerParameters(
+            command=config["command"], args=config["args"], cwd=config["cwd"], env=config["env"],
+        )
+        async with stdio_client(parameters) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                result = await session.call_tool("list_variants", {})
+                assert not result.is_error
+                assert result.content[0].text == "(none)"
+
+    try:
+        base_url = f"http://{url_host}:{server.server_port}"
+        assert not client.application.debug
+        with contextlib.ExitStack() as streams, httpx.Client(base_url=base_url, timeout=5) as browser:
+            stream_lines = []
+            for path in ("/api/events/stream", "/api/agent/queue/stream"):
+                response = streams.enter_context(browser.stream("GET", path, headers={"Origin": base_url}))
+                assert response.status_code == 200
+                assert response.headers["content-type"].startswith("text/event-stream")
+                stream_lines.append(response.iter_lines())
+                assert next(stream_lines[-1]).startswith("id:")
+            assert VulnScoutClient(base_url).list_projects() == []
+            asyncio.run(asyncio.wait_for(read_variants(), timeout=20))
+            if host == "127.0.0.1":
+                localhost_url = f"http://localhost:{server.server_port}"
+                response = browser.get(f"{localhost_url}/api/agent/queue", headers={"Origin": localhost_url})
+                assert response.status_code == 200
+            response = browser.post("/api/agent/conversations/main/reset",
+                                    headers={"Origin": base_url})
+            assert response.status_code == 200
+            for origin in ("null", "https://example.org", "http://localhost:5173"):
+                response = browser.post("/api/agent/conversations/main/reset",
+                                        headers={"Origin": origin})
+                assert response.status_code == 403
+                assert response.json()["error"] == "Invalid request origin."
+            response = browser.get("/api/agent/queue", headers={"Host": "example.org"})
+            assert response.status_code == 403
+            assert response.json()["error"] == "Agent chat requires a localhost host."
+    finally:
+        server.shutdown()
+        worker.join(timeout=5)
+        server.server_close()
+
+
+def test_production_flask_cli_handles_chat_with_open_streams(client, monkeypatch, tmp_path):
+    import httpx
+    from src.bin.webapp import create_app
+    from src.extensions import db
+    from vulnscout_mcp.client import VulnScoutClient
+
+    monkeypatch.setenv("FLASK_RUN_PORT", "0")
+    monkeypatch.setenv("FLASK_RUN_HOST", "localhost")
+    monkeypatch.setenv("FLASK_DEBUG", "0")
+    monkeypatch.setenv("FLASK_SCAN_FILE", client.application.config["SCAN_FILE"])
+    monkeypatch.setenv("FLASK_SQLALCHEMY_DATABASE_URI", f"sqlite:///{tmp_path / 'production.db'}")
+    monkeypatch.delenv("VULNSCOUT_AGENT_API_URL", raising=False)
+    app = create_app()
+    with app.app_context():
+        db.create_all()
+
+    root = Path(__file__).resolve().parents[2]
+    log_path = tmp_path / "flask.log"
+    with log_path.open("w") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-P", "-m", "flask", "--app", "src.bin.webapp", "run", "--no-reload"],
+            cwd=root, env={**os.environ, "PYTHONPATH": str(root)}, stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                output = log_path.read_text()
+                assert process.poll() is None, output
+                if match := re.search(r"Running on http://localhost:(\d+)", output):
+                    break
+                assert time.monotonic() < deadline, output
+                time.sleep(0.05)
+            port = int(match[1])
+            assert port != 0
+            base_url = f"http://localhost:{port}"
+            with httpx.Client(base_url=base_url, timeout=5) as browser, contextlib.ExitStack() as streams:
+                response = browser.get("/api/agent/queue")
+                assert response.status_code == 200
+                stream_lines = []
+                for path in ("/api/events/stream", "/api/agent/queue/stream"):
+                    response = streams.enter_context(browser.stream("GET", path, headers={"Origin": base_url}))
+                    assert response.status_code == 200
+                    stream_lines.append(response.iter_lines())
+                    assert next(stream_lines[-1]).startswith("id:")
+                assert VulnScoutClient(f"http://127.0.0.1:{port}").list_projects() == []
+                response = browser.post("/api/agent/conversations/main/reset", headers={"Origin": base_url})
+                assert response.status_code == 200
+                response = browser.post("/api/agent/conversations/main/reset",
+                                        headers={"Origin": "http://localhost:5173"})
+                assert response.status_code == 403
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+    assert "Debug mode: off" in log_path.read_text()
+
+
+@pytest.mark.parametrize("port", [None, "", "7275", "7276"])
+def test_chat_mcp_api_url_defaults_and_override(monkeypatch, port):
+    from src.routes import agent
+
+    monkeypatch.delenv("FLASK_RUN_HOST", raising=False)
+    if port is None:
+        monkeypatch.delenv("FLASK_RUN_PORT", raising=False)
+    else:
+        monkeypatch.setenv("FLASK_RUN_PORT", port)
+    monkeypatch.delenv("VULNSCOUT_AGENT_API_URL", raising=False)
+    assert agent._mcp_api_url() == f"http://127.0.0.1:{port or '7275'}"
+    monkeypatch.setenv("VULNSCOUT_AGENT_API_URL", "http://127.0.0.1:7277")
+    assert agent._mcp_api_url() == "http://127.0.0.1:7277"
+
+
+def test_chat_mcp_api_url_uses_ipv6_listener_and_honors_override(monkeypatch):
+    from src.routes import agent
+
+    monkeypatch.setenv("FLASK_RUN_HOST", "::1")
+    monkeypatch.delenv("FLASK_RUN_PORT", raising=False)
+    monkeypatch.delenv("VULNSCOUT_AGENT_API_URL", raising=False)
+    assert agent._mcp_api_url() == "http://[::1]:7275"
+    monkeypatch.setenv("VULNSCOUT_AGENT_API_URL", "http://127.0.0.1:7277")
+    assert agent._mcp_api_url() == "http://127.0.0.1:7277"
 
 
 def test_connection_is_process_wide_without_cookies_or_threads(client):
