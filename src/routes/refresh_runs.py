@@ -32,11 +32,12 @@ def _request_params() -> dict:
         if "variant_id" in params:
             abort(400, description="Use either variant_id or variant_ids")
         try:
-            params["variant_ids"] = tuple(dict.fromkeys(
+            variant_ids = tuple(dict.fromkeys(
                 str(UUID(value.strip())) for value in params["variant_ids"].split(",")
             ))
         except ValueError:
             abort(400, description="Invalid variant_ids")
+        return {**params, "variant_ids": variant_ids}
     return params
 
 
