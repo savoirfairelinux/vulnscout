@@ -178,6 +178,16 @@ class TestImportContextCLI:
         assert result.exit_code == 0, result.output
         assert "Imported 1 context entr" in result.output
 
+    def test_import_project_settings_without_variants(self, app, tmp_path):
+        path = self._write(tmp_path, [{
+            "project_name": "Source", "project_description": None,
+            "assessment_format": None, "variants": [],
+        }])
+        result = app.test_cli_runner().invoke(args=["import-context", path, "--project", "ProjectA"])
+        assert result.exit_code == 0, result.output
+        assert "Imported settings for 1 project(s)" in result.output
+        assert "Imported 0 context entries" in result.output
+
     def test_import_reports_ignored_and_failed(self, app, tmp_path):
         payload = [
             {"project_name": "ProjectA", "project_description": "d", "variants": [

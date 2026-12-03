@@ -839,11 +839,18 @@ SCHEMAS: dict[str, Any] = {
         "exported_at": _DATE, "projects": _array(_ref("ContextExportProject")),
     }, ("version", "exported_at", "projects")),
     "ContextImportEntry": _object({"project_name": _TEXT, "variant_name": _TEXT, "reason": _STRING}),
+    "ContextImportProjectSettings": _object({"project_name": _TEXT, "reason": _STRING}, ("project_name",)),
+    "ContextImportProjectResults": _object({
+        "imported": _array(_ref("ContextImportProjectSettings")),
+        "ignored": _array(_ref("ContextImportProjectSettings")),
+        "failed": _array(_ref("ContextImportProjectSettings")),
+    }, ("imported", "ignored", "failed")),
     "ContextImportResult": _object({
         "imported": _array(_ref("ContextImportEntry")),
         "ignored": _array(_ref("ContextImportEntry")),
         "failed": _array(_ref("ContextImportEntry")),
-    }, ("imported", "ignored", "failed")),
+        "projects": _ref("ContextImportProjectResults"),
+    }, ("imported", "ignored", "failed", "projects")),
     "MatchConditionRequest": _object({
         "condition": {"type": "string", "minLength": 1, "maxLength": 1000},
         "items": _array(_object({"id": _STRING, "data": _ref("JsonObject")}, ("id", "data")), maxItems=50000),

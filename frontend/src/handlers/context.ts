@@ -166,10 +166,15 @@ type ImportResultItem = {
     reason?: string;
 };
 
-type ImportResult = {
-    imported: ImportResultItem[];
-    ignored: ImportResultItem[];
-    failed: ImportResultItem[];
+type ImportOutcomes<T> = {
+    imported: T[];
+    ignored: T[];
+    failed: T[];
+};
+
+type ImportResult = ImportOutcomes<ImportResultItem> & {
+    /** Older servers report only variant outcomes. */
+    projects?: ImportOutcomes<Omit<ImportResultItem, 'variant_name'>>;
 };
 
 /** Versioned export envelope produced by the backend. */

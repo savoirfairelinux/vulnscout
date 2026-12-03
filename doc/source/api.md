@@ -442,10 +442,17 @@ must be a JSON boolean; strings, numbers and `null` fail the entry.
 For an unmarked entry (including older exports), Context text alone replaces the three
 Context text fields without changing the destination's System or STRIDE. Nonblank System
 text or populated STRIDE rows instead request a full replacement.
-Every successful entry, including a text-only import, also replaces the destination
-project description. All variants in that project share the new description.
-An unmarked, completely blank variant fails without changing the
-destination, even if the project has a description or files are listed. To deliberately
+When `assessment_format` is present, import applies the project's settings
+once, even if none of its variants can be imported. A null format resets the
+presentation to the default; a null or omitted `project_description` leaves
+the destination description unchanged. Invalid project settings fail without
+writing that project or its variants. The response reports settings outcomes
+under `projects.imported`, `projects.ignored` and `projects.failed`, separate
+from the top-level variant outcomes.
+Without `assessment_format` (files before `3.1`), a successful variant import
+also replaces the shared project description and preserves the existing format.
+An unmarked, completely blank variant fails without changing the destination
+variant, even if the project has a description or files are listed. To deliberately
 clear the destination with such an entry, set `context_configured: true` on that variant.
 Every unmarked or configured entry needs a valid `stride_model` object, even for text-only imports.
 In a full replacement, `{}` clears all tables, and an omitted table or `[]` clears that
@@ -454,16 +461,13 @@ rows, fails the entry without changing its context.
 `1.0` files, which only carry `threat_model` and `risks` text, are reported under `failed`.
 Files exported as `2.x` still import, but their removed source selector and external paths are discarded.
 For `2.0`, each risk's `threat_id` becomes `threat_ids: [threat_id]`, with id `R<n>` in row order and an empty description.
-A project without the `assessment_format` key (files before `3.1`) keeps the destination project's format; an invalid
-format fails the project's entries.
-
 ```json
 {
   "version": "3.1",
   "exported_at": "2026-01-01T12:00:00+00:00",
   "projects": [{
     "project_name": "demo",
-    "project_description": "Required. Describes the project.",
+    "project_description": "Describes the project, or null if unset.",
     "assessment_format": null,
     "variants": [{
       "variant_name": "x86",
@@ -497,8 +501,9 @@ Rules checked on import, with the same messages as the editor save:
 
 - IDs are `C<n>`, `I<n>`, `T<n>` and `R<n>`, unique per table. Interactions refer to components, threats to components or
   interactions, and risks to one or more threats.
-- Required: the project description, a component `name`, an interaction `source_id` and `destination_id` (two different
-  components), a threat `category` (`spoofing`, `tampering`, `repudiation`, `information_disclosure`,
+- Required: the project description for legacy files without `assessment_format`, a component `name`, an interaction
+  `source_id` and `destination_id` (two different components), a threat `category` (`spoofing`, `tampering`,
+  `repudiation`, `information_disclosure`,
   `denial_of_service` or `elevation_of_privilege`) with at least one non-repeated `target_ids` entry, and a risk with at
   least one non-repeated `threat_ids` entry (its `description` is optional). `likelihood` and `impact` are `low`, `medium`,
   `high` or `null`.

@@ -93,6 +93,10 @@ const projectDraftFrom = (ctx: ProjectContext): ProjectDraft => ({
 });
 const projectDraftsEqual = (a: ProjectDraft, b: ProjectDraft) =>
     a.description === b.description && formatDraftsEqual(a.format, b.format);
+const rebaseProjectDraft = (saved: ProjectDraft, sent: ProjectDraft, current: ProjectDraft): ProjectDraft => ({
+    description: current.description === sent.description ? saved.description : current.description,
+    format: formatDraftsEqual(current.format, sent.format) ? saved.format : current.format,
+});
 type BannerType = 'success' | 'error' | 'info';
 
 /** The variant tab that owns a server field path (e.g. "components[0].name", "system.actors"). */
@@ -403,7 +407,9 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         try {
             if (target.kind === 'project') {
                 const saved = await Context.saveProject(target.projectId, target.changes);
-                if (openKeyRef.current === key) savedEverythingRef.current = projectDraft.commit(projectDraftFrom(saved), target.sent);
+                if (openKeyRef.current === key) {
+                    savedEverythingRef.current = projectDraft.commit(projectDraftFrom(saved), target.sent, rebaseProjectDraft);
+                }
             } else {
                 const saved = await Context.saveVariantEditor(target.variantId, target.draft);
                 const value = saved?.editor

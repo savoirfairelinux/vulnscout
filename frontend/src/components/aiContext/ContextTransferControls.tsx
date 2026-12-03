@@ -95,10 +95,14 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
             const result = await Context.importContext(parsed);
             if (unmountedRef.current) return;
             const total = result.imported.length + result.ignored.length + result.failed.length;
+            const projects = result.projects;
+            const projectTotal = projects ? projects.imported.length + projects.ignored.length + projects.failed.length : 0;
             const msg =
-                `Import complete: ${result.imported.length} of ${total} imported, ` +
-                `${result.ignored.length} ignored, ${result.failed.length} failed.`;
-            notify(msg, result.failed.length > 0 ? "error" : "success");
+                `Import complete: ${result.imported.length} of ${total} variants imported, ` +
+                `${result.ignored.length} ignored, ${result.failed.length} failed.` +
+                (projects && projectTotal > 0 ? ` Project settings: ${projects.imported.length} of ${projectTotal} imported, ` +
+                    `${projects.ignored.length} ignored, ${projects.failed.length} failed.` : "");
+            notify(msg, result.failed.length > 0 || (projects?.failed.length ?? 0) > 0 ? "error" : "success");
             onImported(result);
         } catch (err: any) {
             if (!unmountedRef.current) notify(err?.message || "Import failed.", "error");
@@ -224,25 +228,30 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
 
 /** Lists the ignored and failed entries of the last import, if any. */
 export function ImportDetails({ result }: Readonly<{ result: ImportResult | null }>) {
-    if (!result || (result.ignored.length === 0 && result.failed.length === 0)) return null;
+    if (!result) return null;
+    const formatItem = (item: { project_name: string | null; variant_name?: string | null; reason?: string }) =>
+        `${item.project_name ?? '—'}${'variant_name' in item ? ` / ${item.variant_name ?? '—'}` : ' (project settings)'}: ${item.reason}`;
+    const failed = [...(result.projects?.failed ?? []), ...result.failed];
+    const ignored = [...(result.projects?.ignored ?? []), ...result.ignored];
+    if (failed.length === 0 && ignored.length === 0) return null;
     return (
         <div className="rounded-lg bg-slate-800/60 border border-slate-600 p-3 text-sm">
-            {result.failed.length > 0 && (
+            {failed.length > 0 && (
                 <div className="mb-2">
-                    <p className="font-semibold text-red-400">Failed ({result.failed.length})</p>
+                    <p className="font-semibold text-red-400">Failed ({failed.length})</p>
                     <ul className="list-disc list-inside text-zinc-300">
-                        {result.failed.map((it, i) => (
-                            <li key={`f-${i}`}>{it.project_name ?? '—'} / {it.variant_name ?? '—'}: {it.reason}</li>
+                        {failed.map((it, i) => (
+                            <li key={`f-${i}`}>{formatItem(it)}</li>
                         ))}
                     </ul>
                 </div>
             )}
-            {result.ignored.length > 0 && (
+            {ignored.length > 0 && (
                 <div>
-                    <p className="font-semibold text-yellow-400">Ignored ({result.ignored.length})</p>
+                    <p className="font-semibold text-yellow-400">Ignored ({ignored.length})</p>
                     <ul className="list-disc list-inside text-zinc-300">
-                        {result.ignored.map((it, i) => (
-                            <li key={`i-${i}`}>{it.project_name ?? '—'} / {it.variant_name ?? '—'}: {it.reason}</li>
+                        {ignored.map((it, i) => (
+                            <li key={`i-${i}`}>{formatItem(it)}</li>
                         ))}
                     </ul>
                 </div>

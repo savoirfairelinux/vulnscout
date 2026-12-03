@@ -18,7 +18,6 @@ from ..models.project import Project
 from ..models.project_context import KEEP, ProjectContext
 from ..models.variant import Variant
 from ..models.variant_context import VariantContext, default_editor_block
-from ..helpers.assessment_format import normalize_assessment_format
 from ..helpers.stride_model import SYSTEM_KEYS, StrideValidationError, empty_stride_model, upgrade_legacy_risks
 
 # Version of the export file format. Bump the major component only on a
@@ -167,17 +166,10 @@ def build_export_document(projects: list[ProjectEntry]) -> ExportDocument:
 
 
 def extract_entries(body) -> list:
-    """Normalise an import payload into a flat list of per-variant records.
+    """Extract project groups, retaining settings-only groups.
 
     Accepts either the versioned envelope (a dict with a ``projects`` list) or
-    a bare list of project objects. Each project object carries
-    ``project_name`` / ``project_description`` (and optionally
-    ``assessment_format``) and a ``variants`` list. The returned records are
-    flattened so each carries ``project_name``, ``project_description``, the
-    ``assessment_format`` when the project has that key, and the variant
-    fields, matching what
-    :func:`import_entries` consumes. The ``version`` / ``exported_at`` fields
-    are ignored (lenient).
+    a bare list of project objects. The envelope metadata is ignored.
 
     Raises
     ------
@@ -195,34 +187,15 @@ def extract_entries(body) -> list:
     else:
         raise ValueError("Body must be a JSON array of projects or an object with a 'projects' array")
 
-    records: list = []
     for project in projects:
-        if not isinstance(project, dict):
-            records.append(project)
-            continue
-        project_name = project.get("project_name")
-        project_description = project.get("project_description")
-        variants = project.get("variants")
-        if not isinstance(variants, list):
+        if isinstance(project, dict) and not isinstance(project.get("variants"), list):
             raise ValueError("Each project must contain a 'variants' array")
-        for variant in variants:
-            if not isinstance(variant, dict):
-                records.append(variant)
-                continue
-            record = {
-                "project_name": project_name,
-                "description": project_description,
-                **{key: variant[key] for key in VariantEntry.__required_keys__ if key in variant},
-            }
-            # Files without the key (before 3.1) keep the destination's format.
-            if "assessment_format" in project:
-                record["assessment_format"] = project["assessment_format"]
-            records.append(record)
-    return records
+    return [project for project in projects
+            if not isinstance(project, dict) or project["variants"] or "assessment_format" in project]
 
 
 def retarget_entries(entries: list, project_name: str, variant_name: str | None = None) -> list:
-    """Point flattened import records at *project_name* (and *variant_name*).
+    """Point import groups at *project_name* (and optionally one variant).
 
     Without *variant_name*, every record keeps its variant name and the file
     must name at most one project. With *variant_name*, the file must hold
@@ -234,8 +207,11 @@ def retarget_entries(entries: list, project_name: str, variant_name: str | None 
         If the file does not fit the requested target.
     """
     if variant_name is not None:
+        count = sum(len(entry["variants"]) if isinstance(entry, dict) else 1 for entry in entries)
+        if count != 1:
+            raise ValueError(f"--variant needs a file with exactly one entry; found {count}")
         if len(entries) != 1:
-            raise ValueError(f"--variant needs a file with exactly one entry; found {len(entries)}")
+            raise ValueError("--variant needs a file that names only one project")
     else:
         names = sorted({
             entry["project_name"] for entry in entries
@@ -252,98 +228,96 @@ def retarget_entries(entries: list, project_name: str, variant_name: str | None 
             retargeted.append(entry)
             continue
         updated = {**entry, "project_name": project_name}
-        if variant_name is not None:
-            updated["variant_name"] = variant_name
+        if variant_name is not None and isinstance(entry["variants"][0], dict):
+            updated["variants"] = [{**entry["variants"][0], "variant_name": variant_name}]
         retargeted.append(updated)
     return retargeted
 
 
 def import_entries(entries: list) -> dict:
-    """Apply import *entries* and return a classification summary.
+    """Apply import groups and classify project settings and variants separately.
 
     Upserts run with ``commit=False``; the caller is responsible for committing
     (or rolling back) the surrounding transaction so the whole batch is atomic.
 
-    Returns
-    -------
-    dict
-        ``{"imported": [...], "ignored": [...], "failed": [...]}`` where each
-        item carries ``project_name`` / ``variant_name`` and, for ignored /
-        failed items, a ``reason``.
+    Files without ``assessment_format`` keep the legacy behavior: the
+    description is imported only alongside a valid variant.
     """
-    imported: list = []
-    ignored: list = []
-    failed: list = []
+    variants: dict[str, list[dict]] = {"imported": [], "ignored": [], "failed": []}
+    projects: dict[str, list[dict]] = {"imported": [], "ignored": [], "failed": []}
 
-    for entry in entries:
-        if not isinstance(entry, dict):
-            failed.append({
+    for group in entries:
+        if not isinstance(group, dict):
+            variants["failed"].append({
                 "project_name": None,
                 "variant_name": None,
                 "reason": "Entry is not a JSON object",
             })
             continue
 
-        project_name = _txt(entry.get('project_name'))
-        variant_name = _txt(entry.get('variant_name'))
-        ident = {"project_name": project_name, "variant_name": variant_name}
+        project_name = _txt(group.get("project_name"))
+        project = Project.get_by_name(project_name) if project_name else None
+        description = group.get("project_description")
+        import_settings = "assessment_format" in group
+        if import_settings:
+            ident = {"project_name": project_name}
+            if project is None:
+                reason = "Project not found" if project_name else "Missing project_name"
+                projects["ignored"].append({**ident, "reason": reason})
+            else:
+                try:
+                    if description is not None and (not isinstance(description, str) or not description.strip()):
+                        raise StrideValidationError({"project_description": "must be a nonblank string or null"})
+                    ProjectContextController.upsert(
+                        project.id, description=KEEP if description is None else description,
+                        assessment_format=group["assessment_format"], commit=False,
+                    )
+                except StrideValidationError as exc:
+                    projects["failed"].append({**ident, "reason": str(exc)})
+                    continue
+                projects["imported"].append(ident)
 
-        if not project_name or not variant_name:
-            ignored.append({**ident, "reason": "Missing project_name or variant_name"})
-            continue
+        for entry in group["variants"]:
+            status, item = _import_variant(project_name, project, entry, description, import_settings)
+            variants[status].append(item)
 
-        project = Project.get_by_name(project_name)
-        if project is None:
-            ignored.append({**ident, "reason": "Project not found"})
-            continue
-        variant = Variant.get_by_name_and_project(variant_name, project.id)
-        if variant is None:
-            ignored.append({**ident, "reason": "Variant not found"})
-            continue
-
-        configured = entry.get("context_configured")
-        if "context_configured" in entry and not isinstance(configured, bool):
-            failed.append({**ident, "reason": "context_configured must be a boolean"})
-            continue
-        if configured is False:
-            ignored.append({**ident, "reason": "Source variant has no saved context"})
-            continue
-
-        failure = _apply_entry(project, variant, entry)
-        if failure is not None:
-            failed.append({**ident, "reason": failure})
-            continue
-        imported.append(ident)
-
-    return {"imported": imported, "ignored": ignored, "failed": failed}
+    return {**variants, "projects": projects}
 
 
-def _txt(value):
+def _txt(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _apply_entry(project: Project, variant: Variant, entry: dict) -> Optional[str]:
-    """Write one entry; return a failure reason, or None on success.
+def _import_variant(project_name: str | None, project: Project | None, entry: object,
+                    description: object, import_settings: bool) -> tuple[str, dict]:
+    if not isinstance(entry, dict):
+        return "failed", {"project_name": None, "variant_name": None, "reason": "Entry is not a JSON object"}
 
-    The assessment format is validated and variant writes raise before
-    touching the session, so a failing entry leaves nothing staged (the
-    project context is written afterwards).
-    """
-    description = _txt(entry.get('description'))
-    if not (description and description.strip()):
-        return "Missing mandatory field(s): description"
-
+    variant_name = _txt(entry.get("variant_name"))
+    ident = {"project_name": project_name, "variant_name": variant_name}
+    if not project_name or not variant_name:
+        return "ignored", {**ident, "reason": "Missing project_name or variant_name"}
+    if project is None:
+        return "ignored", {**ident, "reason": "Project not found"}
+    variant = Variant.get_by_name_and_project(variant_name, project.id)
+    if variant is None:
+        return "ignored", {**ident, "reason": "Variant not found"}
+    configured = entry.get("context_configured")
+    if "context_configured" in entry and not isinstance(configured, bool):
+        return "failed", {**ident, "reason": "context_configured must be a boolean"}
+    if configured is False:
+        return "ignored", {**ident, "reason": "Source variant has no saved context"}
+    legacy_description = None if import_settings else _txt(description)
+    if not import_settings and not (legacy_description and legacy_description.strip()):
+        return "failed", {**ident, "reason": "Missing mandatory field(s): description"}
     try:
-        assessment_format = (normalize_assessment_format(entry['assessment_format'])
-                             if 'assessment_format' in entry else KEEP)
         VariantContextController.save_editor(variant.id, _editor_payload(entry), commit=False,
-                                             replace_empty_model=entry.get("context_configured") is True)
+                                             replace_empty_model=configured is True)
     except StrideValidationError as exc:
-        return str(exc)
-    ProjectContextController.upsert(
-        project.id, description=description, commit=False, assessment_format=assessment_format,
-    )
-    return None
+        return "failed", {**ident, "reason": str(exc)}
+    if legacy_description is not None:
+        ProjectContextController.upsert(project.id, description=legacy_description, commit=False)
+    return "imported", ident
 
 
 def _editor_payload(entry: dict) -> dict:

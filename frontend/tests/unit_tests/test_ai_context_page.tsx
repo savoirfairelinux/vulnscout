@@ -474,6 +474,34 @@ describe('AIContext page', () => {
             expect(screen.queryByText('Unsaved changes in Project A')).not.toBeInTheDocument();
         });
 
+        test('rebases an untouched description while keeping a newer format edit', async () => {
+            const put = deferred();
+            const backend = mockBackend({
+                holds: [{ fragment: '/api/projects/p1/context', method: 'PUT', until: put.promise }],
+            });
+            renderPage({ projectId: 'p1' });
+            await openFormat();
+            const notes = screen.getByLabelText('Style notes');
+            fireEvent.change(notes, { target: { value: 'First edit' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+            await waitFor(() => expect(requestsTo(backend, '/api/projects/p1/context', 'PUT')).toHaveLength(1));
+
+            backend.description = 'Updated by another client';
+            fireEvent.change(notes, { target: { value: 'Second edit' } });
+            await act(async () => put.resolve());
+
+            expect(screen.getByLabelText('Project description')).toHaveValue('Updated by another client');
+            expect(notes).toHaveValue('Second edit');
+            fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled());
+            const puts = requestsTo(backend, '/api/projects/p1/context', 'PUT');
+            expect(puts).toHaveLength(2);
+            expect(JSON.parse(puts[1].body ?? '{}')).toEqual({
+                assessment_format: expect.objectContaining({ style_notes: 'Second edit' }),
+            });
+            expect(backend.description).toBe('Updated by another client');
+        });
+
         test('loads the saved format and resets it to the default', async () => {
             const backend = mockBackend({ assessmentFormat: SAVED_FORMAT });
             renderPage({ projectId: 'p1' });
@@ -1605,6 +1633,25 @@ describe('AIContext page', () => {
             );
             expect(JSON.parse((importCall![1] as any).body).version).toBe('1.0');
             await waitFor(() => expect(requestsTo(backend, 'variant_id=v1')).toHaveLength(4));
+        });
+
+        test('import distinguishes project settings from variant results', async () => {
+            mockBackend();
+            renderPage({ projectId: 'p1' });
+            await openProjectDescription();
+            fetchMock.mockResponseOnce(JSON.stringify({
+                imported: [], ignored: [], failed: [],
+                projects: {
+                    imported: [{ project_name: 'Project A' }],
+                    ignored: [],
+                    failed: [{ project_name: 'Project B', reason: 'Invalid assessment format' }],
+                },
+            }));
+
+            await importFile(JSON.stringify({ version: '3.1', projects: [] }));
+
+            expect(await screen.findByText(/Project settings: 1 of 2 imported, 0 ignored, 1 failed/)).toBeInTheDocument();
+            expect(screen.getByText('Project B (project settings): Invalid assessment format')).toBeInTheDocument();
         });
 
         test('import rejects a file that is not valid JSON', async () => {

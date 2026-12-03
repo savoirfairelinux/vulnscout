@@ -464,9 +464,10 @@ class TestExportImportStructuredContext:
         result = _post_json(client, {"version": "3.0", "projects": [{
             "project_name": "ProjectA", "project_description": "Do not overwrite", "variants": [variant],
         }]}).get_json()
-        assert result == {"imported": [], "ignored": [], "failed": [
+        assert result["imported"] == result["ignored"] == []
+        assert result["failed"] == [
             {"project_name": "ProjectA", "variant_name": "VariantA1", "reason": reason},
-        ]}
+        ]
         assert _export_variants(client) == before
 
     @pytest.mark.parametrize("source", ["untouched", "metadata_only", "text_only", "editor_text", "explicit_clear"])
@@ -726,21 +727,66 @@ class TestAssessmentFormatTransfer:
         assert exported["project_description"] == "From 3.0"
         assert exported["assessment_format"] == _FORMAT
 
-    def test_invalid_format_fails_the_entry_without_writing(self, client_and_data):
+    @pytest.mark.parametrize(("description", "format_value", "field"), [
+        ("Changed", {"sections": [{"id": "severity"}]}, "assessment_format.sections[0].id"),
+        (" ", None, "project_description"),
+    ])
+    def test_invalid_settings_fail_the_project_without_writing(self, client_and_data, description, format_value, field):
         client, data = client_and_data
         self._set_format(client, data["project_a_id"], _FORMAT)
         body = json.loads(self._post(client, [{
-            "project_name": "ProjectA", "project_description": "Changed",
-            "assessment_format": {"sections": [{"id": "severity"}]},
+            "project_name": "ProjectA", "project_description": description,
+            "assessment_format": format_value,
             "variants": [{"variant_name": "VariantA1", "variant_description": "changed", **_tm("t")}],
         }]).data)
         assert body["imported"] == []
-        assert "assessment_format.sections[0].id" in body["failed"][0]["reason"]
+        assert body["failed"] == []
+        assert body["projects"]["failed"][0]["project_name"] == "ProjectA"
+        assert field in body["projects"]["failed"][0]["reason"]
         exported = self._project(client, "ProjectA")
         assert exported["project_description"] == "ProjectA description"
         assert exported["assessment_format"] == _FORMAT
         a1 = next(v for v in exported["variants"] if v["variant_name"] == "VariantA1")
         assert a1["variant_description"] == "A1 variant desc"
+
+    @pytest.mark.parametrize("variant_state", ["untouched", "invalid", "empty", "configured"])
+    def test_round_trip_format_without_description(self, app_with_data, variant_state):
+        from src.models.project import Project
+        from src.models.variant import Variant
+
+        app, _ = app_with_data
+        with app.app_context():
+            project = Project.create("FormatOnly")
+            source_id = project.id
+            Variant.create("VariantB1", source_id)
+
+        client = app.test_client()
+        self._set_format(client, source_id, _FORMAT)
+        exported = self._project(client, "FormatOnly")
+        assert exported["project_description"] is None
+        assert exported["variants"][0]["context_configured"] is False
+        exported["project_name"] = "ProjectB"
+        if variant_state == "invalid":
+            exported["variants"] = [{"variant_name": "VariantB1", "stride_model": None}]
+        elif variant_state == "empty":
+            exported["variants"] = []
+        elif variant_state == "configured":
+            exported["variants"] = [{"variant_name": "VariantB1", **_tm("Restored")}]
+        before = self._project(client, "ProjectB")
+
+        result = self._post(client, {"version": "3.1", "projects": [exported]}).get_json()
+
+        assert result["projects"] == {"imported": [{"project_name": "ProjectB"}], "ignored": [], "failed": []}
+        assert len(result["ignored"]) == (variant_state == "untouched")
+        assert len(result["failed"]) == (variant_state == "invalid")
+        assert len(result["imported"]) == (variant_state == "configured")
+        after = self._project(client, "ProjectB")
+        assert after["assessment_format"] == _FORMAT
+        assert after["project_description"] == before["project_description"]
+        if variant_state != "configured":
+            assert after["variants"] == before["variants"]
+        else:
+            assert after["variants"][0]["stride_model"]["components"][0]["name"] == "Restored"
 
     def test_round_trip_to_another_project(self, client_and_data):
         client, data = client_and_data
