@@ -1,14 +1,14 @@
 """Preserve per-import package-pair dependency snapshots.
 
 Revision ID: b4e6f8a0c2d4
-Revises: e91a47b28c60
+Revises: f58c3d1a9e27
 """
 from alembic import op
 import sqlalchemy as sa
 
 
 revision = 'b4e6f8a0c2d4'
-down_revision = 'e91a47b28c60'
+down_revision = 'f58c3d1a9e27'
 branch_labels = None
 depends_on = None
 
