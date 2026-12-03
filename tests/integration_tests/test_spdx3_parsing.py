@@ -30,7 +30,7 @@ def test_commit_version_preserves_all_release_identifiers(spdx3_parser):
     assert package.version == revision
     assert package.version_info["release_version"] == "4.1.1"
     assert package.version_info["source_revision"] == revision
-    assert len(package.purl) == 3
+    assert len(package.purl) == 2
     assert {item["source"] for item in package.version_info["version_evidence"]} == {"sbom", "purl", "cpe"}
     exported = SPDX3(ControllersCache()).generate_package_element(package)
     assert exported["software_packageVersion"] == revision
@@ -47,6 +47,17 @@ def test_spdx3_purl_conflicts_remain_visible(spdx3_parser):
     package = spdx3_parser.packagesCtrl.get(f"lib@{'a' * 40}")
     assert package.version_info["release_version"] is None
     assert package.version_info["version_conflict"]
+
+
+def test_spdx3_declared_purl_skips_generic_identifiers(spdx3_parser):
+    maven_purl = "pkg:maven/com.prosysopc.ua/prosys-opc-ua-sdk-client-server@5.4.0-201"
+    spdx3_parser.parse_from_dict({"@graph": [{
+        "type": "software_Package", "spdxId": "pkg:prosys", "name": "Prosys OPC UA SDK Client/Server",
+        "software_packageVersion": "5.4.0-201", "software_packageUrl": maven_purl,
+    }]})
+    package = spdx3_parser.packagesCtrl.get("Prosys OPC UA SDK Client/Server@5.4.0-201")
+    assert package.cpe == []
+    assert package.purl == [maven_purl]
 
 
 def test_spdx3_collects_valid_purls_from_all_supported_fields(spdx3_parser):
@@ -249,6 +260,149 @@ def test_parse_assessments(spdx3_parser):
     assert fixed.status == "fixed"
     assert len(fixed.packages) == 1
     assert "This vulnerability has been fixed in this package" in fixed.impact_statement
+
+
+def _affects_relationship(cve, **extra):
+    return {
+        "type": "security_VexAffectedVulnAssessmentRelationship",
+        "spdxId": f"http://spdx.org/spdxdocs/x/vex-affected/{cve}",
+        "from": f"http://spdx.org/spdxdocs/x/vulnerability/{cve}",
+        "to": ["http://spdx.org/spdxdocs/x/package/kernel"],
+        "relationshipType": "affects",
+        **extra,
+    }
+
+
+def test_yocto_unpatched_affects_stays_pending(spdx3_parser):
+    """Yocto unpatched CVEs carry a generated actionStatement but are untriaged."""
+    spdx3_parser.parse_from_dict({
+        "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+        "@graph": [
+            {
+                "type": "Tool",
+                "spdxId": "http://spdx.org/spdxdocs/x/tool/sbom-cve-check",
+                "name": "sbom-cve-check",
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:yocto",
+                "createdUsing": ["http://spdx.org/spdxdocs/x/tool/sbom-cve-check"],
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:other",
+                "createdUsing": ["http://spdx.org/spdxdocs/x/tool/other-tool"],
+            },
+            {
+                "type": "Tool",
+                "spdxId": "http://spdx.org/spdxdocs/x/tool/sbom-cve-check-reviewer",
+                "name": "sbom-cve-check-reviewer",
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:lookalike",
+                "createdUsing": ["http://spdx.org/spdxdocs/x/tool/sbom-cve-check-reviewer"],
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:inline",
+                "createdUsing": [{"type": "Tool", "name": "oe-spdx-creator_1_0"}],
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:external",
+                "createdUsing": ["https://example.com/other/tool/sbom-cve-check"],
+            },
+            {
+                "type": "CreationInfo",
+                "@id": "_:malformed",
+                "createdUsing": [{"type": "Tool", "spdxId": ["x"]}, 42],
+            },
+            {
+                "type": "software_Package",
+                "spdxId": "http://spdx.org/spdxdocs/x/package/kernel",
+                "name": "linux",
+                "software_packageVersion": "6.8.0",
+            },
+            _affects_relationship(
+                "CVE-2023-0009",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes="version-in-range",
+                creationInfo="_:external",
+            ),
+            _affects_relationship(
+                "CVE-2023-0010",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes="version-in-range",
+                creationInfo="_:malformed",
+            ),
+            _affects_relationship(
+                "CVE-2023-0007",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes="version-in-range",
+                creationInfo="_:lookalike",
+            ),
+            _affects_relationship(
+                "CVE-2023-0008",
+                security_actionStatement="Check package version",
+                security_statusNotes="no-version-ranges",
+                creationInfo="_:inline",
+            ),
+            _affects_relationship(
+                "CVE-2023-0001",
+                security_actionStatement="Check package version",
+                security_statusNotes="no-version-ranges",
+                creationInfo="_:yocto",
+            ),
+            _affects_relationship(
+                "CVE-2023-0002",
+                security_actionStatement="Needs backporting (fixed from 6.7)",
+                security_statusNotes="version-in-range",
+                creationInfo="_:yocto",
+            ),
+            _affects_relationship(
+                "CVE-2023-0003",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes="Confirmed by maintainers",
+            ),
+            _affects_relationship(
+                "CVE-2023-0004",
+                security_actionStatement="",
+                security_statusNotes="version-in-range",
+                security_vexVersion="1.0.0",
+            ),
+            _affects_relationship(
+                "CVE-2023-0006",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes="version-in-range",
+                security_actionStatementTime="2011-04-05T23:00:00Z",
+                creationInfo="_:other",
+            ),
+            _affects_relationship(
+                "CVE-2023-0005",
+                security_actionStatement="Upgrade to 1.4",
+                security_statusNotes=["version-in-range"],
+            ),
+        ],
+    })
+
+    ctrl = spdx3_parser.assessmentsCtrl
+    assert ctrl.gets_by_vuln("CVE-2023-0001")[0].status == "under_investigation"
+    assert ctrl.gets_by_vuln("CVE-2023-0002")[0].status == "under_investigation"
+    assert ctrl.gets_by_vuln("CVE-2023-0003")[0].status == "affected"
+    # Third-party verdict with Yocto-like note and timestamp but another producer
+    assert ctrl.gets_by_vuln("CVE-2023-0006")[0].status == "affected"
+    # Tool names are matched exactly, not by prefix
+    assert ctrl.gets_by_vuln("CVE-2023-0007")[0].status == "affected"
+    # Unresolved external tool URIs and malformed tool entries are not Yocto
+    assert ctrl.gets_by_vuln("CVE-2023-0009")[0].status == "affected"
+    assert ctrl.gets_by_vuln("CVE-2023-0010")[0].status == "affected"
+    # Inline Tool objects and versioned producer ids are recognised
+    assert ctrl.gets_by_vuln("CVE-2023-0008")[0].status == "under_investigation"
+    # VulnScout's own exported verdict reusing a Yocto-like note stays affected
+    assert ctrl.gets_by_vuln("CVE-2023-0004")[0].status == "affected"
+    # Non-string notes are ignored instead of raising
+    assert ctrl.gets_by_vuln("CVE-2023-0005")[0].status == "affected"
 
 
 def test_extract_vulnerabilities(spdx3_parser):

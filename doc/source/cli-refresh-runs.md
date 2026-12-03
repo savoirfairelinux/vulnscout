@@ -26,9 +26,14 @@ Scope options belong **after** the command. Without `-p`, refresh covers all
 stored vulnerabilities; with only `-p`, it covers that project's active scope.
 `-v` requires `-p`, and an empty `-p`/`-v` value is rejected rather than
 treated as "all". Export scope names are resolved to project/variant IDs and
-filter the captured package links, not today's mutable findings. A shared CVE's
-global metadata change is visible in each captured scope that observed it, but
-an export filtered to one scope never exposes other scopes' package links.
+filter the captured package links, not today's mutable findings. A run started
+without a project or variant is global: a shared CVE's change is visible in each
+captured scope that observed it. A run started from a project or variant is
+visible only in the scope that initiated it (per provider for mixed batches),
+even when another project shares one of its CVEs. Requesting such a run from
+another scope returns 404, and `export refresh-changes` for it fails, despite
+captured package links in that scope. An export filtered to one scope never
+exposes other scopes' package links.
 
 Captured refreshes also remain available through
 `export vulnerability-history --last-refresh`. That export selects each
@@ -37,9 +42,11 @@ when archiving one exact run, including its unchanged targets and coverage.
 
 An unchanged, successfully checked refresh is a valid `complete` artifact with
 zero changes. A field first receiving a value is `first_enrichment`, not a
-comparison against a fabricated historical baseline. Missing provider responses,
-failed targets, skipped work and cancellation produce explicit coverage and an
-`incomplete` artifact; absence from a response is never itself a removal.
+comparison against a fabricated historical baseline. An explicit successful
+NVD or EPSS lookup with no matching record is `no_record`: it does not prevent
+completion and cannot establish that previously stored data is unchanged.
+Failed or unverified lookups, deferred work and cancellation still produce an
+`incomplete` artifact; an absent record is never itself a removal.
 Confirmed field clearing has `change_type: removal`. CVSS fields retain metric
 ID, version and author, and their before/after values include score and vector.
 NVD refresh updates only NVD-authored global CVSS metrics, preserving scores

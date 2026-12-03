@@ -9,6 +9,7 @@ Package string IDs and vulnerability identifiers are not database UUIDs.
 
 from typing import Any
 
+from .assessment_risk_links import MAX_LINKS_PER_TARGET
 from .stride_model import MAX_ROWS, RATINGS, STRIDE_CATEGORIES, SYSTEM_KEYS
 
 
@@ -41,6 +42,13 @@ _INT = {"type": "integer"}
 _COUNT = {"type": "integer", "minimum": 0}
 _NUMBER = {"type": "number", "nullable": True}
 _STRINGS = _array(_STRING)
+_RISK_IDS = {"risk_id": _STRING, "threat_id": _STRING}
+_RISK_SNAPSHOT = {**_RISK_IDS, "risk_description": _STRING, "threat_description": _STRING,
+                  "threat_target_ids": _array({"type": "string", "pattern": r"^[CI][1-9]\d*$"},
+                                              uniqueItems=True, maxItems=2 * MAX_ROWS),
+                  "interaction_endpoints": _map(_object(
+                      {k: {"type": "string", "pattern": r"^C[1-9]\d*$"} for k in ("source_id", "destination_id")},
+                      ("source_id", "destination_id"), additionalProperties=False), maxProperties=MAX_ROWS)}
 _UUIDS = _array(_UUID)
 _PACKAGE_ID = {
     "type": "string",
@@ -52,6 +60,8 @@ _VULN_ID = {
     "description": "Vulnerability identifier (for example CVE, GHSA or an imported advisory ID); not a UUID.",
     "example": "CVE-2025-0001",
 }
+_AGENT_CONTEXT = {"type": "object", "additionalProperties": True,
+                  "description": "The browser page the request comes from (page, project and variant selection)."}
 _PACKAGES = _array(_PACKAGE_ID)
 _VULNS = _array(_VULN_ID)
 _OPENVEX_STATUSES = ["under_investigation", "not_affected", "affected", "fixed"]
@@ -79,14 +89,13 @@ _VEX_FIELDS = {
 }
 _CONTEXT_FIELDS = {
     name: _TEXT for name in (
-        "variant_description", "codebase_path", "environment", "threat_model", "risks", "other_info",
+        "variant_description", "environment", "threat_model", "risks", "other_info",
     )
 }
 # Variant context fields stored as plain text; the threat model and risks are rendered from STRIDE.
 _CONTEXT_TEXT_FIELDS = {
-    name: _TEXT for name in ("variant_description", "codebase_path", "environment", "other_info")
+    name: _TEXT for name in ("variant_description", "environment", "other_info")
 }
-_CODEBASE_SOURCE = {"type": "string", "enum": ["paths", "references"]}
 _STRIDE_ROWS = {"maxItems": MAX_ROWS}
 _RATING = {"type": "string", "enum": [*RATINGS, None], "nullable": True}
 _EFFORT_KEYS = ("optimistic", "likely", "pessimistic")
@@ -127,7 +136,7 @@ SCHEMAS: dict[str, Any] = {
             "source": {"type": "string", "enum": ["sbom", "purl", "cpe", "download"]},
         }, ("version", "identifier", "source"))),
         "variants": _STRINGS, "sources": _STRINGS, "sbom_documents": _STRINGS,
-        "outdated": _BOOL, "variant_id": _UUID, "finding_ids": _UUIDS,
+        "outdated": _BOOL, "variant_id": _UUID, "inventory_variant_ids": _UUIDS, "finding_ids": _UUIDS,
         "vulnerability_ids": _VULNS,
     }, ("id", "name", "version")),
     "PackageCollection": {
@@ -178,6 +187,9 @@ SCHEMAS: dict[str, Any] = {
         "effort": _ref("Effort"), "advisories": _STRINGS,
         "packages": _PACKAGES, "packages_current": _PACKAGES,
         "packages_current_by_variant": _map(_PACKAGES),
+        "packages_status_by_variant": _map(_PACKAGES),
+        "assessment_targets_by_variant": _map(_PACKAGES),
+        "effort_variant_ids": _array(_UUID),
         "published": _TEXT, "data_fetched_at": _DATE, "data_updated_at": _DATE,
         "nvd_fetched_at": _DATE, "ghsa_fetched_at": _DATE, "euvd_fetched_at": _DATE,
         "first_scan_date": _DATE, "texts": _array(_ref("VulnerabilityText")),
@@ -187,8 +199,18 @@ SCHEMAS: dict[str, Any] = {
         "description": "List (including compact Explorer rows) or format=dict keyed by vulnerability identifier.",
         "anyOf": [_array(_ref("Vulnerability")), _map(_ref("Vulnerability"))],
     },
+    "RiskReference": _object(_RISK_IDS, ("risk_id",), additionalProperties=False),
+    "RiskLinkPreview": _object({**_RISK_SNAPSHOT, "revision": _STRING}, ("risk_id", "risk_description", "revision")),
+    "LinkedAssessmentTarget": _object({
+        "variant_id": _UUID, "package": _PACKAGE_ID,
+        "risk_links": _array(_ref("RiskReference"), maxItems=MAX_LINKS_PER_TARGET),
+    }, ("variant_id", "package")),
     "AssessmentTarget": _object({
         "variant_id": _UUID, "package": _PACKAGE_ID, "project_id": _UUID, "outdated": _BOOL,
+        "risk_links_out_of_scope": _BOOL,
+        "risk_links": _array(_object({
+            **_RISK_SNAPSHOT, "stale": _BOOL,
+        }, ("risk_id",))),
     }, ("variant_id", "package"), description=(
         "One actual target pair. packages and variant_ids are projections of this sparse set, "
         "not an implicit Cartesian product."
@@ -200,7 +222,8 @@ SCHEMAS: dict[str, Any] = {
         "timestamp": _DATE, "last_update": _STRING,
         **{name: _STRING for name in ("status", "status_notes", "justification", "impact_statement", "workaround")},
         "responses": _STRINGS, "outdated": _BOOL, "context_outdated": _BOOL,
-        "assessment_fingerprint": _STRING, "project_id": _NULL_UUID, "has_review": _BOOL,
+        "assessment_fingerprint": _STRING, "approval_fingerprint": _STRING,
+        "project_id": _NULL_UUID, "has_review": _BOOL,
         "vuln_texts": _array(_ref("VulnerabilityText")),
         "reviews": _array(_ref("AssessmentReviewRecord")),
         "target_reviews": _array(_object({
@@ -242,7 +265,7 @@ SCHEMAS: dict[str, Any] = {
     "AssessmentCreate": _object({
         **_VEX_FIELDS, "vuln_id": _VULN_ID, "packages": _array(_PACKAGE_ID, minItems=1),
         "variant_id": _UUID, "variant_ids": _array(_UUID, minItems=1),
-        "targets": _array(_ref("AssessmentTarget"), minItems=1),
+        "targets": _array(_ref("LinkedAssessmentTarget"), minItems=1),
         "timestamp": _STRING, "ai_generated": _BOOL,
     }, ("status",), anyOf=[
         {"required": ["targets"]},
@@ -250,18 +273,39 @@ SCHEMAS: dict[str, Any] = {
         {"required": ["packages", "variant_id"]},
     ], description=(
         "Explicit targets preserve sparse pairs. Otherwise packages are crossed with the selected variants. "
-        "vuln_id defaults to the path identifier. not_affected requires justification."
+        "vuln_id defaults to the path identifier. not_affected requires justification. "
+        "For new AI assessments, cite modeled risks and threats only in status_notes and only when "
+        "the evidence applies independently to every exact target. Non-empty targets[].risk_links are rejected."
     )),
     "AssessmentUpdate": _object({
         **_VEX_FIELDS, "timestamp": _STRING, "update_timestamp": _BOOL,
         "allowed_variant_ids": _array(_UUID, minItems=1),
     }, description="Partial content update; targeting is changed through reconcile."),
+    "AssessmentApproval": _object({
+        "target_risk_links": _array(_object({
+            "variant_id": _UUID, "package": _PACKAGE_ID, "risk_links": _array(_object({
+                **_RISK_IDS, "confirmed_revision": _STRING,
+            }, ("risk_id",), additionalProperties=False), maxItems=MAX_LINKS_PER_TARGET),
+        }, ("variant_id", "package", "risk_links"), additionalProperties=False)),
+        **{name: _VEX_FIELDS[name]
+           for name in ("status_notes", "justification", "impact_statement", "workaround")},
+        "expected_fingerprint": _STRING,
+    }, additionalProperties=False, description=(
+        "Optional rationale and per-target risk link edits applied in the same transaction as approval. "
+        "An empty risk_links list clears only that target; omitted targets retain their links. "
+        "Status cannot be supplied, even if unchanged. Omit every field to approve unchanged."
+    )),
     "AssessmentBatch": _object({
+        "current_only": {"type": "boolean", "default": False, "description": "Require exact active targets."},
         "assessments": _array(_object({
             **_VEX_FIELDS, "vuln_id": _VULN_ID, "packages": _array(_PACKAGE_ID, minItems=1),
             "variant_id": _UUID, "variant_ids": _array(_UUID, minItems=1), "timestamp": _STRING,
-        }, ("vuln_id", "status", "packages"), anyOf=[
-            {"required": ["variant_id"]}, {"required": ["variant_ids"]},
+            "targets": _array(_object({
+                "variant_id": _UUID, "package": _PACKAGE_ID,
+            }, ("variant_id", "package")), minItems=1),
+        }, ("vuln_id", "status"), anyOf=[
+            {"required": ["targets"]}, {"required": ["packages", "variant_id"]},
+            {"required": ["packages", "variant_ids"]},
         ])),
     }, ("assessments",)),
     "AssessmentReconcile": _object({
@@ -420,6 +464,22 @@ SCHEMAS: dict[str, Any] = {
     "ContextFile": _object({
         "id": _UUID, "original_name": _STRING, "description": _TEXT,
     }, ("id", "original_name", "description")),
+    "HostMount": _object({
+        "attachment_id": _UUID,
+        "approval_revision": _UUID,
+        "alias": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"},
+        "file_id": {"type": "string", "example": "mount:src"},
+        "host_path": _STRING, "created_at": _DATE,
+        "status": {"type": "string", "enum": ["available", "unavailable"]},
+        "message": _STRING,
+    }, ("attachment_id", "approval_revision", "alias", "file_id", "host_path", "created_at", "status", "message")),
+    "HostMountList": _object({
+        "helper": _object({"available": _BOOL, "message": _TEXT}, ("available", "message")),
+        "mounts": _array(_ref("HostMount")),
+    }, ("helper", "mounts")),
+    "HostMountDetached": _object({
+        "alias": _STRING, "detached": _BOOL, "warning": _TEXT,
+    }, ("alias", "detached", "warning")),
     "ProjectContext": _object({
         "project_id": _UUID, "description": _TEXT,
     }, ("project_id", "description")),
@@ -449,11 +509,10 @@ SCHEMAS: dict[str, Any] = {
         }, ("id", "threat_ids")), **_STRIDE_ROWS),
     }, description="Structured STRIDE model; rows reference earlier rows by ID."),
     "VariantContextEditor": _object({
-        "codebase_source": _CODEBASE_SOURCE, "codebase_path": _TEXT,
         "system": _ref("ContextSystem"), "stride": _ref("StrideModel"),
         "files": _array(_ref("ContextFile")), "updated_at": _DATE,
-    }, ("codebase_source", "codebase_path", "system", "stride", "files", "updated_at"),
-        description="Stored editor values, independent of the selected codebase source."),
+    }, ("system", "stride", "files", "updated_at"),
+        description="Stored system and STRIDE editor values."),
     "VariantContext": _object({
         "variant_id": _UUID, **_CONTEXT_FIELDS, "updated_at": _DATE,
         "files": _array(_ref("ContextFile")), "editor": _ref("VariantContextEditor"),
@@ -462,7 +521,12 @@ SCHEMAS: dict[str, Any] = {
     "MergedContext": _object({
         "project_id": _UUID, "description": _TEXT, "variant_id": _UUID,
         **_CONTEXT_FIELDS, "files": _array(_ref("ContextFile")),
-    }, ("project_id", "variant_id", "description", "files")),
+        "mounts": _array(_object({
+            "alias": _STRING, "file_id": _STRING,
+        }, ("alias", "file_id")),
+            description="Host folders attached read-only; browse them with file_id mount:<alias>."),
+        "editor": _ref("VariantContextEditor"),
+    }, ("project_id", "variant_id", "description", "files", "mounts")),
     "ScanConfiguration": _object({
         "exclude_native": _BOOL,
         "native_package_exceptions": _array({"type": "string", "maxLength": 255, "example": "gcc-native"}),
@@ -545,34 +609,13 @@ SCHEMAS: dict[str, Any] = {
         "cost": _NUMBER, "input_tokens": {**_INT, "nullable": True},
         "output_tokens": {**_INT, "nullable": True},
     }, ("cost", "input_tokens", "output_tokens")),
-    "AgentMessageRequest": _object({
-        "message": {"type": "string", "minLength": 1, "maxLength": 8000},
-        "model": {"type": "string", "minLength": 1, "maxLength": 100},
-        "action": {"type": "string", "enum": ["assess", "review"]},
-        "context": _object({
-            "page": {"type": "string", "enum": [
-                "metrics", "packages", "vulnerabilities", "scans", "review",
-                "exports", "settings", "ai", "unknown",
-            ]},
-            **{name: {"type": "string", "maxLength": 100} for name in (
-                "projectId", "variantId", "baseVariantId", "compareOperation", "multiOperation",
-            )},
-            "variantIds": _STRINGS, "view": _ref("JsonObject"),
-        }, ("page",), nullable=True),
-    }, ("message",)),
-    "AgentReply": _object({
-        "reply": _STRING, "model": _STRING, "usage": _ref("AgentUsage"),
-    }, ("reply", "model", "usage")),
-    "AgentConversation": _object({
-        "messages": _array(_object({
-            "role": {"type": "string", "enum": ["user", "assistant"]}, "content": _STRING,
-        }, ("role", "content"))),
-        "usage": _ref("AgentUsage"),
-    }, ("messages", "usage")),
     "AgentStatus": _object({
         "authenticated": _BOOL, "login": _TEXT, "configured": _BOOL, "device_login": _BOOL,
         "token_connected": _BOOL, "provider": _TEXT, "config_error": _TEXT,
         "model": _STRING, "usage": _ref("AgentUsage"),
+        "context_tier": {"type": "string", "enum": ["default", "long_context"]},
+        "reasoning_effort": {"type": "string", "nullable": True,
+                             "enum": ["low", "medium", "high", "xhigh", "max", None]},
         "messages": _array(_object({
             "role": {"type": "string", "enum": ["user", "assistant"]}, "content": _STRING,
         }, ("role", "content"))),
@@ -587,10 +630,26 @@ SCHEMAS: dict[str, Any] = {
     )),
     "AgentProviderStatus": _object({"provider": _TEXT, "model": _STRING}, ("provider", "model")),
     "AgentModels": _object({
-        "models": _array(_object({"id": _STRING, "name": _STRING}, ("id", "name"))),
+        "models": _array(_object({
+            "id": _STRING, "name": _STRING,
+            "context_tiers": _array({"type": "string", "enum": ["default", "long_context"]}),
+            "reasoning_efforts": _array({"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]}),
+            "default_reasoning_effort": _STRING,
+        }, ("id", "name"))),
     }, ("models",)),
-    "AgentModelRequest": _object({"model": {"type": "string", "maxLength": 100}}, ("model",)),
-    "AgentModelStatus": _object({"model": _STRING}, ("model",)),
+    "AgentModelRequest": _object({
+        "model": {"type": "string", "maxLength": 100},
+        "context_tier": {"type": "string", "enum": ["default", "long_context"], "default": "default"},
+        "reasoning_effort": {"type": "string", "nullable": True,
+                             "enum": ["low", "medium", "high", "xhigh", "max", None]},
+    }, ("model",), description=(
+        "Options are validated against Copilot model capabilities; omitted options reset defaults."
+    )),
+    "AgentModelStatus": _object({
+        "model": _STRING, "context_tier": {"type": "string", "enum": ["default", "long_context"]},
+        "reasoning_effort": {"type": "string", "nullable": True,
+                             "enum": ["low", "medium", "high", "xhigh", "max", None]},
+    }, ("model", "context_tier", "reasoning_effort")),
     "AgentDeviceLogin": _object({
         "user_code": _STRING, "verification_uri": {"type": "string", "format": "uri"}, "interval": _INT,
     }, ("user_code", "verification_uri", "interval")),
@@ -603,20 +662,139 @@ SCHEMAS: dict[str, Any] = {
             _object({"authenticated": _BOOL, "cleanup_error": _TEXT}, ("authenticated", "cleanup_error")),
         ],
     },
+    "AgentQueueAction": {
+        "anyOf": [
+            _object({
+                "kind": {"type": "string", "enum": ["assess"]}, "vuln_id": {**_VULN_ID, "maxLength": 100},
+                "targets": _array(_object({
+                    "variant_id": _UUID, "package": {"type": "string", "minLength": 1, "maxLength": 300},
+                }, ("variant_id", "package")), minItems=1, maxItems=1000),
+                "key": {"type": "string", "maxLength": 500}, "context": _AGENT_CONTEXT,
+            }, ("kind", "vuln_id"),
+                description="Assess a vulnerability on the active targets in scope, or on the listed targets."),
+            _object({
+                "kind": {"type": "string", "enum": ["review"]}, "assessment_id": _UUID, "variant_id": _UUID,
+                "finding_ids": _array(_UUID, minItems=1, maxItems=1000),
+                "fingerprint": {"type": "string", "minLength": 1, "maxLength": 200, "description": (
+                    "Assessment content fingerprint pinned by the caller; an edit since then fails the review as "
+                    "changed. Pinned when the turn starts otherwise.")},
+                "key": {"type": "string", "maxLength": 500}, "context": _AGENT_CONTEXT,
+            }, ("kind", "assessment_id"), description="Review a custom assessment, optionally on one variant "
+                                                      "or some of its findings."),
+            _object({
+                "kind": {"type": "string", "enum": ["context-import"]},
+                "text": {"type": "string", "minLength": 1, "maxLength": 8000},
+                "title": {"type": "string", "minLength": 1, "maxLength": 120},
+                "detail": {"type": "string", "minLength": 1, "maxLength": 512},
+                "import_revision": {"type": "string", "minLength": 1, "maxLength": 128},
+                "key": {"type": "string", "maxLength": 500}, "context": _AGENT_CONTEXT,
+            }, ("kind", "text", "title", "detail", "import_revision"),
+                description="Draft a threat model from the uploaded document for one variant."),
+            _object({
+                "kind": {"type": "string", "enum": ["message"]},
+                "text": {"type": "string", "minLength": 1, "maxLength": 8000},
+                "key": {"type": "string", "maxLength": 500}, "context": _AGENT_CONTEXT,
+            }, ("kind", "text"), description="A chat message for the main or an existing conversation."),
+        ],
+    },
+    "AgentQueueSubmit": _object({
+        "conversation": {"type": "string", "description": "main, per-action, or an existing conversation ID."},
+        "source": {"type": "string", "minLength": 1, "maxLength": 100},
+        "model": {"type": "string", "maxLength": 100},
+        "timeout": {"type": "integer", "minimum": 1, "maximum": 3600},
+        "context": _AGENT_CONTEXT, "require_ready": _BOOL,
+        "actions": _array(_ref("AgentQueueAction"), minItems=1, maxItems=500),
+    }, ("conversation", "source", "actions"), description=(
+        "Messages go to main or an existing conversation; assess, review and context-import actions to per-action."
+    )),
+    "AgentQueueSubmitted": _object({
+        "requests": _array(_object({"id": _STRING, "key": _STRING, "conversation_id": _STRING},
+                                   ("id", "key", "conversation_id"))),
+        "skipped": _array(_object({"key": _STRING, "request_id": _STRING, "request_ids": _array(_STRING)},
+                                  ("key", "request_id", "request_ids"))),
+    }, ("requests", "skipped")),
+    "AgentQueueRequest": _object({
+        "id": _STRING, "key": _STRING,
+        "kind": {"type": "string", "enum": ["assess", "review", "message", "context-import"]},
+        "lane": {"type": "string", "enum": ["action", "chat"]}, "conversation_id": _STRING, "source": _STRING,
+        "title": _STRING, "detail": _STRING, "model": _STRING, "import_revision": _TEXT,
+        "model_options": {"type": "object", "nullable": True, "properties": {
+            "context_tier": {"type": "string", "enum": ["default", "long_context"]},
+            "reasoning_effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]},
+        }},
+        "status": {"type": "string", "enum": ["queued", "running", "done", "failed", "cancelled"]},
+        "error": _TEXT, "error_code": _TEXT, "position": {**_INT, "nullable": True},
+        "created_at": {"type": "number"}, "started_at": _NUMBER, "finished_at": _NUMBER,
+        "context": {**_AGENT_CONTEXT, "nullable": True}, "text": _TEXT, "vuln_id": _TEXT, "assessment_id": _TEXT,
+        "timeout": _INT, "result": {"type": "object", "nullable": True, "additionalProperties": True,
+                                    "description": "Assess and review outcome, verified against the database."},
+    }, ("id", "key", "kind", "lane", "conversation_id", "source", "status", "error", "error_code", "position",
+        "result")),
+    "AgentQueueRequestStatus": _object({
+        "status": {"type": "string", "enum": ["removed", "stopping", "queued"]},
+    }, ("status",)),
+    "AgentQueueRemoved": _object({"removed": _COUNT}, ("removed",)),
+    "AgentConversationsDeleted": _object({"deleted": _COUNT}, ("deleted",)),
+    "AgentConversationSummary": _object({
+        "id": _STRING, "title": _STRING, "kind": {"type": "string", "enum": ["main", "action"]},
+        "profile": _TEXT, "archived": _BOOL, "created_at": {"type": "number"}, "last_used": {"type": "number"},
+        "message_count": _COUNT, "usage": _ref("AgentUsage"),
+        "live": _object({
+            "request_id": _STRING, "pending_message": _STRING, "live_reply": _STRING, "progress": _STRING,
+            "activity": _array(_object({"id": _TEXT, "name": _TEXT, "status": _STRING})),
+        }, nullable=True),
+    }, ("id", "title", "kind", "archived", "message_count", "usage", "live")),
+    "AgentConversation": {
+        "allOf": [
+            _ref("AgentConversationSummary"),
+            _object({"messages": _array(_object({
+                "role": {"type": "string", "enum": ["user", "assistant"]}, "content": _STRING,
+            }, ("role", "content")))}, ("messages",)),
+        ],
+    },
+    "AgentQueueSnapshot": _object({
+        "epoch": _STRING, "seq": _COUNT,
+        "paused": _object({"code": _STRING, "reason": _STRING}, ("code", "reason"), nullable=True),
+        "requests": _array(_ref("AgentQueueRequest")), "history": _array(_ref("AgentQueueRequest")),
+        "conversations": _array(_ref("AgentConversationSummary")),
+        "connection_revision": {**_COUNT, "description": "Changes when the agent connection or model changes."},
+    }, ("epoch", "seq", "paused", "requests", "history", "conversations", "connection_revision")),
     "SourceReferenceResult": {
         "anyOf": [
             _object({
-                "file_id": _UUID, "original_name": _STRING,
+                "file_id": _STRING, "original_name": _STRING, "complete": _BOOL,
+                "next_cursor": {**_STRING, "nullable": True}, "bytes_scanned": _COUNT,
+                "matches": _array(_object({"path": _STRING, "line": _INT, "text": _STRING, "position": _STRING},
+                                          ("path", "line", "text", "position"))),
+            }, ("file_id", "original_name", "complete", "next_cursor", "bytes_scanned", "matches")),
+            _object({
+                "file_id": _STRING, "original_name": _STRING, "path": _STRING, "content": _STRING,
+                "start_line": _INT, "end_line": _INT, "match_line": _INT,
+                "truncated_before": _BOOL, "truncated_after": _BOOL, "partial_first_line": _BOOL,
+                "partial_last_line": _BOOL,
+            }, ("file_id", "original_name", "path", "content", "start_line", "end_line", "match_line",
+                "truncated_before", "truncated_after", "partial_first_line", "partial_last_line")),
+            _object({
+                "file_id": _STRING, "original_name": _STRING,
+                "children": _array(_object({"path": _STRING, "type": {"type": "string", "enum": ["file", "directory"]}},
+                                           ("path", "type"))),
+                "complete": _BOOL, "next_cursor": {**_STRING, "nullable": True}, "visited_entries": _COUNT,
+                "entries_filtered": _BOOL,
+            }, ("file_id", "original_name", "children", "complete", "next_cursor",
+                "visited_entries", "entries_filtered")),
+            _object({
+                "file_id": _STRING, "original_name": _STRING,
                 "files": _array(_object({"path": _STRING, "size": _COUNT}, ("path", "size"))),
                 "total": _COUNT, "next_offset": {**_COUNT, "nullable": True},
             }, ("file_id", "original_name", "files", "total", "next_offset")),
             _object({
-                "file_id": _UUID, "original_name": _STRING, "path": _STRING, "content": _STRING,
+                "file_id": _STRING, "original_name": _STRING, "path": _STRING, "content": _STRING,
                 "start_line": _INT, "end_line": _INT, "total_lines": _COUNT,
                 "next_line": {**_INT, "nullable": True},
+                "partial_line": _BOOL,
             }, ("file_id", "original_name", "path", "content", "start_line", "end_line", "total_lines", "next_line")),
             _object({
-                "file_id": _UUID, "original_name": _STRING, "truncated": _BOOL,
+                "file_id": _STRING, "original_name": _STRING, "truncated": _BOOL,
                 "searched_files": _COUNT, "skipped_binary_files": _COUNT,
                 "matches": _array(_object({"path": _STRING, "line": _INT, "text": _STRING}, ("path", "line", "text"))),
             }, ("file_id", "original_name", "matches", "truncated", "searched_files", "skipped_binary_files")),
@@ -625,7 +803,12 @@ SCHEMAS: dict[str, Any] = {
     "ContextExportProject": _object({
         "project_name": _STRING, "project_description": _TEXT,
         "variants": _array(_object({
-            "variant_name": _STRING, **_CONTEXT_TEXT_FIELDS, "codebase_source": _CODEBASE_SOURCE,
+            "variant_name": _STRING, **_CONTEXT_TEXT_FIELDS,
+            "context_configured": {**_BOOL, "description": (
+                "False skips the variant. True permits an explicitly blank replacement. "
+                "If omitted, Context text alone replaces only the Context text fields. "
+                "System text or STRIDE rows request a full replacement; a completely blank entry fails."
+            )},
             "system": _ref("ContextSystem"), "stride_model": _ref("StrideModel"),
             "files": _array(
                 _object({"original_name": _STRING, "description": _TEXT}, ("original_name", "description")),
@@ -634,7 +817,7 @@ SCHEMAS: dict[str, Any] = {
         }, ("variant_name",))),
     }, ("project_name", "project_description", "variants")),
     "ContextExport": _object({
-        "version": {"type": "string", "example": "2.1"},
+        "version": {"type": "string", "example": "3.0"},
         "exported_at": _DATE, "projects": _array(_ref("ContextExportProject")),
     }, ("version", "exported_at", "projects")),
     "ContextImportEntry": _object({"project_name": _TEXT, "variant_name": _TEXT, "reason": _STRING}),
@@ -767,6 +950,8 @@ SCHEMAS: dict[str, Any] = {
         "timestamp": _DATE, "packages": _PACKAGES, "variant": _TEXT, "variant_id": _NULL_UUID,
         "targets": _array(_object({
             "variant": _TEXT, "package": _PACKAGE_ID,
+            "risk_links": _array(_object(_RISK_SNAPSHOT, ("risk_id", "risk_description"),
+                                         additionalProperties=False), maxItems=MAX_LINKS_PER_TARGET),
         }, ("variant", "package"))),
     }, ("vuln_id", "status", "packages"), description=(
         "Portable version-2 targets use variant names, not variant UUIDs, and preserve sparse package/variant pairs."
@@ -858,13 +1043,15 @@ SCHEMAS.update({
     }, ("status", "op_id")),
     "ProjectContextUpdate": _object({"description": _TEXT}),
     "VariantContextUpdate": _object({
-        **_CONTEXT_TEXT_FIELDS, "codebase_source": _CODEBASE_SOURCE,
+        **_CONTEXT_TEXT_FIELDS,
         "system": _ref("ContextSystem"), "stride": _ref("StrideModel"),
     }, description=(
-        "With stride, an editor save storing every field (codebase_source required; the STRIDE "
-        "model must describe a threat model). Without stride, a full replacement of the text fields; "
-        "threat_model and risks are read-only, and a new context uses codebase_source paths when "
-        "codebase_path is given, otherwise references."
+        "With stride, replace all editable fields. An empty object clears all STRIDE rows; "
+        "omitted or empty tables clear their rows. Neither stride nor a table may be null. "
+        "Unknown table names are accepted only alongside populated, valid tables. "
+        "Unknown top-level or System fields cannot accompany an empty System and STRIDE replacement. "
+        "Without stride, a full replacement of the text fields; "
+        "threat_model and risks are read-only. Host folders are attached separately."
     )),
     "SbomUploadAccepted": _object({
         "op_id": _STRING, "scan_id": _UUID, "message": _STRING,
@@ -995,6 +1182,50 @@ SCHEMAS.update({
     }),
     "VulnerabilityRefreshResponse": _object({
         "vulnerabilities": _array(_ref("Vulnerability")),
+        "outcome": {"type": "string", "enum": ["no_record", "skipped"]},
     }, ("vulnerabilities",)),
+    "IndividualRefreshResponse": _object({
+        "run_id": _STRING,
+        "results": _map(_object({
+            "status": {"type": "integer"},
+            "body": {"type": "object", "nullable": True},
+        }, ("status", "body"))),
+    }, ("run_id", "results")),
     "ScanImportResult": SCHEMAS["ImportSummary"]["anyOf"][2],
+})
+SCHEMAS.update({
+    "ContextDraftValues": _object({
+        "variant_description": _TEXT, "environment": _TEXT, "other_info": _TEXT,
+        "system": _ref("ContextSystem"), "stride": _ref("StrideModel"),
+    }, ("system", "stride"), description=(
+        "Proposed model. A null text field keeps the saved value; an empty string clears it."
+    )),
+    "ContextDraft": _object({
+        "revision": _STRING,
+        "source": _STRING,
+        "status": {"type": "string", "enum": ["current", "rebased", "conflict"]},
+        "values": {**_ref("ContextDraftValues"), "nullable": True},
+        "conflicts": _array(_object({"path": _STRING, "reason": _STRING}, ("path", "reason"))),
+        "renumbered": _map(_STRING),
+        "base_updated_at": _DATE, "saved_updated_at": _DATE, "created_at": _DATE, "updated_at": _DATE,
+    }, ("revision", "source", "status", "values", "conflicts", "renumbered", "base_updated_at", "saved_updated_at")),
+    "ContextDraftDelete": _object({
+        "revision": {**_STRING, "nullable": True},
+    }, ("revision",)),
+    "ImportSource": _object({"name": _STRING, "size": _COUNT, "revision": _STRING}, ("name", "size", "revision")),
+    "ImportSourceResult": {"anyOf": [
+        _object(
+            {"name": _STRING, "revision": _STRING, **{
+                key: value for key, value in variant["properties"].items()
+                if key not in ("file_id", "original_name")}},
+            ("name", "revision", *[key for key in variant["required"] if key not in ("file_id", "original_name")]),
+        )
+        for variant in SCHEMAS["SourceReferenceResult"]["anyOf"]
+        if "next_cursor" not in variant["properties"] and "match_line" not in variant["properties"]
+    ]},
+    "ContextDraftUpdate": _object({
+        "source": {"type": "string", "minLength": 1, "maxLength": 255},
+        "base_updated_at": _DATE, "values": _ref("ContextDraftValues"),
+        "import_revision": {"type": "string", "minLength": 1, "maxLength": 128},
+    }, ("source", "base_updated_at", "values")),
 })

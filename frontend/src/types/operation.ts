@@ -76,5 +76,6 @@ export type OperationJob = {
         exclude_native?: boolean;
         native_package_exceptions?: string[];
         mode?: "local" | "api";
+        refresh_type?: "individual";
     };
 };

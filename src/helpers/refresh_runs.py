@@ -20,7 +20,7 @@ import socket
 import time
 from pathlib import Path
 
-from sqlalchemy import and_, case, event, exists, insert, select, update
+from sqlalchemy import ColumnElement, and_, case, event, exists, insert, select, update
 from sqlalchemy.orm import Session
 
 from ..extensions import db, hold_write_lock
@@ -30,12 +30,29 @@ from ..models.refresh_run import (
 from .history_source import refresh_history
 
 _capture: ContextVar[tuple[str, str] | None] = ContextVar("refresh_run_capture", default=None)
+_single_run: ContextVar[str | None] = ContextVar("single_refresh_run", default=None)
 
 # Identifiers that collide with fixed /api/refresh-runs/<name> routes.
 RESERVED_RUN_IDS = frozenset({"latest"})
 HEARTBEAT_INTERVAL_SECONDS = 60.0
+UNSUPPORTED_CVE_IDENTIFIER = "Provider requires a CVE identifier"
+NO_PROVIDER_RECORD = "no_record"
+# Unlike target gaps, an interrupted execution is incomplete even if every target was settled.
+_SOURCE_INTERRUPTED = "interrupted"
 _CHUNK = 500
 _last_heartbeat: dict[str, float] = {}
+
+
+def _inapplicable_target() -> ColumnElement[bool]:
+    return and_(
+        RefreshTarget.source.in_(("nvd", "epss")),
+        RefreshTarget.status == "skipped",
+        RefreshTarget.error.is_not_distinct_from(UNSUPPORTED_CVE_IDENTIFIER),
+    )
+
+
+def target_has_coverage_gap() -> ColumnElement[bool]:
+    return and_(RefreshTarget.status.not_in(("complete", NO_PROVIDER_RECORD)), ~_inapplicable_target())
 
 
 def _process_start(pid: int) -> str | None:
@@ -115,7 +132,7 @@ def reconcile_interrupted_runs() -> None:
         _write(
             update(RefreshRunSource)
             .where(RefreshRunSource.run_id == run_id, RefreshRunSource.status == "pending")
-            .values(status="incomplete")
+            .values(status=_SOURCE_INTERRUPTED)
         )
         _write(
             update(RefreshRun)
@@ -204,16 +221,21 @@ def create_run(targets: dict[str, list[str]], *, run_id: str | None = None,
         raise ValueError("Refresh run identity already exists")
     targets = {source: list(dict.fromkeys(ids)) for source, ids in targets.items()}
     now = datetime.now(timezone.utc)
-    scope = scope or {"project_id": None, "variant_id": None}
+    scope = {**(scope or {"project_id": None, "variant_id": None})}
+    scope.setdefault("refresh_type", "full")
     db.session.add(RefreshRun(
         run_id=run_id, started_at=now, finished_at=None if targets else now, scope=scope,
         owner={"host": socket.gethostname(), "pid": os.getpid(), "process_start": _process_start(os.getpid())},
         last_seen_at=now,
     ))
     db.session.flush()
-    pairs = {(entry.get("project_id"), entry.get("variant_id")) for entry in [scope, *scope.get("variants", [])]}
-    db.session.add_all(RefreshRunScope(run_id=run_id, project_id=project_id, variant_id=variant_id)
-                       for project_id, variant_id in sorted(pairs, key=str) if project_id or variant_id)
+    by_source = scope.get("source_scopes")
+    scope_entries = [(source, item) for source, item in by_source.items()] if by_source else [(None, scope)]
+    for source, item in scope_entries:
+        pairs = {(entry.get("project_id"), entry.get("variant_id")) for entry in [item, *item.get("variants", [])]}
+        db.session.add_all(
+            RefreshRunScope(run_id=run_id, project_id=project_id, variant_id=variant_id, source=source)
+            for project_id, variant_id in sorted(pairs, key=str) if project_id or variant_id)
     db.session.add_all(RefreshRunSource(run_id=run_id, source=source, position=position, status="pending")
                        for position, source in enumerate(targets, 1))
     db.session.flush()
@@ -232,15 +254,21 @@ def add_targets(run_id: str, source: str, ids: list[str]) -> None:
 
 
 def target_result(source: str, vuln_id: str, status: str = "complete", error: str | None = None) -> None:
+    target_results(source, [vuln_id], status, error)
+
+
+def target_results(source: str, vuln_ids: list[str], status: str, error: str | None = None,
+                   *, pending_only: bool = False) -> None:
+    """Record one outcome for a bounded batch in the caller's transaction."""
     capture = _capture.get()
-    if capture is None:
+    if capture is None or not vuln_ids:
         return
-    result = _write(
-        update(RefreshTarget)
-        .where(RefreshTarget.run_id == capture[0], RefreshTarget.source == source,
-               RefreshTarget.vuln_id == vuln_id)
-        .values(status=status, error=error)
+    statement = update(RefreshTarget).where(
+        RefreshTarget.run_id == capture[0], RefreshTarget.source == source, RefreshTarget.vuln_id.in_(vuln_ids),
     )
+    if pending_only:
+        statement = statement.where(RefreshTarget.status == "pending")
+    result = _write(statement.values(status=status, error=error))
     if not result.rowcount:  # type: ignore[attr-defined]
         _require_run(capture[0], "Refresh artifact disappeared during execution")
     _heartbeat(capture[0])
@@ -258,14 +286,15 @@ def finish_source(run_id: str, source: str, status: str = "failed", error: str |
     # Lock the parent before changing sources or deciding whether all have settled.
     _heartbeat(run_id, force=True)
     _ensure_source(run_id, source)
-    unchecked = exists().where(RefreshTarget.run_id == run_id, RefreshTarget.source == source,
-                               RefreshTarget.status != "complete")
+    gap = exists().where(RefreshTarget.run_id == run_id, RefreshTarget.source == source,
+                         target_has_coverage_gap())
     _write(
         update(RefreshRunSource)
         .where(RefreshRunSource.run_id == run_id, RefreshRunSource.source == source)
         .values(status=case(
-            (and_(RefreshRunSource.status != "incomplete", ~unchecked), "complete"), else_="incomplete",
-        ) if status == "failed" and error is None else "incomplete")
+            (RefreshRunSource.status == _SOURCE_INTERRUPTED, _SOURCE_INTERRUPTED),
+            (and_(RefreshRunSource.status != "incomplete", ~gap), "complete"), else_="incomplete",
+        ) if status == "failed" and error is None else _SOURCE_INTERRUPTED)
     )
     now = datetime.now(timezone.utc)
     pending = exists().where(RefreshRunSource.run_id == run_id, RefreshRunSource.status == "pending")
@@ -281,8 +310,18 @@ def finish_source(run_id: str, source: str, status: str = "failed", error: str |
 
 def source_statuses(run_id: str) -> dict[str, str]:
     """Source outcomes in the order the run declared its sources."""
+    targets = (RefreshTarget.run_id == RefreshRunSource.run_id, RefreshTarget.source == RefreshRunSource.source)
+    # Old summaries counted every skip as a gap. Require positive evidence of
+    # inapplicability and leave source-level interruptions incomplete.
+    status = case(
+        (RefreshRunSource.status == _SOURCE_INTERRUPTED, "incomplete"),
+        (and_(RefreshRunSource.status == "incomplete",
+              exists().where(*targets, _inapplicable_target()),
+              ~exists().where(*targets, target_has_coverage_gap())), "complete"),
+        else_=RefreshRunSource.status,
+    )
     return {source: status for source, status in db.session.execute(
-        select(RefreshRunSource.source, RefreshRunSource.status)
+        select(RefreshRunSource.source, status)
         .where(RefreshRunSource.run_id == run_id).order_by(RefreshRunSource.position)
     )}
 
@@ -327,29 +366,37 @@ def tracked_refresh(source: str):
     return decorate
 
 
+def single_refresh_scope(identifier: str) -> dict:
+    """Validate the initiating scope before recording or executing a refresh."""
+    from flask import abort, request
+    scope = {key: request.args.get(key) for key in ("project_id", "variant_id")}
+    if any(scope.values()):
+        links = visibility_for([identifier])[identifier]
+        if not any(all(not scope[key] or entry[key] == scope[key] for key in scope) for entry in links):
+            abort(404, description="Vulnerability outside selected scope")
+    return scope
+
+
 def tracked_single_refresh(source: str):
     """Keep existing single-refresh responses while exposing exact artifact identity."""
     def decorate(function):
         @wraps(function)
         def execute(*args, **kwargs):
-            from flask import make_response, request
+            from flask import make_response
             from ..models.vulnerability import Vulnerability
             identifier = (args[0] if args else next(iter(kwargs.values()))).upper()
             if db.session.get(Vulnerability, identifier) is None:
                 return function(*args, **kwargs)
-            scope = {key: request.args.get(key) for key in ("project_id", "variant_id")}
-            if any(scope.values()):
-                from flask import abort
-                links = visibility_for([identifier])[identifier]
-                if not any(all(not scope[key] or entry[key] == scope[key]
-                               for key in ("project_id", "variant_id")) for entry in links):
-                    abort(404, description="Vulnerability outside selected scope")
-            run_id = create_run({source: [identifier]}, scope=scope)
+            run_id = _single_run.get()
+            if run_id is None:
+                scope = single_refresh_scope(identifier)
+                run_id = create_run({source: [identifier]}, scope={**scope, "refresh_type": "individual"})
             try:
                 with capture_source(run_id, source):
                     response = make_response(function(*args, **kwargs))
-                    target_result(source, identifier, "complete" if response.status_code < 400 else "failed",
-                                  None if response.status_code < 400 else f"HTTP {response.status_code}")
+                    target_results(source, [identifier], "complete" if response.status_code < 400 else "failed",
+                                   None if response.status_code < 400 else f"HTTP {response.status_code}",
+                                   pending_only=True)
                     db.session.commit()
             except BaseException:
                 db.session.rollback()
@@ -360,6 +407,15 @@ def tracked_single_refresh(source: str):
             return response
         return execute
     return decorate
+
+
+@contextmanager
+def single_refresh_run(run_id: str) -> Iterator[None]:
+    token = _single_run.set(run_id)
+    try:
+        yield
+    finally:
+        _single_run.reset(token)
 
 
 def capture_changes(session, rows: list[dict]) -> None:

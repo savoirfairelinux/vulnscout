@@ -31,7 +31,7 @@ function VulnRefreshChanges({ run, vulnId }: Readonly<Props>) {
                 <div><dt className="inline font-semibold">Run status: </dt><dd className="inline">{run.status}</dd></div>
             </dl>
             <p className="text-xs text-gray-400">Changes below are limited to the selected vulnerability and current scope. Provider metadata may be shared across projects; a data change is not an applicability assessment.</p>
-            {!complete && <p role="status" className="text-amber-300">{run.status === 'running' ? 'Refresh is still running.' : 'Refresh coverage is incomplete.'} Missing, failed, skipped or cancelled checks do not prove that data is unchanged.</p>}
+            {!complete && <p role="status" className="text-amber-300">{run.status === 'running' ? 'Refresh is still running.' : 'Refresh coverage is incomplete.'} Checks without a record or with a failed, skipped or cancelled result do not prove that data is unchanged.</p>}
             <ul aria-label="Source coverage" className="space-y-1">
                 {Object.entries(run.source_status ?? {}).filter(([source]) =>
                     !coverage.some(entry => entry.source === source)
@@ -40,7 +40,7 @@ function VulnRefreshChanges({ run, vulnId }: Readonly<Props>) {
                 ))}
                 {coverage.map(entry => (
                     <li key={`${entry.source}-${entry.vuln_id}`} className="break-words">
-                        {sourceLabel(entry.source)}: {entry.status}
+                        {sourceLabel(entry.source)}: {entry.status === 'no_record' ? 'no record' : entry.status}
                         {entry.error && <span className="whitespace-pre-wrap"> — {entry.error}</span>}
                     </li>
                 ))}

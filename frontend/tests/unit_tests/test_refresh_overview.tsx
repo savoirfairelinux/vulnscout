@@ -7,6 +7,9 @@ import { MemoryRouter } from 'react-router-dom';
 import RefreshOverview from '../../src/pages/RefreshOverview';
 import RefreshRuns from '../../src/handlers/refreshRuns';
 import type { RefreshRun } from '../../src/handlers/refreshRuns';
+import Projects from '../../src/handlers/project';
+import Variants from '../../src/handlers/variant';
+import * as vulnerabilityHistory from '../../src/handlers/vulnerabilityHistory';
 import Vulnerabilities, { type Vulnerability } from '../../src/handlers/vulnerabilities';
 import Operations from '../../src/handlers/operations';
 import { getSnapshot, refreshProgressOf, waitForQueue } from '../../src/handlers/operationStore';
@@ -23,16 +26,16 @@ jest.mock('../../src/handlers/operationStore', () => {
 });
 
 const run: RefreshRun = {
-    run_id: 'persisted-run', scope: { project_id: 'project-a', variant_id: null },
+    run_id: 'persisted-run', scope: { project_id: 'project-a', variant_id: null }, refresh_type: 'full',
     sources: ['nvd', 'epss'], started_at: '2026-10-30T12:00:00Z', finished_at: '2026-10-30T12:01:00Z',
     source_status: { nvd: 'complete', epss: 'complete' },
     status: 'complete',
     coverage: [
         { vuln_id: 'CVE-1', source: 'nvd', status: 'complete', error: null },
         { vuln_id: 'CVE-1', source: 'epss', status: 'complete', error: null },
-        { vuln_id: 'CVE-2', source: 'nvd', status: 'skipped', error: 'Not supported' },
+        { vuln_id: 'GHSA-ABCD-1234-5678', source: 'nvd', status: 'skipped', error: 'Provider requires a CVE identifier' },
     ],
-    summary: { total_changes: 2, changed_vulnerabilities: 1, first_enrichments: 0 },
+    summary: { refreshed_vulnerabilities: 2, total_changes: 2, changed_vulnerabilities: 1, first_enrichments: 0 },
     changes: [{
         vuln_id: 'CVE-1', source: 'nvd', field: 'description', before: 'Old description',
         after: 'New description', kind: 'changed', change_type: 'modification', changed_at: '2026-10-30T12:00:30Z',
@@ -81,7 +84,10 @@ describe('Refresh overview', () => {
         expect(screen.getByRole('heading', { name: 'Refresh History' })).toBeInTheDocument();
         const toolbar = screen.getByRole('heading', { name: 'Refresh History' }).closest('header');
         expect(toolbar).toContainElement(screen.getByTestId('refresh-dropdown-toggle'));
-        expect(toolbar).toContainElement(screen.getByRole('button', { name: 'Reload results' }));
+        const historyExport = screen.getByRole('button', { name: 'Export vulnerability history' });
+        expect(toolbar).toContainElement(historyExport);
+        expect(historyExport).toHaveClass('bg-green-700', 'hover:bg-green-600', 'border-green-500');
+        expect(historyExport.parentElement).toHaveClass('ml-auto', 'flex', 'items-center', 'gap-2');
         const entries = screen.getByRole('list', { name: 'Refresh runs' });
         const entry = within(entries).getByRole('article');
         expect(within(entry).queryByText('Vulnerability Data Refresh')).not.toBeInTheDocument();
@@ -89,6 +95,8 @@ describe('Refresh overview', () => {
         expect(entry).toHaveTextContent('NVD');
         expect(entry).toHaveTextContent('EPSS');
         expect(entry).toHaveTextContent('complete');
+        expect(entry).toHaveTextContent('Full refresh');
+        expect(entry).toHaveTextContent('2 vulnerabilities refreshed');
         expect(entry).toHaveTextContent('1 vulnerabilities changed');
         expect(entry.querySelector('time')).toHaveAttribute('dateTime', run.started_at);
         expect(latest).toHaveBeenCalledWith({ project_id: 'project-a', variant_id: 'variant-a' }, expect.any(AbortSignal));
@@ -112,8 +120,32 @@ describe('Refresh overview', () => {
         expect(screen.getByRole('table', { name: 'Refresh metadata' })).toHaveTextContent('Finished');
         await selectSection('Coverage');
         const coverage = screen.getByRole('table', { name: 'Vulnerability coverage' });
-        expect(within(coverage).getByRole('row', { name: 'CVE-2 NVD skipped Not supported' })).toBeInTheDocument();
+        expect(within(coverage).getByRole('row', { name: /GHSA-ABCD-1234-5678 NVD skipped Provider requires a CVE identifier/ })).toBeInTheDocument();
         expect(screen.getByRole('table', { name: 'Provider coverage' })).toHaveTextContent('NVD');
+    });
+
+    test('labels individual refreshes and filters them on the server', async () => {
+        list.mockResolvedValueOnce({ runs: [run, { ...run, run_id: 'individual-run',
+            refresh_type: 'individual', sources: ['nvd', 'epss', 'euvd'],
+            summary: { refreshed_vulnerabilities: 1, changed_vulnerabilities: 0, total_changes: 0, first_enrichments: 0 } }],
+            total: 2, limit: 20, offset: 0 });
+        list.mockResolvedValueOnce({ runs: [run], total: 1, limit: 20, offset: 0 });
+        show();
+        const entry = (await screen.findByText('Individual refresh')).closest('article')!;
+        expect(entry).toHaveTextContent('Individual refresh');
+        expect(entry).toHaveTextContent('ENISA EUVD / EU KEV');
+        expect(entry).toHaveTextContent('1 vulnerabilities refreshed');
+        expect(entry).toHaveTextContent('0 vulnerabilities changed');
+        expect(entry).toHaveTextContent('0 field changes');
+        await userEvent.click(screen.getByRole('button', { name: /Hide individual refreshes/ }));
+        await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+            hide_individual: true, offset: 0, project_id: 'project-a', variant_id: 'variant-a',
+        }), expect.any(AbortSignal)));
+        await waitFor(() => expect(screen.queryByText('Loading refresh runs…')).not.toBeInTheDocument());
+        const entries = within(screen.getByRole('list', { name: 'Refresh runs' })).getAllByRole('article');
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toHaveTextContent('Full refresh');
+        expect(screen.queryByText('Individual refresh')).not.toBeInTheDocument();
     });
 
     test('filters on the server before pagination and preserves scope on every request', async () => {
@@ -135,6 +167,86 @@ describe('Refresh overview', () => {
             .getByRole('row', { name: 'Changed 1' })).toBeInTheDocument();
     });
 
+    test('loads the selected project scope before offering its deliberately all-variant export', async () => {
+        jest.spyOn(Projects, 'list').mockResolvedValue([{ id: 'project-a', name: 'Project A' }]);
+        jest.spyOn(Variants, 'list').mockResolvedValue([
+            { id: 'variant-a', name: 'alpha', project_id: 'project-a' },
+            { id: 'variant-b', name: 'beta', project_id: 'project-a' },
+        ]);
+        show();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Export vulnerability history' }));
+        expect(await screen.findByRole('heading', { name: 'Project scope' })).toBeInTheDocument();
+        await waitFor(() => expect(Projects.list).toHaveBeenCalledWith());
+        expect(await screen.findByText('Project A')).toBeInTheDocument();
+        expect(await screen.findByRole('checkbox', { name: 'alpha' })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'beta' })).toBeChecked();
+        expect(screen.queryByRole('heading', { name: 'Export vulnerability history' })).not.toBeInTheDocument();
+        expect(Variants.list).toHaveBeenCalledWith('project-a');
+        const next = screen.getByRole('button', { name: 'Next' });
+        expect(next).toBeEnabled();
+        await userEvent.click(next);
+        expect(await screen.findByRole('heading', { name: 'Export vulnerability history' })).toBeInTheDocument();
+        expect(screen.queryByRole('radio', { name: /^Reports/i })).not.toBeInTheDocument();
+    });
+
+    test('keeps export disabled until the selected project and variants finish loading', async () => {
+        let resolveProjects: (projects: { id: string; name: string }[]) => void = () => undefined;
+        let resolveVariants: (variants: { id: string; name: string; project_id: string }[]) => void = () => undefined;
+        jest.spyOn(Projects, 'list').mockImplementation(() => new Promise(resolve => { resolveProjects = resolve; }));
+        jest.spyOn(Variants, 'list').mockImplementation(() => new Promise(resolve => { resolveVariants = resolve; }));
+        const download = jest.spyOn(vulnerabilityHistory, 'downloadVulnerabilityHistory').mockResolvedValue();
+        show();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Export vulnerability history' }));
+        expect(await screen.findByText('Loading project and variant scope…')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Download history' })).not.toBeInTheDocument();
+
+        resolveProjects([{ id: 'project-a', name: 'Project A' }]);
+        resolveVariants([{ id: 'variant-a', name: 'alpha', project_id: 'project-a' }]);
+        expect(await screen.findByRole('checkbox', { name: 'alpha' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+        expect(download).not.toHaveBeenCalled();
+    });
+
+    test('does not request a global history export when no project is selected', async () => {
+        const projects = jest.spyOn(Projects, 'list');
+        const variants = jest.spyOn(Variants, 'list');
+        const download = jest.spyOn(vulnerabilityHistory, 'downloadVulnerabilityHistory').mockResolvedValue();
+        show('/refresh', {});
+
+        await userEvent.click(screen.getByRole('button', { name: 'Export vulnerability history' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('No project is selected');
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        expect(projects).not.toHaveBeenCalled();
+        expect(variants).not.toHaveBeenCalled();
+        expect(download).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['project', () => jest.spyOn(Projects, 'list').mockRejectedValueOnce(new Error('Project list unavailable'))],
+        ['variant', () => jest.spyOn(Variants, 'list').mockRejectedValueOnce(new Error('Variant list unavailable'))],
+    ])('fails closed and offers retry when the %s scope request fails', async (_label, failRequest) => {
+        jest.spyOn(Projects, 'list').mockResolvedValue([{ id: 'project-a', name: 'Project A' }]);
+        jest.spyOn(Variants, 'list').mockResolvedValue([
+            { id: 'variant-a', name: 'alpha', project_id: 'project-a' },
+        ]);
+        failRequest();
+        const download = jest.spyOn(vulnerabilityHistory, 'downloadVulnerabilityHistory').mockResolvedValue();
+        show();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Export vulnerability history' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable/);
+        expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Download history' })).not.toBeInTheDocument();
+        expect(download).not.toHaveBeenCalled();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Retry loading scope' }));
+        expect(await screen.findByRole('checkbox', { name: 'alpha' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    });
+
     test('distinguishes no refresh/no baseline from a successful zero-change run', async () => {
         latest.mockResolvedValue(null);
         list.mockResolvedValue({ runs: [], total: 0, limit: 20, offset: 0 });
@@ -152,6 +264,35 @@ describe('Refresh overview', () => {
         expect(await screen.findByText('Refresh complete: zero changes. Checked data is unchanged.')).toBeInTheDocument();
     });
 
+    test('does not imply data was checked when all targets were unsupported', async () => {
+        detail.mockResolvedValue({ ...run, coverage: run.coverage.filter(row => row.status === 'skipped'),
+            changes: [], total: 0 });
+        show();
+        await openResult();
+        expect(await screen.findByText('No provider checks were performed in this scope. No comparison baseline is available.')).toBeInTheDocument();
+        await selectSection('Overview');
+        const counts = within(screen.getByRole('table', { name: 'Distinct vulnerability counts' }));
+        for (const row of ['Targeted 1', 'Checked 0', 'Skipped 1']) {
+            expect(counts.getByRole('row', { name: row })).toBeInTheDocument();
+        }
+    });
+
+    test('shows a completed lookup with no record without implying comparison', async () => {
+        const noRecord: RefreshRun = {
+            ...run, coverage: [{ source: 'nvd', vuln_id: 'CVE-2099-1234', status: 'no_record', error: null }],
+            changes: [], total: 0,
+            summary: { ...run.summary, refreshed_vulnerabilities: 0, no_record_vulnerabilities: 1, total_changes: 0 },
+        };
+        detail.mockResolvedValue(noRecord);
+        show();
+        await openResult();
+        expect(await screen.findByText('No provider records were returned. No comparison baseline is available.')).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        await selectSection('Coverage');
+        expect(within(screen.getByRole('table', { name: 'Vulnerability coverage' }))
+            .getByRole('row', { name: /CVE-2099-1234 NVD No record/ })).toBeInTheDocument();
+    });
+
     test('shows first enrichment separately from modifications and renders long values', async () => {
         const enrichment = { ...run, summary: { ...run.summary, first_enrichments: 1 }, changes: [{
             ...run.changes[0], before: null, after: 'Long value '.repeat(1000), kind: 'first_enrichment', change_type: 'addition',
@@ -166,21 +307,32 @@ describe('Refresh overview', () => {
         expect(screen.getByText(/Long value Long value/)).toHaveClass('max-h-48');
     });
 
-    test('retains committed changes in partial/cancelled/failed runs and exposes gaps', async () => {
-        const partial: RefreshRun = { ...run, status: 'incomplete', coverage: [
+    test('retains committed changes and makes unchecked provider outcomes easy to find', async () => {
+        const partial: RefreshRun = { ...run, status: 'incomplete',
+            source_status: { nvd: 'incomplete', epss: 'incomplete' }, coverage: [
             ...run.coverage,
-            { source: 'epss', vuln_id: 'CVE-2', status: 'cancelled', error: null },
-            { source: 'nvd', vuln_id: 'CVE-3', status: 'failed', error: 'Provider unavailable' },
+            { source: 'nvd', vuln_id: 'CVE-2', status: 'skipped', error: 'Provider record unavailable' },
+            { source: 'epss', vuln_id: 'CVE-2', status: 'skipped', error: 'Provider record unavailable' },
+            { source: 'epss', vuln_id: 'CVE-3', status: 'failed', error: 'Provider request failed' },
+            { source: 'nvd', vuln_id: 'CVE-4', status: 'cancelled', error: null },
         ] };
         latest.mockResolvedValue(partial);
         detail.mockResolvedValue(partial);
         show();
         await openResult();
-        expect(await screen.findByRole('alert')).toHaveTextContent('Incomplete refresh — cancelled coverage — source failures');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Run finished with incomplete coverage for NVD, EPSS.');
         expect(await screen.findByText('New description')).toBeInTheDocument();
         await selectSection('Coverage');
-        expect(within(screen.getByRole('table', { name: 'Vulnerability coverage' }))
-            .getByRole('row', { name: 'CVE-3 NVD failed Provider unavailable' })).toBeInTheDocument();
+        const targetRegion = screen.getByRole('region', { name: 'Target outcomes' });
+        expect(targetRegion).toHaveAttribute('tabindex', '0');
+        expect(targetRegion).not.toContainElement(screen.getByText('Showing unchecked targets and recorded reasons.'));
+        const outcomes = within(within(targetRegion).getByRole('table', { name: 'Vulnerability coverage' }));
+        expect(outcomes.getByRole('row', { name: 'CVE-2 NVD skipped Provider record unavailable' })).toBeInTheDocument();
+        expect(outcomes.getByRole('row', { name: 'CVE-3 EPSS failed Provider request failed' })).toBeInTheDocument();
+        expect(outcomes.getByRole('row', { name: /CVE-4 NVD cancelled/ })).toBeInTheDocument();
+        expect(outcomes.queryByRole('row', { name: /CVE-1 NVD complete/ })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Show all target outcomes' }));
+        expect(outcomes.getByRole('row', { name: /CVE-1 NVD complete/ })).toBeInTheDocument();
         expect(screen.queryByText(/Refresh complete: zero changes/)).not.toBeInTheDocument();
     });
 
@@ -206,24 +358,31 @@ describe('Refresh overview', () => {
         expect(detail.mock.calls[0][2].aborted).toBe(true);
     });
 
-    test('keeps the coverage section selected when reloading popup results', async () => {
-        show();
-        await openResult();
-        await selectSection('Coverage');
-        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reload results' }));
-        expect(await screen.findByRole('table', { name: 'Provider coverage' })).toBeInTheDocument();
-        expect(within(screen.getByRole('navigation', { name: 'Refresh result sections' }))
-            .getByRole('button', { name: /^Coverage/ })).toHaveAttribute('aria-pressed', 'true');
+    test('only offers a result retry on load error and does not reload the timeline', async () => {
+        detail.mockRejectedValueOnce(new Error('HTTP 503'));
+        show('/refresh?run=persisted-run');
+        const popup = within(screen.getByRole('dialog'));
+        expect(await popup.findByRole('alert')).toHaveTextContent('HTTP 503');
+        await userEvent.click(popup.getByRole('button', { name: 'Retry' }));
+        expect(await popup.findByText('New description')).toBeInTheDocument();
+        expect(popup.queryByRole('button', { name: /reload results|retry/i })).not.toBeInTheDocument();
+        expect(detail.mock.calls[1][1]).toEqual(detail.mock.calls[0][1]);
+        expect(list).toHaveBeenCalledTimes(1);
     });
 
-    test('server-scoped shared CVE is shown in another visible variant and reload is read-only', async () => {
+    test('counts distinct scoped targets across providers, not the current changes page', async () => {
+        detail.mockImplementation(async (_id, filters) =>
+            filters.limit === undefined ? run : { ...run, coverage: [run.coverage[0]] });
         show('/refresh?run=persisted-run', { projectId: 'project-a', variantId: 'variant-b' });
         expect(await screen.findByText('New description')).toBeInTheDocument();
         expect(detail).toHaveBeenCalledWith('persisted-run',
             { project_id: 'project-a', variant_id: 'variant-b' }, expect.any(AbortSignal));
-        await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reload results' }));
-        await waitFor(() => expect(detail.mock.calls.filter(call => call[1].limit === undefined)).toHaveLength(2));
-        expect(await screen.findByText('New description')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Coverage 2' }));
+        const targets = within(screen.getByRole('table', { name: 'Vulnerability coverage' }));
+        expect(targets.getAllByRole('row')).toHaveLength(4);
+        const providers = within(screen.getByRole('table', { name: 'Provider coverage' }));
+        expect(within(providers.getByRole('row', { name: /^NVD / })).getAllByRole('cell')[1]).toHaveTextContent('2');
+        expect(within(providers.getByRole('row', { name: /^EPSS / })).getAllByRole('cell')[1]).toHaveTextContent('1');
     });
 
     test('paginates persisted runs without opening results or loading hidden changes', async () => {
@@ -261,9 +420,9 @@ describe('Refresh overview', () => {
 
     test.each([
         ['running', /Refresh in progress.*only committed changes/],
-        ['incomplete', /Incomplete coverage.*inspect provider outcomes/],
+        ['incomplete', /Run finished with incomplete coverage for NVD/],
     ] as const)('timeline cards make %s coverage explicit without opening details', async (status, message) => {
-        list.mockResolvedValue({ runs: [{ ...run, status }], total: 1, limit: 20, offset: 0 });
+        list.mockResolvedValue({ runs: [{ ...run, status, source_status: { nvd: 'incomplete', epss: 'complete' } }], total: 1, limit: 20, offset: 0 });
         show();
         const card = await screen.findByRole('article');
         expect(within(card).getByText(message)).toBeInTheDocument();
@@ -292,7 +451,7 @@ describe('Refresh overview', () => {
             'variantIds' in scope ? scope.variantIds : undefined,
             'multiOperation' in scope ? scope.multiOperation : undefined);
         expect(enqueue).toHaveBeenCalledWith(['nvd', 'epss', 'euvd'].map(source => ({
-            kind: 'refresh', source, ids: ['CVE-new'],
+            kind: 'refresh', source, ids: source === 'euvd' ? ['CVE-new'] : ['CVE-new', 'GHSA-new'],
             options: { mode: 'local', project_id: 'project-a', ...(refreshVariant ? { variant_id: refreshVariant } : {}) },
         })));
         await waitFor(() => expect(complete).toHaveBeenCalled());
@@ -356,11 +515,29 @@ describe('Refresh overview', () => {
         show();
         expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load run list');
         expect(screen.queryByText('Loading refresh runs…')).not.toBeInTheDocument();
+        list.mockResolvedValue({ runs: [], total: 0, limit: 20, offset: 0 });
+        latest.mockResolvedValue(null);
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText(/No refresh has been recorded/)).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('retries a failed latest-run request without changing the scope', async () => {
+        list.mockResolvedValue({ runs: [], total: 0, limit: 20, offset: 0 });
+        latest.mockRejectedValueOnce(new Error('HTTP 503')).mockResolvedValue(null);
+        show();
+        expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 503');
+        await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText(/No refresh has been recorded/)).toBeInTheDocument();
+        expect(latest).toHaveBeenCalledTimes(2);
+        expect(latest.mock.calls[1][0]).toEqual(latest.mock.calls[0][0]);
+        expect(list).toHaveBeenCalledTimes(1);
     });
 
     test('never broadens unsupported comparison scopes into project requests', () => {
         render(<MemoryRouter><RefreshOverview projectId="project-a" comparisonScope /></MemoryRouter>);
         expect(screen.getByRole('alert')).toHaveTextContent('No broader scope has been loaded');
+        expect(screen.queryByRole('button', { name: 'Export vulnerability history' })).not.toBeInTheDocument();
         expect(latest).not.toHaveBeenCalled();
         expect(list).not.toHaveBeenCalled();
         expect(detail).not.toHaveBeenCalled();
@@ -378,7 +555,7 @@ describe('Refresh overview', () => {
         await openResult();
         expect(await screen.findByText(/Coverage is incomplete\. Unchanged data cannot be concluded/)).toBeInTheDocument();
         await selectSection('Coverage');
-        expect(await screen.findByText(/This source has incomplete coverage/)).toBeInTheDocument();
+        expect(await screen.findByText(/Check operation logs; no unresolved target/)).toBeInTheDocument();
         expect(screen.queryByText(/Refresh complete: zero changes/)).not.toBeInTheDocument();
     });
 

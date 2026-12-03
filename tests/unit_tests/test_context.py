@@ -13,7 +13,8 @@ from src.models.variant import Variant
 
 
 @pytest.fixture()
-def app():
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("VULNSCOUT_CACHE_DIR", str(tmp_path / "cache"))
     os.environ["FLASK_SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
     try:
         application = create_app()
@@ -127,13 +128,6 @@ class TestVariantContextModel:
         assert vc.other_info == "New"
         assert vc.environment is None
 
-    def test_upsert_codebase_path(self, app, variant):
-        from src.models.variant_context import VariantContext
-        vc = VariantContext.upsert(variant.id, codebase_path="/home/user/src/proj")
-        assert vc.codebase_path == "/home/user/src/proj"
-        vc = VariantContext.upsert(variant.id, codebase_path=None)
-        assert vc.codebase_path is None
-
     def test_updated_at_none_for_empty_context(self, app, variant):
         from src.models.variant_context import VariantContext
         vc = VariantContext.upsert(variant.id)
@@ -176,13 +170,14 @@ class TestVariantContextModel:
 
     def test_to_dict(self, app, variant):
         from src.models.variant_context import VariantContext
-        vc = VariantContext.upsert(variant.id, environment="E", codebase_path="/src")
+        vc = VariantContext.upsert(variant.id, environment="E")
         d = vc.to_dict()
         assert d["variant_id"] == str(variant.id)
         assert d["environment"] == "E"
         assert d["threat_model"] is None
         assert d["risks"] is None
-        assert d["codebase_path"] == "/src"
+        assert not {"codebase_source", "codebase_path"} & d.keys()
+        assert not {"codebase_source", "codebase_path"} & d["editor"].keys()
         assert d["files"] == []
 
 
@@ -285,11 +280,6 @@ class TestVariantContextController:
         vc = VariantContextController.upsert(str(variant.id), environment=None)
         assert vc.environment is None
 
-    def test_upsert_codebase_path(self, app, variant):
-        from src.controllers.context import VariantContextController
-        vc = VariantContextController.upsert(str(variant.id), codebase_path="/home/user/src")
-        assert vc.codebase_path == "/home/user/src"
-
     def test_get_or_create_creates_row(self, app, variant):
         from src.controllers.context import VariantContextController
         vc = VariantContextController.get_or_create(str(variant.id))
@@ -330,7 +320,7 @@ class TestGetMergedContext:
         from src.models.project_context import ProjectContext
         from src.models.variant_context import VariantContext
         ProjectContext.upsert(project.id, description="proj desc")
-        VariantContext.upsert(variant.id, environment="Linux", codebase_path="/src/repo")
+        VariantContext.upsert(variant.id, environment="Linux")
         resp = client.get(
             f"/api/context?project_id={project.id}&variant_id={variant.id}"
         )
@@ -338,7 +328,7 @@ class TestGetMergedContext:
         data = resp.get_json()
         assert data["description"] == "proj desc"
         assert data["environment"] == "Linux"
-        assert data["codebase_path"] == "/src/repo"
+        assert "codebase_path" not in data
 
     def test_400_when_project_id_missing(self, client, variant):
         resp = client.get(f"/api/context?variant_id={variant.id}")
@@ -446,17 +436,18 @@ class TestPutVariantContext:
         )
         assert resp.get_json()["environment"] is None
 
-    def test_codebase_path_saved_and_cleared(self, client, variant):
+    @pytest.mark.parametrize("editor", [False, True])
+    def test_removed_codebase_fields_are_not_persisted_or_returned(self, client, variant, editor):
+        from src.models.variant_context import VariantContext
         resp = client.put(
             f"/api/variants/{variant.id}/context",
-            json={"codebase_path": "/home/user/src/proj"},
+            json={**(_editor_payload() if editor else {"environment": "Linux"}),
+                  "codebase_source": "paths", "codebase_path": "/home/user/src/proj"},
         )
-        assert resp.get_json()["codebase_path"] == "/home/user/src/proj"
-        resp = client.put(
-            f"/api/variants/{variant.id}/context",
-            json={"codebase_path": None},
-        )
-        assert resp.get_json()["codebase_path"] is None
+        assert resp.status_code == 200
+        assert not {"codebase_source", "codebase_path"} & resp.get_json().keys()
+        assert not {"codebase_source", "codebase_path"} & resp.get_json()["editor"].keys()
+        assert not {"codebase_source", "codebase_path"} & set(VariantContext.__table__.columns.keys())
 
     def test_404_when_variant_not_found(self, client):
         resp = client.put(
@@ -649,7 +640,7 @@ class TestCodebaseSource:
         assert response.status_code == 201
         return response.get_json()["id"]
 
-    def test_upload_list_search_read_delete(self, client, variant, project, tmp_path):
+    def test_upload_list_read_delete(self, client, variant, project, tmp_path):
         file_id = self._upload(client, variant, tmp_path)
         context = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}").get_json()
         assert context["files"] == [{"id": file_id, "original_name": "source.zip", "description": None}]
@@ -658,9 +649,12 @@ class TestCodebaseSource:
         assert listing["total"] == 2
         assert listing["next_offset"] == 1
         assert "file_path" not in str(listing)
-        result = client.get(base, query_string={"operation": "search", "query": "unsafe_call"}).get_json()
-        assert result["matches"] == [{"path": "repo/main.c", "line": 2, "text": "unsafe_call();"}]
-        assert result["skipped_binary_files"] == 1
+        search = client.get(base, query_string={"operation": "search", "query": "unsafe_call"}).get_json()
+        assert search["matches"] == [{"path": "repo/main.c", "line": 2, "text": "unsafe_call();"}]
+        assert search["skipped_binary_files"] == 1
+        assert client.get(base, query_string={
+            "operation": "read", "path": "repo/main.c", "position": "unsupported",
+        }).status_code == 400
         read = client.get(base, query_string={
             "operation": "read", "path": "repo/main.c", "start_line": 2, "max_lines": 1,
         }).get_json()
@@ -671,7 +665,7 @@ class TestCodebaseSource:
         assert not list(tmp_path.rglob(file_id))
 
     @pytest.mark.parametrize("parameters", [
-        {"limit": 201}, {"limit": "oops"}, {"offset": -1}, {"operation": "execute"},
+        {"limit": 201}, {"limit": "oops"}, {"offset": -1}, {"offset": 500_001}, {"operation": "execute"},
         {"operation": "read", "path": "repo/main.c", "start_line": 0},
         {"operation": "search"}, {"operation": "search", "query": "x" * 201},
         {"operation": "read", "path": "repo/data.bin"}, {"pattern": "x" * 513},
@@ -683,6 +677,36 @@ class TestCodebaseSource:
         )
         assert response.status_code == 400
         assert response.get_json()["error"]
+
+    @pytest.mark.parametrize("offset", [5001, 499_999, 500_000])
+    def test_listing_accepts_offsets_up_to_entry_limit(self, client, variant, tmp_path, offset):
+        file_id = self._upload(client, variant, tmp_path)
+        response = client.get(
+            f"/api/variants/{variant.id}/context/files/{file_id}/source", query_string={"offset": offset},
+        )
+        assert response.status_code == 200
+        assert response.get_json()["files"] == []
+        assert response.get_json()["next_offset"] is None
+
+    def test_listing_reaches_last_file_at_entry_limit(self, client, variant, tmp_path):
+        file_id = self._upload(client, variant, tmp_path)
+        entries = {f"source-{index:06d}.c": (0, None) for index in range(500_000)}
+
+        def index(reference):
+            reference.entries = entries
+
+        base = f"/api/variants/{variant.id}/context/files/{file_id}/source"
+        with patch("src.helpers.codebase_reference.CodebaseReference._index", index):
+            response = client.get(base, query_string={"offset": 499_799})
+            assert response.status_code == 200
+            page = response.get_json()
+            assert len(page["files"]) == 200
+            assert page["total"] == 500_000
+            assert page["next_offset"] == 499_999
+            response = client.get(base, query_string={"offset": page["next_offset"]})
+            assert response.status_code == 200
+            assert response.get_json()["files"] == [{"path": "source-499999.c", "size": 0}]
+            assert response.get_json()["next_offset"] is None
 
     def test_reference_is_variant_scoped(self, client, variant, project, tmp_path):
         file_id = self._upload(client, variant, tmp_path)
@@ -766,13 +790,105 @@ def _editor_payload(**overrides):
         "variant_description": "Gateway",
         "environment": "Linux",
         "other_info": None,
-        "codebase_source": "paths",
-        "codebase_path": "/src/a;/src/b",
         "system": {"scope": "Firmware", "actors": None, "entry_points": None, "trust_boundaries": None},
         "stride": _stride_model(),
     }
     payload.update(overrides)
     return payload
+
+
+@pytest.mark.parametrize("with_directory", [False, True])
+def test_historical_directory_migration_preserves_evidence_and_enforces_unique_names(with_directory):
+    import importlib
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = importlib.import_module("src.migrations.versions.df135a79b246_directory_codebase_context")
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        connection.exec_driver_sql(
+            "CREATE TABLE variant_context (id INTEGER PRIMARY KEY, codebase_source TEXT NOT NULL, "
+            "codebase_path TEXT, environment TEXT, updated_at DATETIME)"
+        )
+        if with_directory:
+            connection.exec_driver_sql("ALTER TABLE variant_context ADD COLUMN codebase_directory TEXT")
+        for row in (
+            (1, "paths", "/old"),
+            (2, "paths", "/old"),
+            (3, "references", "/hidden"),
+            (4, "paths", None),
+            (5, "paths", "   "),
+            (6, "paths", ""),
+            (7, "paths", None),
+            (8, "paths", "   "),
+            (9, "paths", ""),
+        ):
+            connection.exec_driver_sql(
+                "INSERT INTO variant_context (id, codebase_source, codebase_path, environment, updated_at) "
+                "VALUES (?, ?, ?, 'Linux', '2026-01-01T00:00:00Z')", row,
+            )
+        if with_directory:
+            connection.exec_driver_sql(
+                "UPDATE variant_context SET codebase_directory = 'context-p-v-uuid' WHERE id = 1"
+            )
+        connection.exec_driver_sql(
+            "CREATE TABLE context_files (id INTEGER PRIMARY KEY, variant_context_id INTEGER "
+            "REFERENCES variant_context(id) ON DELETE CASCADE)"
+        )
+        files = [(ctx_id, ctx_id) for ctx_id in (1, 3, 4, 5, 6)]
+        connection.exec_driver_sql("INSERT INTO context_files VALUES (?, ?)", files)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            connection.exec_driver_sql(
+                "UPDATE variant_context SET codebase_directory = 'context-p-v' WHERE id = 2"
+            )
+            before_retry = connection.exec_driver_sql("SELECT * FROM variant_context ORDER BY id").all()
+            migration.upgrade()
+            assert connection.exec_driver_sql("SELECT * FROM variant_context ORDER BY id").all() == before_retry
+            assert not {"codebase_source", "codebase_path"} & {
+                column["name"] for column in sa.inspect(connection).get_columns("variant_context")
+            }
+            rows = connection.exec_driver_sql("SELECT * FROM variant_context ORDER BY id").mappings().all()
+            assert rows[0]["codebase_directory"] == ("context-p-v-uuid" if with_directory else None)
+            assert {row["environment"] for row in rows} == {"Linux"}
+            assert (rows[0]["updated_at"] == "2026-01-01T00:00:00Z") is with_directory
+            assert all(row["updated_at"] != "2026-01-01T00:00:00Z"
+                       for row in rows if row["id"] in (2, 4, 5, 6))
+            assert all(row["updated_at"] == "2026-01-01T00:00:00Z"
+                       for row in rows if row["id"] in (3, 7, 8, 9))
+            assert connection.exec_driver_sql("SELECT * FROM context_files ORDER BY id").all() == files
+            with pytest.raises(sa.exc.IntegrityError), connection.begin_nested():
+                connection.exec_driver_sql(
+                    "INSERT INTO variant_context (id, codebase_directory) VALUES (10, 'context-p-v')"
+                )
+            migration.downgrade()
+            restored = connection.exec_driver_sql("SELECT * FROM variant_context ORDER BY id").mappings().all()
+            assert all(row["codebase_path"] is None and row["codebase_source"] == "paths" for row in restored)
+            assert "codebase_directory" not in {
+                column["name"] for column in sa.inspect(connection).get_columns("variant_context")
+            }
+            assert connection.exec_driver_sql("SELECT * FROM context_files ORDER BY id").all() == files
+    engine.dispose()
+
+
+
+def test_legacy_directory_endpoints_are_removed(client, project, variant, tmp_path):
+    from src.models.variant_context import VariantContext
+
+    directory = tmp_path / "cache" / "context-TestProject-TestVariant"
+    directory.mkdir(parents=True)
+    source = directory / "source.c"
+    source.write_text("existing evidence")
+    endpoint = f"/api/variants/{variant.id}/context/directory"
+    assert client.get(endpoint).status_code == 404
+    assert client.post(endpoint).status_code in (404, 405)
+    merged = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}").get_json()
+    assert "codebase_directory" not in merged
+    assert merged["mounts"] == []
+    assert VariantContext.get_by_variant(variant.id) is None
+    assert source.read_text() == "existing evidence"
 
 
 class TestVariantEditorSave:
@@ -784,8 +900,7 @@ class TestVariantEditorSave:
         editor = VariantContext.get_by_variant(variant.id).to_dict()["editor"]
         assert vc.updated_at is not None
         assert not {"editor_mode", "free"} & set(editor)
-        assert editor["codebase_source"] == "paths"
-        assert editor["codebase_path"] == "/src/a;/src/b"
+        assert not {"codebase_source", "codebase_path"} & editor.keys()
         assert editor["system"] == payload["system"]
         assert editor["stride"] == payload["stride"]
         assert editor["files"] == []
@@ -794,28 +909,39 @@ class TestVariantEditorSave:
     def test_editor_save_blank_text_stored_as_none(self, app, variant):
         from src.models.variant_context import VariantContext
         vc = VariantContext.save_editor(variant.id, _editor_payload(
-            variant_description="", environment="  ", codebase_path="",
+            variant_description="", environment="  ",
             system={"scope": "Firmware", "actors": "", "entry_points": None, "trust_boundaries": None},
         ))
         assert vc.variant_description is None
         assert vc.environment is None
-        assert vc.codebase_path is None
         assert vc.system_actors is None
 
-    def test_editor_save_requires_threat_model(self, app, variant):
-        from src.helpers.stride_model import StrideValidationError, empty_stride_model
-        from src.models.variant_context import VariantContext
-        with pytest.raises(StrideValidationError) as exc:
-            VariantContext.save_editor(variant.id, _editor_payload(system={}, stride=empty_stride_model()))
-        assert exc.value.fields["threat_model"] == "A threat model is required."
-        assert VariantContext.get_by_variant(variant.id) is None
+    @pytest.mark.parametrize("description,scope", [("Gateway", None), (None, "Firmware")])
+    def test_add_model_after_basic_editor_save(self, client, project, variant, description, scope):
+        from src.helpers.stride_model import empty_stride_model
+        save_url = f"/api/variants/{variant.id}/context"
+        load_url = f"/api/context?project_id={project.id}&variant_id={variant.id}"
+        payload = _editor_payload(variant_description=description, environment=None,
+                                  system={"scope": scope}, stride=empty_stride_model())
+        assert client.put(save_url, json=payload).status_code == 200
+        saved = client.get(load_url).get_json()
+        assert saved["variant_description"] == description
+        assert saved["editor"]["system"]["scope"] == scope
+        assert saved["editor"]["stride"] == empty_stride_model()
+        if scope:
+            assert scope in saved["threat_model"]
+        else:
+            assert saved["threat_model"] is None
+        assert saved["risks"] is None
 
-    def test_editor_save_rejects_unknown_codebase_source(self, app, variant):
-        from src.helpers.stride_model import StrideValidationError
-        from src.models.variant_context import VariantContext
-        with pytest.raises(StrideValidationError) as exc:
-            VariantContext.save_editor(variant.id, _editor_payload(codebase_source="git"))
-        assert "codebase_source" in exc.value.fields
+        payload["stride"] = _stride_model()
+        assert client.put(save_url, json=payload).status_code == 200
+        saved = client.get(load_url).get_json()
+        assert saved["variant_description"] == description
+        assert saved["editor"]["system"]["scope"] == scope
+        assert saved["editor"]["stride"] == payload["stride"]
+        assert "Tampering" in saved["threat_model"]
+        assert "Likelihood: High" in saved["risks"]
 
     def test_editor_save_rejects_bad_model(self, app, variant):
         from src.helpers.stride_model import StrideValidationError
@@ -824,6 +950,60 @@ class TestVariantEditorSave:
         with pytest.raises(StrideValidationError) as exc:
             VariantContext.save_editor(variant.id, _editor_payload(stride=bad))
         assert "threats[0].target_ids" in exc.value.fields
+
+    @pytest.mark.parametrize("stride,system,errors", [
+        ({}, {"trust_boundary": "Between services"}, {"system.trust_boundary": "unknown field in empty replacement"}),
+        (None, {"scope": "Gateway"}, {"model": "must be an object"}),
+        ({"threat": [{"id": "T1"}]}, {},
+         {"model": "expected at least one of: components, interactions, threats, risks"}),
+        ({"components": [], "threat": [{"id": "T1"}]}, {},
+         {"model": "cannot clear tables with unknown table names"}),
+        *[({table: None}, {}, {table: "must be a list"})
+          for table in ("components", "interactions", "threats", "risks")],
+    ])
+    def test_invalid_stride_preserves_saved_context(self, client, project, variant, stride, system, errors):
+        save_url = f"/api/variants/{variant.id}/context"
+        load_url = f"/api/context?project_id={project.id}&variant_id={variant.id}"
+        assert client.put(save_url, json=_editor_payload()).status_code == 200
+        before = client.get(load_url).get_json()
+        resp = client.put(save_url, json=_editor_payload(environment="Lab", stride=stride, system=system))
+        assert resp.status_code == 400
+        assert resp.get_json()["fields"] == errors
+        assert client.get(load_url).get_json() == before
+
+    def test_unknown_root_field_cannot_turn_editor_save_into_a_clear(self, client, project, variant):
+        from src.helpers.stride_model import empty_stride_model
+        url = f"/api/variants/{variant.id}/context"
+        load_url = f"/api/context?project_id={project.id}&variant_id={variant.id}"
+        assert client.put(url, json=_editor_payload()).status_code == 200
+        before = client.get(load_url).get_json()
+
+        rejected = client.put(url, json={"scope": "Gateway", "stride": {}})
+        assert rejected.status_code == 400
+        assert rejected.get_json()["fields"] == {"scope": "unknown field in empty replacement"}
+        assert client.get(load_url).get_json() == before
+
+        assert client.put(url, json={"stride": {}}).status_code == 200
+        cleared = client.get(load_url).get_json()
+        assert all(cleared[key] is None for key in ("variant_description", "environment", "other_info"))
+        assert not any(cleared["editor"]["system"].values())
+        assert cleared["editor"]["stride"] == empty_stride_model()
+
+    def test_system_only_save_must_explicitly_replace_model(self, client, variant):
+        from src.helpers.stride_model import empty_stride_model
+        url = f"/api/variants/{variant.id}/context"
+        payload = _editor_payload()
+        assert client.put(url, json=payload).status_code == 200
+        system = {"scope": "Gateway"}
+        resp = client.put(url, json={"system": system})
+        assert resp.status_code == 200
+        assert resp.get_json()["editor"]["system"]["scope"] == payload["system"]["scope"]
+        assert resp.get_json()["editor"]["stride"] == payload["stride"]
+
+        resp = client.put(url, json={"system": system, "stride": {}})
+        assert resp.status_code == 200
+        assert resp.get_json()["editor"]["system"]["scope"] == "Gateway"
+        assert resp.get_json()["editor"]["stride"] == empty_stride_model()
 
     def test_identical_editor_save_keeps_updated_at(self, app, variant):
         from src.models.variant_context import VariantContext
@@ -865,36 +1045,19 @@ class TestLegacyWrite:
         from src.models.variant_context import VariantContext
         client.put(f"/api/variants/{variant.id}/context", json=_editor_payload())
         resp = client.put(f"/api/variants/{variant.id}/context",
-                          json={"environment": "Yocto", "codebase_path": "/new", "threat_model": None, "risks": None})
+                          json={"environment": "Yocto", "threat_model": None, "risks": None})
         assert resp.status_code == 200
         vc = VariantContext.get_by_variant(variant.id)
         assert vc.environment == "Yocto"
-        assert vc.codebase_path == "/new"
         assert vc.variant_description is None
         assert vc.stride_model == _stride_model()
         assert "Tampering" in resp.get_json()["threat_model"]
 
-    def test_legacy_write_keeps_hidden_codebase_path_on_references(self, app, variant):
-        from src.models.variant_context import VariantContext
-        VariantContext.save_editor(variant.id, _editor_payload(codebase_source="references", codebase_path="src;lib"))
-        vc = VariantContext.upsert(variant.id, codebase_path=None, environment="x")
-        assert vc.to_dict()["editor"]["codebase_path"] == "src;lib"
-        assert vc.environment == "x"
-        vc = VariantContext.upsert(variant.id, codebase_path="new")
-        assert vc.to_dict()["editor"]["codebase_path"] == "new"
-
     def test_legacy_create_has_no_stride_model(self, app, variant):
         from src.models.variant_context import VariantContext
         vc = VariantContext.upsert(variant.id, environment="x")
-        assert vc.codebase_source == "references"
         assert vc.stride_model is None
         assert vc.agent_threat_model() is None
-
-    def test_legacy_create_with_codebase_path_uses_paths(self, app, variant):
-        from src.models.variant_context import VariantContext
-        vc = VariantContext.upsert(variant.id, codebase_path="/src")
-        assert vc.codebase_source == "paths"
-        assert vc.to_dict()["codebase_path"] == "/src"
 
 
 class TestAgentView:
@@ -906,18 +1069,12 @@ class TestAgentView:
         _db.session.refresh(vc)
         return vc
 
-    def test_agent_view_paths_vs_references(self, app, variant):
+    def test_agent_view_includes_attachments_without_source_selection(self, app, variant):
         from src.models.variant_context import VariantContext
-        VariantContext.save_editor(variant.id, _editor_payload(codebase_source="references"))
+        VariantContext.save_editor(variant.id, _editor_payload())
         vc = self._with_file(variant)
         d = vc.to_dict()
-        assert d["codebase_path"] is None
         assert [f["original_name"] for f in d["files"]] == ["src.zip"]
-        assert d["editor"]["codebase_path"] == "/src/a;/src/b"
-        VariantContext.save_editor(variant.id, _editor_payload(codebase_source="paths"))
-        d = VariantContext.get_by_variant(variant.id).to_dict()
-        assert d["codebase_path"] == "/src/a;/src/b"
-        assert d["files"] == []
         assert [f["original_name"] for f in d["editor"]["files"]] == ["src.zip"]
 
     def test_agent_view_stride_renders(self, app, variant):
@@ -949,7 +1106,7 @@ class TestAgentView:
         resp = client.put(f"/api/variants/{uuid.uuid4()}/context", json=_editor_payload())
         assert resp.status_code == 404
 
-    def test_first_upload_creates_references_row(self, client, project, variant, tmp_path):
+    def test_first_upload_creates_context_row(self, client, project, variant, tmp_path):
         from io import BytesIO
         with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
             resp = client.post(
@@ -958,21 +1115,6 @@ class TestAgentView:
         assert resp.status_code == 201
         data = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}").get_json()
         assert [f["id"] for f in data["files"]] == [resp.get_json()["id"]]
-        assert data["codebase_path"] is None
-        assert data["editor"]["codebase_source"] == "references"
-
-    def test_upload_keeps_existing_row_source(self, client, project, variant, tmp_path):
-        from io import BytesIO
-        client.put(f"/api/variants/{variant.id}/context", json={"codebase_path": "/src"})
-        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
-            resp = client.post(
-                f"/api/variants/{variant.id}/context/files", data={"file": (BytesIO(b"code"), "main.c")},
-            )
-        assert resp.status_code == 201
-        data = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}").get_json()
-        assert data["editor"]["codebase_source"] == "paths"
-        assert data["codebase_path"] == "/src"
-        assert data["files"] == []
 
     def test_upload_after_text_only_create_is_visible_to_agents(self, client, project, variant, tmp_path):
         from io import BytesIO
@@ -983,7 +1125,6 @@ class TestAgentView:
             )
         assert resp.status_code == 201
         data = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}").get_json()
-        assert data["editor"]["codebase_source"] == "references"
         assert [f["id"] for f in data["files"]] == [resp.get_json()["id"]]
 
     def test_get_context_default_editor_block(self, client, project, variant):
@@ -991,9 +1132,9 @@ class TestAgentView:
         resp = client.get(f"/api/context?project_id={project.id}&variant_id={variant.id}")
         data = resp.get_json()
         assert data["editor"] == default_editor_block()
-        assert data["editor"]["codebase_source"] == "references"
         assert data["threat_model"] is None
-        assert data["codebase_path"] is None
+        assert not {"codebase_source", "codebase_path"} & data.keys()
+        assert not {"codebase_source", "codebase_path"} & data["editor"].keys()
 
     def test_get_context_returns_agent_view_and_editor(self, client, project, variant):
         client.put(f"/api/variants/{variant.id}/context", json=_editor_payload(variant_description="Desc"))
@@ -1002,5 +1143,434 @@ class TestAgentView:
         assert "Tampering" in data["threat_model"]
         assert "Likelihood: High" in data["risks"]
         assert data["editor"]["stride"] == _stride_model()
-        assert {"project_id", "description", "variant_id", "variant_description", "codebase_path",
-                "environment", "threat_model", "risks", "other_info", "files"} <= set(data)
+        assert {"project_id", "description", "variant_id", "variant_description",
+                "environment", "threat_model", "risks", "other_info", "files", "mounts"} <= set(data)
+        assert "codebase_directory" not in data
+# ---------------------------------------------------------------------------
+# AI threat-model drafts
+# ---------------------------------------------------------------------------
+
+
+def _draft_values(**overrides):
+    values = {
+        "variant_description": None, "environment": None, "other_info": None,
+        "system": {"scope": "Gateway", "actors": None, "entry_points": None, "trust_boundaries": None},
+        "stride": {"components": [{"id": "C1", "name": "Web UI", "description": "", "trust_zone": ""}],
+                   "interactions": [], "threats": [], "risks": []},
+    }
+    values.update(overrides)
+    return values
+
+
+class TestContextDraftRoutes:
+
+    def _url(self, variant):
+        return f"/api/variants/{variant.id}/context/draft"
+
+    def _put(self, client, variant, base=None, **body):
+        return client.put(self._url(variant), json={
+            "source": "report.pdf", "base_updated_at": base, "values": _draft_values(), **body,
+        })
+
+    @pytest.mark.parametrize("with_context", [False, True])
+    def test_absent_draft_is_no_content_without_creating_or_modifying_context(
+        self, client, variant, tmp_path, with_context,
+    ):
+        from src.models.variant_context import VariantContext
+
+        if with_context:
+            VariantContext.get_or_create(variant.id)
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            for _ in range(2):
+                response = client.get(self._url(variant))
+                assert response.status_code == 204 and response.data == b""
+        context = VariantContext.get_by_variant(variant.id)
+        if with_context:
+            assert context is not None and context.updated_at is None
+        else:
+            assert context is None
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize("upload", [False, True])
+    @pytest.mark.parametrize("missing_lookup", [1, 2])
+    def test_creation_never_replaces_a_concurrently_saved_context(
+            self, client, variant, tmp_path, upload, missing_lookup):
+        from io import BytesIO
+        from src.models.variant_context import VariantContext
+
+        get_by_variant = VariantContext.get_by_variant
+        saved = {}
+        lookups = 0
+
+        def save_after_missing_lookup(variant_id):
+            nonlocal lookups
+            lookups += 1
+            if lookups != missing_lookup:
+                return get_by_variant(variant_id)
+            assert get_by_variant(variant_id) is None
+            vc = VariantContext.save_editor(variant_id, {
+                **_draft_values(variant_description="Saved", environment="Production", other_info="Keep"),
+            })
+            saved.update(vc.to_dict())
+            return None
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch.object(VariantContext, "get_by_variant", side_effect=save_after_missing_lookup):
+            if upload:
+                response = client.post(f"/api/variants/{variant.id}/context/import-source",
+                                       data={"file": (BytesIO(b"document"), "model.md")})
+            else:
+                response = self._put(client, variant)
+            assert response.status_code == (201 if upload else 409)
+            assert get_by_variant(variant.id).to_dict() == saved
+            assert client.get(self._url(variant)).status_code == 204
+
+    def test_put_creates_the_context_and_get_returns_a_current_draft(self, client, variant, tmp_path):
+        from src.models.variant_context import VariantContext
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            assert client.get(self._url(variant)).status_code == 204
+            put = self._put(client, variant)
+            got = client.get(self._url(variant))
+        assert put.status_code == 200 and put.get_json()["status"] == "current"
+        body = got.get_json()
+        assert got.status_code == 200
+        assert body["status"] == "current" and body["source"] == "report.pdf"
+        assert body["values"]["stride"]["components"][0]["name"] == "Web UI"
+        assert body["conflicts"] == [] and body["renumbered"] == {}
+        vc = VariantContext.get_by_variant(variant.id)
+        assert vc is not None and vc.updated_at is None  # drafting never outdates assessments
+
+    def test_put_rejects_invalid_values_with_fields(self, client, variant, tmp_path):
+        bad = _draft_values(stride={"components": [{"id": "X1", "name": ""}]})
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            resp = self._put(client, variant, values=bad)
+            missing_source = self._put(client, variant, source=" ")
+        assert resp.status_code == 400 and "components[0].id" in resp.get_json()["fields"]
+        assert missing_source.status_code == 400 and "source" in missing_source.get_json()["fields"]
+
+    def test_put_rejects_a_stale_base(self, client, variant, tmp_path):
+        from src.models.variant_context import VariantContext
+
+        VariantContext.save_editor(variant.id, _draft_values())
+        saved_at = VariantContext.get_by_variant(variant.id).to_dict()["updated_at"]
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            stale = self._put(client, variant, base=None)
+            ok = self._put(client, variant, base=saved_at)
+        assert stale.status_code == 409 and stale.get_json()["updated_at"] == saved_at
+        assert ok.status_code == 200
+        assert VariantContext.get_by_variant(variant.id).to_dict()["updated_at"] == saved_at
+
+    def test_get_rebases_or_reports_conflicts_after_a_save(self, client, variant, tmp_path):
+        from src.models.variant_context import VariantContext
+
+        VariantContext.save_editor(variant.id, _draft_values())
+        base = VariantContext.get_by_variant(variant.id).to_dict()["updated_at"]
+        proposal = _draft_values(stride={**_draft_values()["stride"], "components": [
+            {"id": "C1", "name": "Web UI", "description": "", "trust_zone": ""},
+            {"id": "C2", "name": "Updater", "description": "", "trust_zone": ""}]})
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            self._put(client, variant, base=base, values=proposal)
+            VariantContext.save_editor(variant.id, _draft_values(
+                system={"scope": "Gateway", "actors": "Admins", "entry_points": None, "trust_boundaries": None}))
+            rebased = client.get(self._url(variant)).get_json()
+            VariantContext.save_editor(variant.id, _draft_values(
+                stride={**_draft_values()["stride"], "components": [
+                    {"id": "C1", "name": "Renamed", "description": "", "trust_zone": ""}]}))
+            self._put(client, variant, base=VariantContext.get_by_variant(variant.id).to_dict()["updated_at"],
+                      values=_draft_values(stride={**_draft_values()["stride"], "components": [
+                          {"id": "C1", "name": "AI name", "description": "", "trust_zone": ""}]}))
+            VariantContext.save_editor(variant.id, _draft_values(
+                stride={**_draft_values()["stride"], "components": [
+                    {"id": "C1", "name": "Mine", "description": "", "trust_zone": ""}]}))
+            conflict = client.get(self._url(variant)).get_json()
+        assert rebased["status"] == "rebased"
+        assert rebased["values"]["system"]["actors"] == "Admins"
+        assert [c["id"] for c in rebased["values"]["stride"]["components"]] == ["C1", "C2"]
+        assert conflict["status"] == "conflict" and conflict["values"] is None
+        assert conflict["conflicts"] == [{"path": "components[C1]", "reason": "changed in both"}]
+
+    def test_corrupt_draft_is_removed_and_returns_no_content(self, client, variant, tmp_path):
+        from src.helpers import context_draft
+        from src.models.variant_context import VariantContext
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            self._put(client, variant)
+            directory = context_draft.context_dir(str(tmp_path), VariantContext.get_by_variant(variant.id).id)
+            with open(os.path.join(directory, context_draft.DRAFT_NAME), "w") as handle:
+                handle.write("{broken")
+            resp = client.get(self._url(variant))
+        assert resp.status_code == 204
+        assert not os.path.exists(os.path.join(directory, context_draft.DRAFT_NAME))
+
+    @pytest.mark.parametrize("second_collision", [False, True])
+    def test_accepted_renumbering_survives_failed_cleanup(self, client, variant, tmp_path, second_collision):
+        from src.models.variant_context import VariantContext
+
+        base = _draft_values()
+        common = base["stride"]["components"]
+        proposal = _draft_values(stride=_stride_model(components=[
+            *common, {"id": "C2", "name": "Updater", "description": "", "trust_zone": ""},
+        ]))
+        concurrent = _draft_values(stride=_stride_model(components=[
+            *common, {"id": "C2", "name": "Cloud", "description": "", "trust_zone": ""},
+        ]))
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            vc = VariantContext.save_editor(variant.id, base)
+            original = self._put(client, variant, base=vc.to_dict()["updated_at"], values=proposal).get_json()
+            VariantContext.save_editor(variant.id, concurrent)
+            with patch("src.helpers.context_draft.write_draft", side_effect=OSError("disk full")):
+                assert client.get(self._url(variant)).status_code == 500
+            first = client.get(self._url(variant)).get_json()
+            mapping = {"C2": "C3", "I1": "I2", "T1": "T2", "R1": "R2"}
+            assert first["renumbered"] == mapping
+            assert first["revision"] == original["revision"]
+            assert client.get(self._url(variant)).get_json()["renumbered"] == mapping
+            if second_collision:
+                concurrent["stride"]["components"].append(
+                    {"id": "C3", "name": "Another saved component", "description": "", "trust_zone": ""})
+                VariantContext.save_editor(variant.id, concurrent)
+                first = client.get(self._url(variant)).get_json()
+                mapping["C2"] = "C4"
+                assert first["renumbered"] == mapping
+            accepted = VariantContext.save_editor(
+                variant.id, first["values"]).to_dict()
+            with patch("src.helpers.context_draft.delete_draft", side_effect=OSError("cleanup failed")):
+                assert client.delete(self._url(variant), json={"revision": first["revision"]}).status_code == 500
+            again = client.get(self._url(variant)).get_json()
+            assert again["values"]["stride"] == accepted["editor"]["stride"]
+            assert again["renumbered"] == mapping and again["revision"] == first["revision"]
+            restarted = self._put(client, variant, base=accepted["updated_at"], values=again["values"]).get_json()
+            assert restarted["revision"] != first["revision"]
+            assert client.get(self._url(variant)).get_json()["renumbered"] == {}
+
+    def test_delete_is_idempotent(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            assert client.delete(self._url(variant), json={"revision": None}).status_code == 204
+            draft = self._put(client, variant).get_json()
+            assert client.delete(self._url(variant), json={"revision": draft["revision"]}).status_code == 204
+            assert client.delete(self._url(variant), json={"revision": draft["revision"]}).status_code == 204
+            assert client.get(self._url(variant)).status_code == 204
+
+    def test_stale_cleanup_keeps_a_new_draft_and_its_source(self, client, variant, tmp_path):
+        from io import BytesIO
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            client.post(f"/api/variants/{variant.id}/context/import-source",
+                        data={"file": (BytesIO(b"document"), "report.md")})
+            first = self._put(client, variant).get_json()
+            second = self._put(client, variant).get_json()
+            assert second["revision"] != first["revision"]
+            for body in ({}, {"revision": None}, {"revision": first["revision"]}):
+                result = client.delete(self._url(variant), json=body)
+                assert result.status_code == (400 if not body else 409)
+            assert client.get(self._url(variant)).get_json()["revision"] == second["revision"]
+            assert client.get(f"/api/variants/{variant.id}/context/import-source/source").status_code == 200
+            assert client.delete(self._url(variant), json={"revision": second["revision"]}).status_code == 204
+            assert client.get(f"/api/variants/{variant.id}/context/import-source/source").status_code == 404
+
+    def test_stale_cleanup_keeps_an_identical_reuploaded_source(self, client, variant, tmp_path):
+        from io import BytesIO
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            revisions = []
+            for _ in range(2):
+                upload = client.post(f"/api/variants/{variant.id}/context/import-source",
+                                     data={"file": (BytesIO(b"document"), "report.md")})
+                revisions.append(upload.get_json()["revision"])
+            assert revisions[0] != revisions[1]
+            assert client.delete(self._url(variant), json={"revision": revisions[0]}).status_code == 409
+            assert client.get(f"/api/variants/{variant.id}/context/import-source/source").status_code == 200
+            assert client.delete(self._url(variant), json={"revision": revisions[1]}).status_code == 204
+
+    def test_delete_failure_is_reported(self, client, variant, tmp_path):
+        from io import BytesIO
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            client.post(f"/api/variants/{variant.id}/context/import-source",
+                        data={"file": (BytesIO(b"document"), "report.md")})
+            revision = self._put(client, variant).get_json()["revision"]
+            with patch("src.helpers.context_draft.shutil.rmtree", side_effect=OSError("permission denied")):
+                assert client.delete(self._url(variant), json={"revision": revision}).status_code == 500
+            assert client.get(self._url(variant)).get_json()["revision"] == revision
+            assert client.delete(self._url(variant), json={"revision": revision}).status_code == 204
+
+    def test_unknown_variant_and_bad_id(self, client, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            assert client.get(f"/api/variants/{uuid.uuid4()}/context/draft").status_code == 404
+            assert client.put("/api/variants/nope/context/draft", json={}).status_code == 400
+            assert client.delete(f"/api/variants/{uuid.uuid4()}/context/draft").status_code == 404
+
+    def test_storage_failure_is_a_500(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("src.helpers.context_draft.write_draft", side_effect=OSError("disk full")):
+            assert self._put(client, variant).status_code == 500
+
+
+class TestImportSourceRoutes:
+
+    def _post(self, client, variant, content, name):
+        from io import BytesIO
+        return client.post(f"/api/variants/{variant.id}/context/import-source",
+                           data={"file": (BytesIO(content), name)}, content_type="multipart/form-data")
+
+    def _source(self, client, variant, **params):
+        return client.get(f"/api/variants/{variant.id}/context/import-source/source", query_string=params)
+
+    def test_upload_then_list_read_search(self, client, variant, tmp_path):
+        from src.models.variant_context import ContextFile, VariantContext
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            assert self._source(client, variant).status_code == 404
+            resp = self._post(client, variant, b"line one\nneedle two\n", "model.yaml")
+            listed = self._source(client, variant).get_json()
+            read = self._source(client, variant, operation="read", path="model.yaml", max_lines=1).get_json()
+            found = self._source(client, variant, operation="search", query="needle").get_json()
+            bad = self._source(client, variant, operation="nope")
+        assert resp.status_code == 201
+        assert resp.get_json() == {"name": "model.yaml", "size": 20, "revision": resp.get_json()["revision"]}
+        assert resp.get_json()["revision"]
+        assert listed["name"] == "model.yaml" and listed["files"] == [{"path": "model.yaml", "size": 20}]
+        assert read["content"] == "line one\n" and read["next_line"] == 2
+        assert found["matches"] == [{"path": "model.yaml", "line": 2, "text": "needle two"}]
+        assert bad.status_code == 400
+        vc = VariantContext.get_by_variant(variant.id)
+        assert vc.updated_at is None and ContextFile.count_for_variant_context(vc.id) == 0
+
+    def test_new_upload_replaces_the_source_and_clears_the_draft(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            self._post(client, variant, b"first", "a.md")
+            client.put(f"/api/variants/{variant.id}/context/draft",
+                       json={"source": "a.md", "base_updated_at": None, "values": _draft_values()})
+            self._post(client, variant, b"second", "b.md")
+            listed = self._source(client, variant).get_json()
+            draft = client.get(f"/api/variants/{variant.id}/context/draft")
+        assert [f["path"] for f in listed["files"]] == ["b.md"]
+        assert draft.status_code == 204
+
+    def test_import_reads_and_proposals_reject_replacement_sources(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            first = self._post(client, variant, b"first page\nsecond page\n", "model.md").get_json()["revision"]
+            read = self._source(client, variant, operation="read", path="model.md", max_lines=1,
+                                revision=first)
+            assert read.status_code == 200 and read.get_json()["content"] == "first page\n"
+            draft_url = f"/api/variants/{variant.id}/context/draft"
+            body = {"source": "model.md", "base_updated_at": None, "values": _draft_values(),
+                    "import_revision": first}
+            for _ in range(2):
+                assert client.put(draft_url, json=body).status_code == 200
+                assert self._source(client, variant, revision=first).get_json()["revision"] == first
+            second = self._post(client, variant, b"replacement\n", "model.md").get_json()["revision"]
+            assert second != first
+            read = self._source(client, variant, operation="read", path="model.md", start_line=2,
+                                revision=first)
+            assert read.status_code == 409 and "source changed" in read.get_json()["error"]
+            assert client.put(draft_url, json=body).status_code == 409
+            assert client.get(draft_url).status_code == 204
+            assert self._source(client, variant, revision=second).get_json()["revision"] == second
+            assert client.put(draft_url, json={**body, "import_revision": second}).status_code == 200
+            draft = client.get(draft_url).get_json()
+            assert client.delete(draft_url, json={"revision": draft["revision"]}).status_code == 204
+            assert client.put(draft_url, json={**body, "import_revision": second}).status_code == 409
+            assert self._source(client, variant, revision=second).status_code == 409
+
+    @pytest.mark.parametrize("content,name,error", [
+        (b"\x00\x01binary", "blob.bin", "binary"),
+        (b"\xff\xfe\xfa", "latin.txt", "UTF-8"),
+        (b"not a zip", "bundle.zip", "Invalid or unsupported source archive"),
+    ])
+    def test_unreadable_content_is_rejected(self, client, variant, tmp_path, content, name, error):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            resp = self._post(client, variant, content, name)
+        assert resp.status_code == 400 and error in resp.get_json()["error"]
+
+    def test_unsafe_names_never_clobber_the_draft(self, client, variant, tmp_path):
+        from src.helpers import context_draft
+        from src.models.variant_context import VariantContext
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            for name in ("..", ".", "a\x01b.md", "x" * 256 + ".md"):
+                assert self._post(client, variant, b"text", name).status_code == 400, name
+            assert self._post(client, variant, b"text", "draft.json").status_code == 201
+            assert self._post(client, variant, b"text", "../../evil.md").get_json()["name"] == "evil.md"
+            directory = context_draft.context_dir(str(tmp_path), VariantContext.get_by_variant(variant.id).id)
+        assert sorted(os.listdir(directory)) == ["import", "import-revision"]
+        assert os.listdir(os.path.join(directory, "import")) == ["evil.md"]
+
+    def test_windows_paths_keep_only_the_base_name(self):
+        # Werkzeug 3.1.9+ unescapes backslashes in multipart filenames, so this is tested off the route.
+        from src.routes.context import _import_name
+
+        assert _import_name("..\\..\\evil.md") == "evil.md"
+        assert _import_name("C:\\Users\\me\\model.pdf") == "model.pdf"
+
+    def test_missing_file_and_unknown_variant(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)):
+            assert client.post(f"/api/variants/{variant.id}/context/import-source").status_code == 400
+            assert client.post(f"/api/variants/{uuid.uuid4()}/context/import-source").status_code == 404
+
+    def test_storage_failure_is_a_500(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("werkzeug.datastructures.FileStorage.save", side_effect=OSError("disk full")):
+            assert self._post(client, variant, b"text", "a.md").status_code == 500
+
+    def test_pdf_without_text_is_rejected_on_upload(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("src.helpers.codebase_reference._pdf_text", side_effect=ValueError("PDF has no extractable text")):
+            resp = self._post(client, variant, b"%PDF-1.4", "scan.pdf")
+        assert resp.status_code == 400 and "no extractable text" in resp.get_json()["error"]
+
+    @pytest.mark.parametrize("archive", [False, True])
+    def test_source_byte_limit_preserves_the_existing_source_and_draft(self, client, variant, tmp_path, archive):
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("src.routes.context.MAX_FILE_BYTES", 256):
+            assert self._post(client, variant, b"saved", "saved.md").status_code == 201
+            assert client.put(f"/api/variants/{variant.id}/context/draft",
+                              json={"source": "saved.md", "base_updated_at": None,
+                                    "values": _draft_values()}).status_code == 200
+            if archive:
+                stream = BytesIO()
+                with ZipFile(stream, "w") as bundle:
+                    bundle.writestr("tiny.md", "text")
+                content, name = b"x" * 257 + stream.getvalue(), "bundle.zip"
+            else:
+                content, name = b"x" * 257, "large.md"
+            response = self._post(client, variant, content, name)
+            assert response.status_code == 413
+            assert "size limit" in response.get_json()["error"]
+            assert self._source(client, variant).get_json()["name"] == "saved.md"
+            assert client.get(f"/api/variants/{variant.id}/context/draft").status_code == 200
+
+    def test_source_at_the_byte_limit_is_accepted(self, client, variant, tmp_path):
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("src.routes.context.MAX_FILE_BYTES", 256):
+            response = self._post(client, variant, b"x" * 256, "model.md")
+        assert response.status_code == 201 and response.get_json()["size"] == 256
+
+    def test_import_preserves_a_stricter_server_request_limit(self, client, variant):
+        with patch.dict(client.application.config, {"MAX_CONTENT_LENGTH": 128}):
+            response = self._post(client, variant, b"text", "model.md")
+        assert response.status_code == 413 and "size limit" in response.get_json()["error"]
+
+    @pytest.mark.parametrize("content_length", [True, False])
+    def test_request_limit_applies_before_unbounded_multipart_parsing(self, client, variant, tmp_path, content_length):
+        from io import BytesIO
+        from werkzeug.test import EnvironBuilder
+
+        with patch("src.routes.context._get_cache_dir", return_value=str(tmp_path)), \
+                patch("src.routes.context.MAX_FILE_BYTES", 256):
+            builder = EnvironBuilder(path=f"/api/variants/{variant.id}/context/import-source", method="POST",
+                                     data={"file": (BytesIO(b"x" * (64 * 1024 + 257)), "large.md")})
+            try:
+                environ = builder.get_environ()
+                if not content_length:
+                    environ.pop("CONTENT_LENGTH", None)
+                    environ["wsgi.input_terminated"] = True
+                response = client.open(environ)
+            finally:
+                builder.close()
+        assert response.status_code == 413
+        assert "size limit" in response.get_json()["error"]
