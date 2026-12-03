@@ -12,10 +12,10 @@ export type LoadedDraft<T> = DraftState<T> & {
     setDraft: (draft: T) => void;
     /**
      * Adopt a saved value as the baseline, and as the draft unless the draft
-     * was edited after `sent` went out (those edits stay, as unsaved changes).
-     * Returns false when such newer edits were kept.
+     * was edited after `sent` went out. An optional rebase can keep only the
+     * fields edited after submission. Returns false when unsaved edits remain.
      */
-    commit: (saved: T, sent: T) => boolean;
+    commit: (saved: T, sent: T, rebase?: (saved: T, sent: T, current: T) => T) => boolean;
     /** Drop edits: the draft goes back to the baseline. */
     reset: () => void;
     reload: () => Promise<void>;
@@ -82,14 +82,14 @@ export function useLoadedDraft<T>(
         stateRef.current = { ...stateRef.current, draft };
         setState(prev => ({ ...prev, draft }));
     }, []);
-    const commit = useCallback((saved: T, sent: T) => {
-        const unchanged = equalRef.current(stateRef.current.draft, sent);
-        setState(prev => (
-            !equalRef.current(prev.draft, sent)
-                ? { ...prev, baseline: saved }
-                : { ...prev, draft: saved, baseline: saved, commits: prev.commits + 1 }
-        ));
-        return unchanged;
+    const commit = useCallback((saved: T, sent: T, rebase?: (saved: T, sent: T, current: T) => T) => {
+        const current = stateRef.current.draft;
+        const unchanged = equalRef.current(current, sent);
+        const draft = rebase ? rebase(saved, sent, current) : unchanged ? saved : current;
+        const clean = rebase ? equalRef.current(draft, saved) : unchanged;
+        stateRef.current = { ...stateRef.current, draft, baseline: saved, commits: stateRef.current.commits + Number(clean) };
+        setState(prev => ({ ...prev, draft, baseline: saved, commits: prev.commits + Number(clean) }));
+        return clean;
     }, []);
     const reset = useCallback(() => setState(prev => (
         prev.baseline === null ? prev : { ...prev, draft: prev.baseline, epoch: prev.epoch + 1 }

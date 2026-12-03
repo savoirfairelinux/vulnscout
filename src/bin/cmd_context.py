@@ -68,9 +68,9 @@ def import_context_command(file_path: str, project: str | None, variant: str | N
     """Import AI assessment context from a JSON file.
 
     Accepts either the versioned export envelope or a bare array of entries.
-    Each successful entry replaces the project description shared by all its
-    variants. It also replaces the matching variant's context, except that an
-    unmarked entry with only Context text preserves System and STRIDE.
+    Project settings in 3.1 files import separately from variants. Older files
+    replace the project description only after a successful variant import.
+    An unmarked variant entry with only Context text preserves System and STRIDE.
     Unknown projects or variants and entries marked as never configured are
     ignored; entries missing mandatory fields fail. --project/--variant retarget
     the file's entries and must name an existing project/variant.
@@ -114,23 +114,32 @@ def import_context_command(file_path: str, project: str | None, variant: str | N
     ignored = result["ignored"]
     failed = result["failed"]
 
-    for item in ignored:
+    projects = result["projects"]
+    for item in projects["ignored"] + ignored:
         echo(f"  Ignored {_label(item)}: {item.get('reason', '')}", err=True, role="warning")
-    for item in failed:
+    for item in projects["failed"] + failed:
         echo(f"  Failed {_label(item)}: {item.get('reason', '')}", err=True, role="error")
 
+    if any(projects.values()):
+        echo(
+            f"Imported settings for {len(projects['imported'])} project(s)"
+            f" ({len(projects['ignored'])} ignored, {len(projects['failed'])} failed)",
+            role="error" if projects["failed"] else "warning" if projects["ignored"] else "success",
+        )
     echo(
         f"Imported {len(imported)} context entr{'y' if len(imported) == 1 else 'ies'}"
         f" ({len(ignored)} ignored, {len(failed)} failed)",
         role="error" if failed else "warning" if ignored else "success",
     )
 
-    if failed:
+    if failed or projects["failed"]:
         raise SystemExit(1)
 
 
 def _label(item: dict) -> str:
     project = item.get("project_name") or "?"
+    if "variant_name" not in item:
+        return f"{project} (project settings)"
     variant = item.get("variant_name") or "?"
     return f"{project}/{variant}"
 

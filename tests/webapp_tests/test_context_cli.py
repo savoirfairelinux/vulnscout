@@ -91,7 +91,7 @@ class TestExportContextCLI:
         assert result.exit_code == 0, result.output
         assert out.exists()
         doc = json.loads(out.read_text())
-        assert doc["version"] == "3.0"
+        assert doc["version"] == "3.1"
         assert isinstance(doc["exported_at"], str) and doc["exported_at"]
         keys = {(e["project_name"], e["variant_name"]) for e in self._flat(doc)}
         assert keys == {
@@ -177,6 +177,16 @@ class TestImportContextCLI:
         result = app.test_cli_runner().invoke(args=["import-context", path])
         assert result.exit_code == 0, result.output
         assert "Imported 1 context entr" in result.output
+
+    def test_import_project_settings_without_variants(self, app, tmp_path):
+        path = self._write(tmp_path, [{
+            "project_name": "Source", "project_description": None,
+            "assessment_format": None, "variants": [],
+        }])
+        result = app.test_cli_runner().invoke(args=["import-context", path, "--project", "ProjectA"])
+        assert result.exit_code == 0, result.output
+        assert "Imported settings for 1 project(s)" in result.output
+        assert "Imported 0 context entries" in result.output
 
     def test_import_reports_ignored_and_failed(self, app, tmp_path):
         payload = [
