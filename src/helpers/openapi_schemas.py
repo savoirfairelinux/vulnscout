@@ -146,7 +146,7 @@ SCHEMAS: dict[str, Any] = {
     "PackageHealth": _object({
         "repository": {**_TEXT, "description": "host/owner/repo, or null when no repository was found."},
         "repository_source": {"type": "string", "enum": ["sbom", "deps_dev", "osv", "none"]},
-        "repository_evidence": {**_TEXT, "description": "SBOM URL/PURL, deps.dev version key or CVE ID."},
+        "repository_evidence": {**_TEXT, "description": "Normalized SBOM repository, deps.dev version key or CVE ID."},
         "deprecated": {**_BOOL, "nullable": True}, "deprecated_reason": _TEXT, "resolved_at": _DATE,
         "scorecard": _object({
             "status": {"type": "string", "enum": ["scored", "not_found", "unsupported", "error"]},

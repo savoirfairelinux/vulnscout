@@ -499,7 +499,6 @@ def run_euvd_refresh(ctx: JobContext) -> None:
     )
 
 
-@tracked_refresh("scorecard")
 def run_scorecard_refresh(ctx: JobContext) -> None:
     _run_scorecard_refresh(ctx)
 

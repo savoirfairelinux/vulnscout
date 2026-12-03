@@ -22,6 +22,7 @@ from ..controllers.operation_registry import (
     KIND_REFRESH,
     KIND_SCAN,
     LANE_PIPELINE,
+    is_vulnerability_refresh,
     new_queue_id,
     registry,
 )
@@ -389,7 +390,7 @@ class _ConflictError(Exception):
 
 def _enqueue(planned: List[dict]) -> Tuple[str, List[dict]]:
     queue_id = new_queue_id()
-    refresh_items = [item for item in planned if item["kind"] == KIND_REFRESH]
+    refresh_items = [item for item in planned if is_vulnerability_refresh(item)]
     if refresh_items:
         from ..helpers.refresh_runs import create_run
         scopes = [item["scope"] for item in refresh_items]

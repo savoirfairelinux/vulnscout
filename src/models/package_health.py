@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, JSON, String, Text
+from sqlalchemy import ForeignKey, JSON, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..extensions import Base
@@ -28,6 +28,7 @@ class PackageRepository(Base):
     evidence: Mapped[str | None] = mapped_column(Text)
     deprecated: Mapped[bool | None]
     deprecated_reason: Mapped[str | None] = mapped_column(Text)
+    depsdev_pending: Mapped[bool] = mapped_column(server_default=false())
     resolved_at: Mapped[datetime]
 
 

@@ -270,6 +270,31 @@ def test_cve_evidence_uses_only_selected_active_scans(app, scope):
         (package.id, variant_id): ["CVE-2026-0004"]}
 
 
+def test_sbom_backed_score_survives_cve_churn(app, scope, apis):
+    service, refresher = apis
+    _run([scope["variant"]], refresher)
+    package = Package.get_by_string_id("curl@8.0.0")
+    tool_scan = Scan.create("OSV", uuid.UUID(scope["variant"]), "tool", "osv")
+    cve_id = "CVE-2026-0123"
+    Vulnerability.create_record(id=cve_id, description="test")
+    Observation.create(Finding.create(package.id, cve_id).id, tool_scan.id)
+    db.session.commit()
+
+    data = _health(app, f"variant_id={scope['variant']}")["packages"]["curl@8.0.0"]
+    assert data["scorecard"]["score"] == 9.1
+    request_count = len(service.requests)
+    _run([scope["variant"]], refresher)
+    assert db.session.query(PackageRepository).filter_by(package_id=package.id).count() == 1
+    assert all(cve_id not in path for path, _ in service.requests[request_count:])
+
+
+def test_osv_mapping_key_only_tracks_cves_that_can_be_queried():
+    evidence = health._Evidence(set(), set(), set(), set())
+    cves = ["CVE-2026-0009", "CVE-2026-0008", "CVE-2026-0007"]
+    assert evidence.key(cves + ["CVE-2026-0006"]) == evidence.key(cves)
+    assert evidence.key(["CVE-2026-0010", *cves]) != evidence.key(cves)
+
+
 @pytest.mark.parametrize("app", ["file"], indirect=True)
 def test_external_lookups_release_sqlite_writer(app, scope, apis):
     service, _ = apis
@@ -352,6 +377,35 @@ def test_network_failures_never_cache_an_unknown_repository(app, scope, apis):
     assert db.session.get(PackageRepository, _repository_key(openssl, scope)) is None
     glibc = Package.get_by_string_id("glibc@2.41")
     assert db.session.get(PackageRepository, _repository_key(glibc, scope)).source == "none"
+
+
+@pytest.mark.parametrize("sbom_backed", [True, False])
+def test_failed_registry_lookup_preserves_deprecation_and_retries(app, scope, apis, sbom_backed):
+    service, refresher = apis
+    query = f"variant_id={scope['variant']}&package_id=request@2.88.2"
+    package = Package.get_by_string_id("request@2.88.2")
+    if sbom_backed:
+        SBOMPackage.get_by_package(package.id)[0].upstream_urls = ["https://github.com/request/request"]
+        db.session.commit()
+    _run([scope["variant"]], refresher)
+    cached = _health(app, query)["packages"]["request@2.88.2"]
+    assert cached["deprecated"] is True
+
+    path = "/depsdev/systems/NPM/packages/request/versions/2.88.2"
+    service.routes[path] = [(503, {"error": "down"})]
+    _run([scope["variant"]], refresher, force=True)
+    during_outage = _health(app, query)["packages"]["request@2.88.2"]
+    assert during_outage["deprecated"] is True
+    assert during_outage["deprecated_reason"] == cached["deprecated_reason"]
+    assert during_outage["repository"] == cached["repository"]
+
+    service.routes[path] = [(200, {"relatedProjects": [
+        {"projectKey": {"id": "github.com/request/request"}, "relationType": "SOURCE_REPO"},
+    ]})]
+    _run([scope["variant"]], refresher)
+    after_recovery = _health(app, query)["packages"]["request@2.88.2"]
+    assert after_recovery["deprecated"] is False
+    assert after_recovery["deprecated_reason"] is None
 
 
 def test_consecutive_failures_abort_with_an_actionable_error(app):
@@ -462,6 +516,40 @@ def test_health_api_scopes(app, scope, apis):
     assert _health(app, f"variant_id={scope['variant']}&package_id=missing@1")["packages"] == {}
 
 
+def test_health_api_checks_variant_project_membership(app, scope, apis):
+    _, refresher = apis
+    _run([scope["variant"]], refresher)
+    other_project = Project.create("other project")
+    other_variant = Variant.create("board", other_project.id)
+    db.session.commit()
+    variant = scope["variant"]
+    client = app.test_client()
+    assert client.get(f"/api/packages/health?project_id=nope&variant_id={variant}").status_code == 400
+    assert client.get(f"/api/packages/health?project_id={uuid.uuid4()}&variant_id={variant}").status_code == 404
+    assert client.get(f"/api/packages/health?project_id={other_project.id}&variant_id={variant}").status_code == 400
+    query = {"project_id": str(other_project.id), "variant_ids": f"{other_variant.id},{variant}"}
+    assert client.get("/api/packages/health", query_string=query).status_code == 400
+    assert _health(app, f"project_id={scope['project']}&variant_id={variant}")["packages"]["curl@8.0.0"]
+    assert _health(app, f"variant_ids={other_variant.id},{variant}")["packages"]["curl@8.0.0"]
+
+
+def test_health_redacts_new_and_preexisting_sbom_evidence(app, scope, apis):
+    _, refresher = apis
+    package = Package.get_by_string_id("curl@8.0.0")
+    url = "git+https://user:example@github.com/curl/curl.git?token=sample#private"
+    SBOMPackage.get_by_package(package.id)[0].upstream_urls = [url]
+    db.session.commit()
+    _run([scope["variant"]], refresher)
+    mapping = db.session.get(PackageRepository, _repository_key(package, scope))
+    assert mapping.evidence == "github.com/curl/curl"
+
+    mapping.evidence = url
+    db.session.commit()
+    for package_filter in ("", "&package_id=curl@8.0.0"):
+        data = _health(app, f"variant_id={scope['variant']}{package_filter}")["packages"]["curl@8.0.0"]
+        assert data["repository_evidence"] == "github.com/curl/curl"
+
+
 def test_scorecard_refresh_is_planned_per_variant_selection(app, scope, monkeypatch):
     # Planning only: queued jobs must not run against the public APIs.
     monkeypatch.setattr(OperationQueue, "submit", lambda *args, **kwargs: None)
@@ -510,13 +598,11 @@ def test_cpe_product(cpe, expected):
 
 def test_sbom_repository_prefers_tiers_then_scorecard_hosts():
     assert health.sbom_repository(["pkg:generic/x@1"], [], []) is None
-    assert health.sbom_repository(["pkg:github/acme/lib@1"], [], ["https://github.com/other/lib"]) == (
-        "github.com/acme/lib", "pkg:github/acme/lib@1")
+    assert health.sbom_repository(["pkg:github/acme/lib@1"], [], ["https://github.com/other/lib"]) == "github.com/acme/lib"
     assert health.sbom_repository([], [], [
         "git://git.example.org/lib.git", "https://github.com/acme/lib/archive/v1.tar.gz",
-    ]) == ("github.com/acme/lib", "https://github.com/acme/lib/archive/v1.tar.gz")
-    assert health.sbom_repository([], [], ["git://git.example.org/lib.git"]) == (
-        "git.example.org/lib", "git://git.example.org/lib.git")
+    ]) == "github.com/acme/lib"
+    assert health.sbom_repository([], [], ["git://git.example.org/lib.git"]) == "git.example.org/lib"
     assert health.sbom_repository([], ["git+https://github.com/mirror/busybox@" + "a" * 40], []) is None
 
 

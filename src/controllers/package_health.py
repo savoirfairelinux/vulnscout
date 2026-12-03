@@ -18,6 +18,7 @@ import re
 import urllib.error
 import uuid
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Iterable
 
 from packageurl import PackageURL
@@ -86,13 +87,13 @@ def cpe_product(cpe: object) -> tuple[str, str] | None:
 
 
 def sbom_repository(purls: Iterable[str], source_urls: Iterable[str],
-                    upstream_urls: Iterable[str]) -> tuple[str, str] | None:
-    """Return ``(repository, evidence)`` from SBOM identifiers, preferring Scorecard-covered hosts per tier."""
+                    upstream_urls: Iterable[str]) -> str | None:
+    """Return a normalized repository, preferring Scorecard-covered hosts per SBOM evidence tier."""
     for tier in (purls, source_urls, upstream_urls):
-        candidates = [(repository, value) for value in sorted(tier)
+        candidates = [repository for value in sorted(tier)
                       if (repository := normalize_repository(value)) is not None and not is_mirror(repository)]
         if candidates:
-            return next((item for item in candidates if scorecard_supported(item[0])), candidates[0])
+            return next((item for item in candidates if scorecard_supported(item)), candidates[0])
     return None
 
 
@@ -186,9 +187,14 @@ class _Evidence:
     upstream_urls: set[str]
     documents: set[str] = field(default_factory=set)
 
+    @cached_property
+    def repository(self) -> str | None:
+        return sbom_repository(self.purls, self.source_urls, self.upstream_urls)
+
     def key(self, cve_ids: list[str]) -> str:
+        osv_ids = [] if self.repository is not None else cve_ids[:MAX_CVES_PER_PACKAGE]
         values = [sorted(values) for values in (
-            self.documents, self.purls, self.cpes, self.source_urls, self.upstream_urls, set(cve_ids),
+            self.documents, self.purls, self.cpes, self.source_urls, self.upstream_urls, set(osv_ids),
         )]
         return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
@@ -203,7 +209,7 @@ class PackageHealthRefresher:
         self.osv = osv or JsonApi(OSV_API)
         self.github = github or JsonApi(GITHUB_API, retries=1, headers=_github_headers())
         self.now = _utcnow()
-        self._osv_cache: dict[str, dict | None] = {}
+        self._osv_cache: dict[str, tuple[bool, dict | None]] = {}
         self._failures = 0
         self._github_available = True
 
@@ -225,22 +231,29 @@ class PackageHealthRefresher:
     def resolve(self, package: Package, evidence: _Evidence, cve_ids: list[str],
                 existing: PackageRepository | None, force: bool) -> bool:
         """Create or update the package's repository row; return whether it changed."""
-        sbom = sbom_repository(evidence.purls, evidence.source_urls, evidence.upstream_urls)
-        if existing is not None and not force and existing.resolved_at > self.now - REPOSITORY_TTL:
+        sbom = evidence.repository
+        if (existing is not None and not force and not existing.depsdev_pending
+                and existing.resolved_at > self.now - REPOSITORY_TTL):
             if sbom is None and existing.source != "sbom":
                 return False
-            if sbom is not None and existing.source == "sbom" and existing.repository == sbom[0]:
+            if sbom is not None and existing.source == "sbom" and existing.repository == sbom:
                 return False
-        repository, source, proof = (sbom[0], "sbom", sbom[1]) if sbom else (None, "none", None)
+        repository, source, proof = (sbom, "sbom", sbom) if sbom else (None, "none", None)
         deprecated: bool | None = None
         deprecated_reason: str | None = None
         complete = True
+        depsdev_pending = False
         keys = [version_key for purl in sorted(evidence.purls)
                 if (version_key := depsdev_key(purl)) is not None]
         if keys:
             key = keys[0]
             ok, payload = self._get(self.depsdev, "systems", key[0], "packages", key[1], "versions", key[2])
             complete = ok
+            depsdev_pending = not ok
+            if depsdev_pending and existing is not None:
+                deprecated, deprecated_reason = existing.deprecated, existing.deprecated_reason
+                if repository is None and existing.source == "deps_dev":
+                    repository, source, proof = existing.repository, existing.source, existing.evidence
             if payload is not None:
                 deprecated = payload.get("isDeprecated") is True
                 deprecated_reason = payload.get("deprecatedReason") or None
@@ -249,19 +262,23 @@ class PackageHealthRefresher:
                     repository, source, proof = found, "deps_dev", f"{key[0].lower()}:{key[1]}@{key[2]}"
         for cve_id in cve_ids[:MAX_CVES_PER_PACKAGE] if repository is None else []:
             if cve_id not in self._osv_cache:
-                ok, self._osv_cache[cve_id] = self._get(self.osv, "vulns", cve_id)
-                complete = complete and ok
-            payload = self._osv_cache[cve_id]
+                self._osv_cache[cve_id] = self._get(self.osv, "vulns", cve_id)
+            ok, payload = self._osv_cache[cve_id]
+            complete = complete and ok
             found = osv_repository(payload, package.name or "", evidence.cpes) \
                 if payload is not None else None
             if found is not None:
                 repository, source, proof = found, "osv", cve_id
                 break
         if not complete and repository is None:
+            if existing is not None and depsdev_pending:
+                existing.depsdev_pending = True
+                return True
             return False
         row = existing or PackageRepository(package_id=package.id, evidence_key=evidence.key(cve_ids))
         row.repository, row.source, row.evidence = repository, source, proof
         row.deprecated, row.deprecated_reason, row.resolved_at = deprecated, deprecated_reason, self.now
+        row.depsdev_pending = depsdev_pending
         if existing is None:
             db.session.add(row)
         return True
@@ -521,7 +538,7 @@ def package_health(package_ids: Iterable[uuid.UUID], scan_ids: list[uuid.UUID],
         package_id: {
             "repository": row.repository,
             "repository_source": row.source,
-            "repository_evidence": row.evidence,
+            "repository_evidence": row.repository if row.source == "sbom" else row.evidence,
             "deprecated": row.deprecated,
             "deprecated_reason": row.deprecated_reason,
             "resolved_at": _iso(row.resolved_at),

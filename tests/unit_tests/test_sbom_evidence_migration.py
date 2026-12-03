@@ -292,6 +292,30 @@ def test_repository_evidence_migration_invalidates_unscoped_mappings_but_keeps_s
     assert db.session.get(RepositoryScorecard, repository).score == 8
 
 
+def test_package_health_migration_redacts_cached_sbom_proof(app):
+    _upgrade(app, "48ae9207bc61")
+    package_id = Package.find_or_create("shared", "1").id
+    db.session.remove()
+    with db.engine.begin() as connection:
+        mappings = table(
+            "package_repositories", column("package_id", Uuid), column("evidence_key", String),
+            column("repository", String), column("source", String), column("evidence", String),
+            column("resolved_at", DateTime),
+        )
+        connection.execute(mappings.insert(), [
+            {"package_id": package_id, "evidence_key": "a" * 64, "source": "sbom",
+             "repository": "github.com/acme/shared", "evidence": "https://user:example@github.com/acme/shared?k=v#frag",
+             "resolved_at": datetime.now(timezone.utc)},
+            {"package_id": package_id, "evidence_key": "b" * 64, "source": "osv",
+             "repository": "github.com/acme/shared", "evidence": "CVE-2026-0123",
+             "resolved_at": datetime.now(timezone.utc)},
+        ])
+
+    _upgrade(app)
+    assert db.session.get(PackageRepository, (package_id, "a" * 64)).evidence == "github.com/acme/shared"
+    assert db.session.get(PackageRepository, (package_id, "b" * 64)).evidence == "CVE-2026-0123"
+
+
 def test_empty_evidence_schema_can_downgrade_to_an_older_schema_and_upgrade_again(app):
     _upgrade(app)
     expected_columns = {

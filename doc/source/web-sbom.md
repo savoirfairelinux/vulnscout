@@ -79,6 +79,7 @@ not a verdict and never changes assessments.
 
 **Refresh maintenance** queues an **OpenSSF Scorecard** operation for the
 current variants; scans started from the scan wizard queue it automatically.
+Maintenance refreshes do not change vulnerability refresh reports or exports.
 The operation looks up the upstream repository of each package, in order, from:
 
 1. SBOM metadata: `pkg:github`/`pkg:gitlab`/Go PURLs, Git source URLs, download
@@ -95,6 +96,8 @@ Scorecard's are not, so a missing result is retried with GitHub's canonical
 name; set `GITHUB_TOKEN` to lift GitHub's anonymous limit of 60 lookups per
 hour. Repositories are re-resolved after 30 days and scores
 after 7 days, matching Scorecard's weekly publication.
+If deps.dev is temporarily unavailable, the last known deprecation status is
+kept and the next maintenance refresh retries the lookup.
 
 Cells read **Not covered** when the repository is not on GitHub or GitLab,
 **Not scored** when it is outside the Scorecard public dataset, **No
