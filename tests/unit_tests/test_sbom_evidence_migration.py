@@ -55,21 +55,29 @@ def test_directory_removal_outdates_only_affected_context_and_preserves_files(ap
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
     project = Project.create("demo")
     variant = Variant.create("default", project.id)
-    context = VariantContext.upsert(variant.id, environment="Linux")
+    unaffected = Variant.create("unaffected", project.id)
+    context_id, unaffected_context_id = uuid4(), uuid4()
+    updated_at = unaffected_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     notes = tmp_path / "notes.txt"
     notes.write_text("uploaded notes")
-    attachment = ContextFile.create(context.id, notes.name, str(notes))
     directory = tmp_path / "context-demo-default"
     directory.mkdir()
     source = directory / "source.c"
     source.write_text("existing user file")
-    legacy_context = table("variant_context", column("id", Uuid), column("codebase_directory", String))
-    db.session.execute(
-        legacy_context.update().where(legacy_context.c.id == context.id).values(codebase_directory=directory.name),
+    legacy_context = table(
+        "variant_context", column("id", Uuid), column("variant_id", Uuid),
+        column("environment", String), column("updated_at", DateTime), column("codebase_directory", String),
     )
-    db.session.commit()
-    unaffected = Variant.create("unaffected", project.id)
-    unaffected_context = VariantContext.upsert(unaffected.id, environment="Linux")
+    db.session.execute(
+        legacy_context.insert(),
+        [
+            dict(id=context_id, variant_id=variant.id, environment="Linux",
+                 updated_at=updated_at, codebase_directory=directory.name),
+            dict(id=unaffected_context_id, variant_id=unaffected.id, environment="Linux",
+                 updated_at=unaffected_updated_at, codebase_directory=None),
+        ],
+    )
+    attachment = ContextFile.create(context_id, notes.name, str(notes))
     package = Package.create("lib", "1.0")
     vulnerability = Vulnerability(id="CVE-2026-1234")
     db.session.add(vulnerability)
@@ -86,8 +94,7 @@ def test_directory_removal_outdates_only_affected_context_and_preserves_files(ap
         return {row["targets"][0]["variant_id"]: row["context_outdated"] for row in response.json}
 
     affected_id, unaffected_id = str(variant.id), str(unaffected.id)
-    context_id, attachment_id, updated_at = context.id, attachment.id, context.updated_at
-    unaffected_context_id, unaffected_updated_at = unaffected_context.id, unaffected_context.updated_at
+    attachment_id = attachment.id
     assert review_flags() == {affected_id: False, unaffected_id: False}
     db.session.remove()
 

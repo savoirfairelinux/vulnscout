@@ -423,7 +423,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                         } catch (e: unknown) {
                             throw new Error(`Context saved, but AI draft cleanup failed: ${e instanceof Error ? e.message : "please retry."}`);
                         }
-                        if (openKeyRef.current === key && aiDraftRef.current?.draft.revision === target.draftRevision) setAiDraft(null);
+                        if (editorIdentityRef.current === editor && aiDraftRef.current?.draft.revision === target.draftRevision) setAiDraft(null);
                     } else if (pendingDraft?.kind === 'pending' && editorIdentityRef.current === editor) {
                         // Reloaded after the commit renders, so the editor reads as clean.
                         setAiDraft(null);

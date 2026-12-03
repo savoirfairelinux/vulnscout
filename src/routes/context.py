@@ -85,9 +85,9 @@ def _lock_context_write(parent, parent_id, context, foreign_key) -> bool:
     # SQLite needs a write statement before reading the revision to serialize
     # across connections. PostgreSQL instead locks the actual context row.
     if db.session.get_bind().dialect.name == "sqlite":
-        db.session.connection()
+        connection = db.session.connection()
         hold_write_lock()
-        result = db.session.execute(update(parent.__table__).where(parent.id == parent_id).values(id=parent.id))
+        result = connection.execute(update(parent.__table__).where(parent.id == parent_id).values(id=parent.id))
         return result.rowcount == 1
     parent_row = db.select(parent.id).where(parent.id == parent_id).with_for_update(read=True, key_share=True)
     if db.session.scalar(parent_row) is None:
