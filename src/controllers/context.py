@@ -68,7 +68,6 @@ class VariantContextController:
     def upsert(
         variant_id: uuid.UUID | str,
         variant_description: Optional[str] = None,
-        codebase_path: Optional[str] = None,
         environment: Optional[str] = None,
         other_info: Optional[str] = None,
         commit: bool = True,
@@ -78,17 +77,17 @@ class VariantContextController:
         return VariantContext.upsert(
             vid,
             variant_description=variant_description,
-            codebase_path=codebase_path,
             environment=environment,
             other_info=other_info,
             commit=commit,
         )
 
     @staticmethod
-    def save_editor(variant_id: uuid.UUID | str, payload: dict, commit: bool = True) -> VariantContext:
+    def save_editor(variant_id: uuid.UUID | str, payload: dict, commit: bool = True, *,
+                    replace_empty_model: bool = True) -> VariantContext:
         vid = ensure_uuid(variant_id)
         VariantContextController._get_variant(vid)
-        return VariantContext.save_editor(vid, payload, commit=commit)
+        return VariantContext.save_editor(vid, payload, commit=commit, replace_empty_model=replace_empty_model)
 
     @staticmethod
     def serialize(vc: VariantContext) -> dict:

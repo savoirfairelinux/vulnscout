@@ -77,10 +77,10 @@ DEV_MODE="${DEV_MODE:-false}"
 
 # Load config file if present
 if [ -f "$CONFIG_FILE" ]; then
-    unset AI_PROVIDER AI_AUTH_CREDENTIALS AI_MODEL AI_BASE_URL
+    unset AI_PROVIDER AI_AUTH_CREDENTIALS AI_MODEL AI_BASE_URL AI_CONTEXT_TIER AI_REASONING_EFFORT
     # shellcheck disable=SC1090
     . "$CONFIG_FILE"
-    export AI_PROVIDER AI_AUTH_CREDENTIALS AI_MODEL AI_BASE_URL
+    export AI_PROVIDER AI_AUTH_CREDENTIALS AI_MODEL AI_BASE_URL AI_CONTEXT_TIER AI_REASONING_EFFORT
 fi
 
 # Preserve console eligibility through internal pipes, but never style data outputs.
@@ -210,6 +210,12 @@ Commands without --project or --variant:
         --export-context                Export AI assessment context
         --import-context <path>         Import AI assessment context
 
+        Host folders attached to a variant's AI context (use the remaining arguments):
+        --ai-context-attach <alias>=<host path>...
+                                        Wrapper-only: requires approval from the host's ai-context attach command
+        --ai-context-list [--json]      List attached folders and their availability
+        --ai-context-detach <alias>...  Detach folders
+
 Options used by the host wrapper's subcommands:
         --dry-run                       Preview the --delete-* flag that follows without deleting anything
         --clear-vulnerability-history   Also clear refresh history with the --delete-outdated flag that follows
@@ -308,7 +314,13 @@ setup_user() {
         mkdir -p /builder
         # Source trees under /scan may be bind-mounted from the host in dev mode.
         chown -f "$uid:$gid" /scan
-        chown -Rf "$uid:$gid" /builder /scan/inputs /scan/tmp /scan/outputs /cache
+        chown -Rf "$uid:$gid" /builder /scan/inputs /scan/tmp /scan/outputs
+        # Leave old user-owned context trees untouched; context-files holds managed uploads.
+        local cache_dir="${VULNSCOUT_CACHE_DIR:-/cache/vulnscout}"
+        cache_dir="${cache_dir%/}"
+        find /cache -type d -path "$cache_dir/context-*" ! -path "$cache_dir/context-*/*" \
+            ! -name context-files -prune \
+            -o -exec chown -h "$uid:$gid" {} +
     fi
 }
 
@@ -594,24 +606,34 @@ cmd_scan() {
             }
             local exported_cdx="$grype_tmp/sbom_cyclonedx_v1_6.cdx.json"
             if [[ -f "$exported_cdx" ]]; then
+                (cd "$BASE_DIR" && flask --app src.bin.webapp filter-grype-scan \
+                    --project "$PROJECT_NAME" --variant "${VARIANT_NAME:-default}" \
+                    --stage sbom "$exported_cdx") || {
+                    rm -rf "$grype_tmp"; return 1
+                }
                 local grype_out="$grype_tmp/grype_from_db.grype.json"
                 console_out info "Grype scan: $exported_cdx -> $grype_out"
                 local _grype_gomemlimit
                 _grype_gomemlimit=$(resolve_grype_memlimit)
                 if [[ -n "$_grype_gomemlimit" ]]; then
                     console_out info "Grype memory limit (GOMEMLIMIT): $_grype_gomemlimit"
-                    GOMEMLIMIT="$_grype_gomemlimit" grype --add-cpes-if-none "sbom:$exported_cdx" -o json > "$grype_out" || {
+                    GOMEMLIMIT="$_grype_gomemlimit" grype "sbom:$exported_cdx" -o json > "$grype_out" || {
                         rm -rf "$grype_tmp"; return 1
                     }
                 else
-                    grype --add-cpes-if-none "sbom:$exported_cdx" -o json > "$grype_out" || {
+                    grype "sbom:$exported_cdx" -o json > "$grype_out" || {
                         rm -rf "$grype_tmp"; return 1
                     }
                 fi
+                (cd "$BASE_DIR" && flask --app src.bin.webapp filter-grype-scan \
+                    --project "$PROJECT_NAME" --variant "${VARIANT_NAME:-default}" \
+                    --stage matches --scanned-sbom "$exported_cdx" "$grype_out") || {
+                    rm -rf "$grype_tmp"; return 1
+                }
                 console_out info "Merging Grype results..."
                 (cd "$BASE_DIR" && flask --app src.bin.webapp merge \
                     --project "$PROJECT_NAME" --variant "$VARIANT_NAME" \
-                    --run-id "$scan_run_id" --grype "$grype_out") || {
+                    --run-id "$scan_run_id" --scoped-grype "$grype_out") || {
                     rm -rf "$grype_tmp"; return 1
                 }
                 # A later scanner creates a newer scan; ingest Grype while it is latest.
@@ -1085,6 +1107,10 @@ while [[ $# -gt 0 ]]; do
             shift; ai_exit=0; cmd_ai_command ai-assess "$@" || ai_exit=$?; exit "$ai_exit" ;;
         --ai-review)
             shift; ai_exit=0; cmd_ai_command ai-review "$@" || ai_exit=$?; exit "$ai_exit" ;;
+        --ai-context-attach|--ai-context-list|--ai-context-detach)
+            # Consumes the remaining arguments: alias=path pairs, aliases, or --json.
+            context_command="${1#--}"; shift; ai_exit=0
+            cmd_ai_command "$context_command" "$@" || ai_exit=$?; exit "$ai_exit" ;;
         --export-vulnerability-history)
             shift
             history_scope=()
@@ -1206,6 +1232,8 @@ if [[ -n "${EXPORT_REFRESH_RUN_ID:-}" ]]; then
     [[ "$PROJECT_SPECIFIED" == "true" ]] && refresh_export_args+=(--project "$PROJECT_NAME")
     [[ "$VARIANT_SPECIFIED" == "true" ]] && refresh_export_args+=(--variant "$VARIANT_NAME")
     cd "$BASE_DIR"
+    # Keep stdout for the exported JSON/CSV.
+    flask --app src.bin.webapp db upgrade >&2 || exit $?
     exec flask --app src.bin.webapp export-refresh-changes "${refresh_export_args[@]}"
 fi
 

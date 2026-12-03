@@ -204,6 +204,11 @@ def test_openapi_spec_documents_context_and_vulnerability_helpers(client):
     assert context_parameters["project_id"]["required"] is True
     assert context_parameters["variant_id"]["required"] is True
 
+    schemas = data["components"]["schemas"]
+    assert "mounts" in schemas["MergedContext"]["properties"]
+    assert "codebase_directory" not in schemas["MergedContext"]["properties"]
+    assert "/api/variants/{variant_id}/context/directory" not in data["paths"]
+
     context_import = data["paths"]["/api/context/import"]["post"]
     assert context_import["requestBody"]["required"] is True
 
@@ -212,8 +217,21 @@ def test_openapi_spec_documents_context_and_vulnerability_helpers(client):
     assert "400" in match_condition["responses"]
 
     description_search = data["paths"]["/api/vulnerabilities/search-descriptions"]["post"]
-    parameter_names = {parameter["name"] for parameter in description_search["parameters"]}
-    assert parameter_names == {"project_id", "variant_id"}
+    parameters = {parameter["name"]: parameter for parameter in description_search["parameters"]}
+    assert set(parameters) == {
+        "project_id", "variant_id", "compare_variant_id", "variant_ids", "operation", "include_outdated",
+    }
+    assert parameters["include_outdated"]["required"] is False
+    assert parameters["include_outdated"]["schema"]["type"] == "boolean"
+    details = data["paths"]["/api/vulnerabilities/{id}"]["get"]
+    detail_parameters = {parameter["name"]: parameter for parameter in details["parameters"]}
+    for name in ("variant_ids", "compare_variant_id", "operation", "include_outdated"):
+        assert detail_parameters[name]["schema"] == parameters[name]["schema"]
+        assert detail_parameters[name]["required"] is False
+    batch = schemas["AssessmentBatch"]
+    assert "current_only" not in batch["required"]
+    assert batch["properties"]["current_only"]["type"] == "boolean"
+    assert batch["properties"]["current_only"]["default"] is False
 
 
 def test_complete_spec_validates_against_openapi_30(client):
@@ -223,7 +241,6 @@ def test_complete_spec_validates_against_openapi_30(client):
 @pytest.mark.parametrize("path,statuses", [
     ("/api/operations", {"202", "400", "404", "409", "503"}),
     ("/api/documents/export", {"200", "202", "400", "404", "500", "503"}),
-    ("/api/agent/messages", {"200", "400", "403", "409", "503"}),
 ])
 def test_explicit_success_statuses_do_not_get_fictional_defaults(client, path, statuses):
     responses = client.get("/api/openapi").get_json()["paths"][path]["post"]["responses"]
@@ -300,7 +317,7 @@ def test_repeated_variant_filters_are_arrays(client, path):
 
 @pytest.mark.parametrize("path,method,status,media_types", [
     ("/api/events/stream", "get", "200", {"text/event-stream"}),
-    ("/api/agent/messages", "post", "200", {"application/json", "application/x-ndjson"}),
+    ("/api/agent/queue/stream", "get", "200", {"text/event-stream"}),
     ("/api/documents/export", "post", "200", {"application/zip"}),
     ("/api/documents/export/{op_id}/download", "get", "200", {"application/zip"}),
     ("/api/assessments/review/export", "get", "200", {"application/json"}),
@@ -312,21 +329,40 @@ def test_stream_and_download_media_types(client, path, method, status, media_typ
     assert set(response["content"]) == media_types
 
 
-def test_agent_contract_models_local_access_and_session_without_scan_gate(client):
+def test_agent_contract_models_local_access_without_session_or_scan_gate(client):
     paths = client.get("/api/openapi").get_json()["paths"]
     for path, methods in paths.items():
         if not (path == "/api/agent" or path.startswith("/api/agent/")):
             continue
+        # The AI queue routes wait for the scan (the CLI relies on that 503), except its stream.
+        gated = path.startswith(("/api/agent/queue", "/api/agent/conversations")) and not path.endswith("/stream")
         for operation in methods.values():
             assert "403" in operation["responses"]
-            assert operation["responses"].get("503", {}).get("description") != "Scan not finished"
-            parameters = {(p["in"], p["name"]): p for p in operation["parameters"]}
-            assert ("cookie", "vulnscout_agent") in parameters
-            assert parameters["header", "X-Agent-Thread"]["schema"]["format"] == "uuid"
+            scan_gate = operation["responses"].get("503", {}).get("description") == "Scan not finished"
+            assert scan_gate == gated, path
+            parameters = {(p["in"], p["name"]) for p in operation.get("parameters", [])}
+            assert ("cookie", "vulnscout_agent") not in parameters
+            assert ("header", "X-Agent-Thread") not in parameters
 
 
 def _assert_payload_matches(spec, schema, payload):
     OAS30Validator({"allOf": [schema], "components": spec["components"]}).validate(payload)
+
+
+def test_approval_body_accepts_rationale_but_not_status(client):
+    spec = client.get("/api/openapi").get_json()
+    schema = spec["paths"]["/api/assessments/{assessment_id}/approve"]["post"][
+        "requestBody"
+    ]["content"]["application/json"]["schema"]
+    _assert_payload_matches(spec, schema, {"status_notes": "Reviewed", "expected_fingerprint": "abc"})
+    target = {"package": "example@1", "variant_id": str(uuid4())}
+    _assert_payload_matches(spec, schema, {"target_risk_links": [
+        {**target, "risk_links": [{"risk_id": "R1", "threat_id": "T1"}]},
+    ]})
+    with pytest.raises(ValidationError, match="risk_id"):
+        _assert_payload_matches(spec, schema, {"target_risk_links": [{**target, "risk_links": [{"threat_id": "T1"}]}]})
+    with pytest.raises(ValidationError, match="status"):
+        _assert_payload_matches(spec, schema, {"status": "affected"})
 
 
 def test_review_body_requires_verdict_rationale_target_and_fingerprint(client):
@@ -503,7 +539,6 @@ def test_stride_editor_save_matches_context_contracts(client, contract_data):
     spec = client.get("/api/openapi").get_json()
     payload = {
         "variant_description": "Gateway", "environment": None, "other_info": None,
-        "codebase_source": "paths", "codebase_path": "/src",
         "system": {"scope": "Gateway firmware", "actors": None, "entry_points": None, "trust_boundaries": None},
         "stride": {
             "components": [{"id": "C1", "name": "Web UI"}, {"id": "C2", "name": "Daemon"}],
@@ -543,42 +578,20 @@ def test_runtime_sse_matches_its_documented_media_type(client):
         response.close()
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-def test_runtime_agent_replies_match_documented_media_types(client, monkeypatch, tmp_path, streaming):
+def test_runtime_agent_status_matches_its_schema(client, monkeypatch):
     from src.routes import agent
-    mcp_path = tmp_path / "server.py"
-    mcp_path.write_text("")
-    monkeypatch.setattr(agent, "_mcp_path", lambda: mcp_path)
-    monkeypatch.setattr(agent, "_container_gateway", lambda: None)
+
+    async def auth_status(token):
+        return {"authenticated": False, "login": None}
+
+    monkeypatch.setattr(agent, "_auth_status", auth_status)
     monkeypatch.setattr(agent, "_load_env_credentials_nonblocking", lambda root: None)
-    monkeypatch.setattr(agent, "_scope_for_context", lambda context: None)
-    monkeypatch.setattr(agent, "_conversation", lambda: ("contract-session", agent.Conversation()))
-
-    async def reply(conversation, prompt, path, model, scope, publish=None):
-        if publish:
-            publish({"type": "delta", "text": "Hello."})
-        return "Hello.", {"cost": None, "input_tokens": 3, "output_tokens": 2}
-
-    monkeypatch.setattr(agent, "_reply", reply)
+    monkeypatch.setattr(agent, "_agent_connection", agent.Conversation())
     spec = client.get("/api/openapi").get_json()
-    operation = spec["paths"]["/api/agent/messages"]["post"]
-    payload = {"message": "Hello"}
-    _assert_payload_matches(spec, operation["requestBody"]["content"]["application/json"]["schema"], payload)
-    media_type = "application/x-ndjson" if streaming else "application/json"
-    response = client.post("/api/agent/messages", json=payload, headers={"Accept": media_type})
-    try:
-        assert response.status_code == 200
-        assert response.mimetype == media_type
-        if streaming:
-            events = [json.loads(line) for line in response.get_data(as_text=True).splitlines()]
-            assert events[-1]["type"] == "done"
-            assert events[-1]["reply"] == "Hello."
-        else:
-            _assert_payload_matches(
-                spec, operation["responses"]["200"]["content"][media_type]["schema"], response.get_json(),
-            )
-    finally:
-        response.close()
+    response = client.get("/api/agent")
+    assert response.status_code == 200
+    _assert_payload_matches(spec, spec["paths"]["/api/agent"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"], response.get_json())
 
 
 def _minimal_scan_import():
@@ -678,7 +691,7 @@ def test_vulnerability_refresh_response_envelope_matches_runtime(client, app, co
 
     vuln_id = "CVE-2024-1234"
     if source == "nvd":
-        monkeypatch.setattr(vulnerabilities, "get_cve_json", lambda cve_id: {"id": cve_id})
+        monkeypatch.setattr(vulnerabilities, "get_cve_json", lambda cve_id, *, strict: {"id": cve_id})
         monkeypatch.setattr(vulnerabilities, "extract_cve_details", lambda cve: {"description": "Refreshed NVD data"})
     elif source == "epss":
         epss = Mock()
@@ -701,3 +714,21 @@ def test_vulnerability_refresh_response_envelope_matches_runtime(client, app, co
     schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
     _assert_payload_matches(spec, schema, response.get_json())
     assert response.get_json()["vulnerabilities"][0]["id"] == vuln_id
+
+
+def test_individual_refresh_response_matches_openapi(client, app, contract_data, monkeypatch):
+    from src.models.vulnerability import Vulnerability
+    from src.routes import vulnerabilities
+
+    vuln_id = "GHSA-ABCD-EFGH-1234"
+    with app.app_context():
+        Vulnerability.create_record(id=vuln_id, description="Advisory", status="high")
+        db.session.commit()
+    monkeypatch.setattr(vulnerabilities.VulnerabilitiesController, "_fetch_ghsa_published",
+                        lambda ghsa_id: "2026-01-01T00:00:00Z")
+    response = client.post(f"/api/vulnerabilities/{vuln_id}/refresh", json={"mode": "api"})
+    assert response.status_code == 200
+    spec = client.get("/api/openapi").get_json()
+    operation = spec["paths"]["/api/vulnerabilities/{vuln_id}/refresh"]["post"]
+    _assert_payload_matches(spec, operation["responses"]["200"]["content"]["application/json"]["schema"],
+                            response.get_json())

@@ -1,20 +1,21 @@
 import fetchMock from 'jest-fetch-mock';
 fetchMock.enableMocks();
 
-import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import "@testing-library/jest-dom";
-// @ts-expect-error TS6133
 import React from 'react';
 
 import type { Vulnerability } from "../../src/handlers/vulnerabilities";
+import Vulnerabilities from "../../src/handlers/vulnerabilities";
 import Assessments from "../../src/handlers/assessments";
 import type { Assessment } from "../../src/handlers/assessments";
 import Iso8601Duration from '../../src/handlers/iso8601duration';
 import VulnModal from '../../src/components/VulnModal';
 import AgentChat from '../../src/components/AgentChat';
-import { resetAgentQueue } from '../../src/handlers/agentQueue';
+import { __resetAgentQueue, __setEventSourceFactory } from '../../src/handlers/agentQueue';
 import AssessmentReviews from "../../src/handlers/assessmentReviews";
+import { AGENT_WRITE_EVENT } from '../../src/types/agent';
 import type { AssessmentReview } from "../../src/handlers/assessmentReviews";
 
 
@@ -246,6 +247,54 @@ describe('Vulnerability Modal', () => {
         expect(within(history).getAllByText('second@1.0.0')).toHaveLength(1);
         expect(history.querySelectorAll('[data-timeline-connector]')).toHaveLength(1);
         expect(within(history).getAllByRole('listitem')[1].querySelector('[data-timeline-connector]')).toBeNull();
+    });
+
+    test('reloads assessments once per agent write announcement without overlapping reloads', async () => {
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(() => Promise.resolve(JSON.stringify([])));
+        const assessmentPath = `/api/vulnerabilities/${encodeURIComponent(vulnerability.id)}/assessments`;
+        const assessmentFetches = () => fetchMock.mock.calls.filter(([input]) => String(input).includes(assessmentPath)).length;
+        // The refresh replaces vuln.assessments in place, so the shared fixture is not handed over.
+        render(<VulnModal vuln={{ ...vulnerability }} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+        await waitFor(() => expect(assessmentFetches()).toBe(2));
+
+        act(() => {
+            window.dispatchEvent(new CustomEvent(AGENT_WRITE_EVENT, { detail: { tool: 'write_assessment', tools: ['write_assessment'] } }));
+            window.dispatchEvent(new CustomEvent(AGENT_WRITE_EVENT, { detail: { tool: 'write_assessment', tools: ['write_assessment'] } }));
+        });
+        expect(assessmentFetches()).toBe(4);
+
+        // The second announcement reruns the refresh once the first one settled.
+        await waitFor(() => expect(assessmentFetches()).toBe(6));
+    });
+
+    test('waits for a slow snapshot before replaying writes and aborts it on scope change', async () => {
+        fetchMock.resetMocks();
+        const signals: AbortSignal[] = [];
+        let release!: () => void;
+        fetchMock.mockResponse(async req => {
+            if (req.url.includes('/variant-snapshots')) {
+                signals.push(req.signal);
+                if (signals.length > 1) await new Promise<void>(resolve => { release = resolve; });
+            } else if (req.url.includes('/variants')) {
+                return JSON.stringify([{ id: 'v1', name: 'Alpha', project_id: 'proj1' }]);
+            }
+            return '[]';
+        });
+        const props = { vuln: { ...vulnerability }, onClose: () => {}, appendAssessment: () => {},
+            appendCVSS: () => null, patchVuln: () => {}, projectId: 'proj1' };
+        const { rerender } = render(<VulnModal {...props} />);
+        await waitFor(() => expect(signals).toHaveLength(1));
+        const announce = () => window.dispatchEvent(new CustomEvent(AGENT_WRITE_EVENT));
+        await act(async () => { announce(); });
+        await act(async () => { announce(); });
+        expect(signals).toHaveLength(2);
+        expect(signals[1].aborted).toBe(false);
+        await act(async () => { release(); });
+        expect(signals).toHaveLength(3);
+        rerender(<VulnModal {...props} variantId="v1" />);
+        expect(signals[2].aborted).toBe(true);
+        await act(async () => { release(); });
     });
 
     test('titles the add form above the assessment history and draws no bar for a single assessment', async () => {
@@ -484,7 +533,7 @@ describe('Vulnerability Modal', () => {
         await pending_deletion;
     })
 
-    test('edit effort estimations', async () => {
+    test('repeated effort saves from an open modal only patch effort on the refreshed row', async () => {
         fetchMock.resetMocks();
         fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([
@@ -508,12 +557,15 @@ describe('Vulnerability Modal', () => {
             origin: 'custom',
             responses: []
         })); // estimation save response
-        const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+        fetchMock.mockResponseOnce(JSON.stringify({ effort: { optimistic: 'PT6H' } }));
 
         // ARRANGE
         const updateCb = jest.fn();
         const closeBtn = jest.fn();
-        render(<VulnModal vuln={vulnerability} isEditing={true} onClose={closeBtn} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={updateCb} variantId="variant-1" />);
+        const props = { vuln: vulnerability, isEditing: true, onClose: closeBtn, appendAssessment: () => {}, appendCVSS: () => null, variantId: 'variant-1' };
+        const { rerender } = render(<VulnModal {...props} patchVuln={updateCb} />);
+        const refreshedCallback = jest.fn();
+        rerender(<VulnModal {...props} patchVuln={refreshedCallback} />);
         const user = userEvent.setup();
 
         // ACT
@@ -522,15 +574,26 @@ describe('Vulnerability Modal', () => {
         const pessimistic = await screen.getByPlaceholderText(/longest estimate/i);
         const btn = await screen.getByText(/save estimation/i);
 
-        await user.type(optimistic, '5h');
-        await user.type(likely, '2.5');
-        await user.type(pessimistic, '2w 3d');
-        await user.click(btn);
+        for (const hours of ['5h', '6h']) {
+            await user.type(optimistic, hours);
+            await user.type(likely, '2.5');
+            await user.type(pessimistic, '2w 3d');
+            await user.click(btn);
+        }
 
         // ASSERT
-        expect(fetchMock).toHaveBeenCalledTimes(6);
-        expect(updateCb).toHaveBeenCalledTimes(1);
-        alertSpy.mockRestore();
+        expect(updateCb).toHaveBeenCalledTimes(2);
+        const refreshed = { ...vulnerability, assessments: [], simplified_status: 'Fixed' };
+        const [[id, first], [, second]] = updateCb.mock.calls;
+        expect(id).toBe(vulnerability.id);
+        const afterFirst = first(refreshed);
+        const afterSecond = second(afterFirst);
+        expect(afterFirst.effort.optimistic.formatAsIso8601()).toBe('PT5H');
+        expect(afterSecond.effort.optimistic.formatAsIso8601()).toBe('PT6H');
+        expect(afterSecond.effort.likely).toBe(afterFirst.effort.likely);
+        expect(afterSecond.assessments).toBe(refreshed.assessments);
+        expect(afterSecond.simplified_status).toBe('Fixed');
+        expect(vulnerability.effort.optimistic.formatAsIso8601()).toBe('PT4H');
     })
     test('invalid custom CVSS vector triggers alert and no network call', async () => {
         fetchMock.resetMocks();
@@ -730,7 +793,7 @@ describe('Vulnerability Modal', () => {
         await waitFor(() => {
             expect(patchVuln).toHaveBeenCalled();
             const lastCall = patchVuln.mock.calls[patchVuln.mock.calls.length - 1];
-            expect(lastCall[1].severity.cvss).toHaveLength(2);
+            expect(lastCall[1](vulnerability).severity.cvss).toHaveLength(2);
         });
 
         const successBanner = await screen.findByText(/successfully added custom cvss/i);
@@ -1826,6 +1889,115 @@ describe('Vulnerability Modal', () => {
         reconcileSpy.mockRestore();
     });
 
+    describe('editing shared Notes on assessment targets', () => {
+        const pkg = 'aaabbbccc@1.0.0';
+        const first = { variant_id: 'variant-1', package: pkg };
+        const second = { variant_id: 'variant-2', package: pkg };
+        const originalNotes = 'On Variant A, the update path relates to R1 and T2.';
+        const confirmationTitle = 'Do these Notes apply to the new targets?';
+
+        const reconcileCalls = () => fetchMock.mock.calls.filter(([url, init]) =>
+            String(url).endsWith('/assessments/assessment-notes/reconcile') && init?.method === 'POST');
+
+        async function openEditor(statusNotes: string, targets = [first]) {
+            const assessment = {
+                id: 'assessment-notes', vuln_id: vulnerability.id, status: 'affected',
+                simplified_status: 'Exploitable', origin: 'custom',
+                timestamp: '2025-06-01T00:00:00Z', status_notes: statusNotes,
+                targets, packages: [pkg], variant_ids: targets.map(t => t.variant_id),
+            };
+            fetchMock.resetMocks();
+            fetchMock.mockResponse(async ({ url }) => {
+                const { pathname } = new URL(url);
+                if (pathname.endsWith('/reconcile')) {
+                    return JSON.stringify({ status: 'success', updated: [], created: [], deleted: [] });
+                }
+                if (pathname.endsWith(`/vulnerabilities/${vulnerability.id}/assessments`)) {
+                    return JSON.stringify([assessment]);
+                }
+                if (pathname.endsWith('/variant-active-packages')) {
+                    return JSON.stringify([first, second].map(({ variant_id }) => ({
+                        variant_id, active_packages: [pkg],
+                        findings: [{ finding_id: `finding-${variant_id}`, package: pkg, outdated: false }],
+                    })));
+                }
+                if (pathname.endsWith('/variants')) {
+                    return JSON.stringify([
+                        { id: first.variant_id, name: 'Variant A', project_id: 'proj-1' },
+                        { id: second.variant_id, name: 'Variant B', project_id: 'proj-1' },
+                    ]);
+                }
+                return JSON.stringify([]);
+            });
+
+            render(<VulnModal vuln={{ ...vulnerability, assessments: [] }}
+                projectId="proj-1" isEditing={true} onClose={jest.fn()}
+                appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+            const user = userEvent.setup();
+            await user.click(await screen.findByTitle('Edit assessment'));
+            const saveButton = screen.getByRole('button', { name: 'Save Changes' });
+            const editor = within(saveButton.closest('fieldset')!);
+            const newTarget = await editor.findByRole('checkbox', { name: `Variant B / ${pkg}` });
+            await waitFor(() => expect(newTarget).toBeEnabled());
+            return { user, saveButton, editor, newTarget };
+        }
+
+        test('waits for confirmation and saves the revised exact-target draft once', async () => {
+            const { user, saveButton, editor, newTarget } = await openEditor(originalNotes);
+            await user.click(newTarget);
+            await user.click(saveButton);
+            const confirmation = screen.getByRole('dialog', { name: confirmationTitle });
+            expect(saveButton.closest('[inert]')).not.toBeNull();
+            expect(confirmation).toHaveFocus();
+            await user.tab({ shift: true });
+            expect(within(confirmation).getByRole('button', { name: 'Back to edit' })).toHaveFocus();
+            expect(reconcileCalls()).toHaveLength(0);
+
+            await user.keyboard('{Escape}');
+            expect(screen.queryByRole('dialog', { name: confirmationTitle })).not.toBeInTheDocument();
+            expect(saveButton.closest('[inert]')).toBeNull();
+            expect(saveButton).toHaveFocus();
+            expect(reconcileCalls()).toHaveLength(0);
+            expect(newTarget).toBeChecked();
+            const notes = editor.getByPlaceholderText(/Free text notes/);
+            expect(notes).toHaveValue(originalNotes);
+            const revisedNotes = 'The update path was verified on both targets.';
+            await user.clear(notes);
+            await user.type(notes, revisedNotes);
+            await user.click(saveButton);
+
+            const reviewed = screen.getByRole('dialog', { name: confirmationTitle });
+            expect(reconcileCalls()).toHaveLength(0);
+            await user.dblClick(within(reviewed).getByRole('button', { name: 'Confirm and save' }));
+            await screen.findByText('Assessment updated successfully!');
+            const calls = reconcileCalls();
+            expect(calls).toHaveLength(1);
+            expect(JSON.parse(String(calls[0][1]?.body))).toMatchObject({
+                status_notes: revisedNotes, targets: [first, second],
+            });
+        });
+
+        test.each([
+            { scenario: 'adding a pair with blank Notes', notes: ' \n ', before: [first], toggle: true, after: [first, second] },
+            { scenario: 'editing Notes without adding a pair', notes: originalNotes, before: [first], toggle: false, after: [first] },
+            { scenario: 'removing a pair with Notes', notes: originalNotes, before: [first, second], toggle: true, after: [first] },
+        ])('saves without confirmation when $scenario', async ({ notes, before, toggle, after }) => {
+            const { user, saveButton, editor, newTarget } = await openEditor(notes, before);
+            if (toggle) {
+                await user.click(newTarget);
+            } else {
+                await user.type(editor.getByPlaceholderText(/Free text notes/), ' Reviewed.');
+            }
+            await user.click(saveButton);
+
+            expect(screen.queryByRole('dialog', { name: confirmationTitle })).not.toBeInTheDocument();
+            await screen.findByText('Assessment updated successfully!');
+            const calls = reconcileCalls();
+            expect(calls).toHaveLength(1);
+            expect(JSON.parse(String(calls[0][1]?.body))).toMatchObject({ targets: after });
+        });
+    });
+
     test('status-only edit preserves a variantless assessment', async () => {
         fetchMock.resetMocks();
         const variantlessAssessment = {
@@ -2576,7 +2748,7 @@ describe('Vulnerability Modal', () => {
 
         // The recomputed summary drops the deleted variant and reflects the
         // remaining "Not affected" assessment (no active status left).
-        expect(patchVuln).toHaveBeenCalledWith('CVE-2010-1234', expect.objectContaining({
+        expect(patchVuln.mock.calls[0][1](vulnWithTwoVariants)).toEqual(expect.objectContaining({
             simplified_status: 'Not affected',
             status_summary: expect.objectContaining({
                 dominant_status: 'Not affected',
@@ -2584,6 +2756,42 @@ describe('Vulnerability Modal', () => {
                 total_assessments: 1,
             }),
         }));
+    });
+
+    test('separates a retained package’s historical finding from its sibling’s current finding', async () => {
+        const pkg = 'retained@1';
+        const findings = {
+            ...vulnerability,
+            packages: [pkg],
+            packages_current: [pkg],
+            packages_current_by_variant: { 'var-2': [pkg] },
+            packages_status_by_variant: { 'var-1': [pkg], 'var-2': [pkg] },
+        };
+        fetchMock.mockResponse(async request => {
+            const { pathname } = new URL(request.url);
+            if (pathname.endsWith('/variants')) return JSON.stringify([
+                { id: 'var-1', name: 'Historical board', project_id: 'proj1' },
+                { id: 'var-2', name: 'Current board', project_id: 'proj1' },
+                { id: 'var-3', name: 'Excluded board', project_id: 'proj1' },
+            ]);
+            if (pathname.endsWith('/variant-active-packages')) return JSON.stringify(
+                ['var-1', 'var-2', 'var-3'].map(variant_id => ({ variant_id, active_packages: [pkg] })),
+            );
+            return JSON.stringify([]);
+        });
+        const view = (includeOutdated: boolean) => <VulnModal vuln={findings} includeOutdated={includeOutdated}
+            projectId="proj1" onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />;
+        const { rerender } = render(view(false));
+        const current = (await screen.findByText('Assessments on current findings')).parentElement!;
+        expect(within(current).getByText('Current board')).toBeVisible();
+        expect(within(current).queryByText('Historical board')).not.toBeInTheDocument();
+        expect(screen.queryByText('Assessments on historical findings')).not.toBeInTheDocument();
+
+        rerender(view(true));
+        const historical = (await screen.findByText('Assessments on historical findings')).parentElement!;
+        expect(within(historical).getByText('Historical board')).toBeVisible();
+        expect(within(historical).queryByText('Current board')).not.toBeInTheDocument();
+        expect(screen.queryByText('Excluded board')).not.toBeInTheDocument();
     });
 
     test('breaks down the current status by variant and package', async () => {
@@ -2818,6 +3026,7 @@ describe('Vulnerability Modal', () => {
     });
 
     const pendingAiAssessment = {
+        approval_fingerprint: 'original',
         id: 'assessment-ai-1',
         vuln_id: 'CVE-2010-1234',
         variant_id: 'variant-1',
@@ -2833,7 +3042,15 @@ describe('Vulnerability Modal', () => {
         responses: []
     };
 
-    const renderWithPendingAiAssessment = (options?: { readOnly?: boolean; isEditing?: boolean; patchVuln?: jest.Mock }) => {
+    const renderWithPendingAiAssessment = (options?: {
+        readOnly?: boolean;
+        isEditing?: boolean;
+        patchVuln?: jest.Mock;
+        navigation?: Pick<React.ComponentProps<typeof VulnModal>, 'currentIndex' | 'vulnerabilities' | 'onNavigate' | 'onClose'>;
+        explorerState?: Partial<Vulnerability>;
+        pendingAssessments?: typeof pendingAiAssessment[];
+        fullHistory?: () => Promise<string>;
+    }) => {
         fetchMock.resetMocks();
         fetchMock.mockResponse((req) => {
             if (req.url.includes('/variants')) {
@@ -2853,20 +3070,22 @@ describe('Vulnerability Modal', () => {
                 ]));
             }
             if (req.url.includes(`/api/vulnerabilities/${encodeURIComponent(vulnerability.id)}/assessments`)) {
-                return Promise.resolve(JSON.stringify([pendingAiAssessment]));
+                if (options?.fullHistory) return options.fullHistory();
+                return Promise.resolve(JSON.stringify(options?.pendingAssessments ?? [pendingAiAssessment]));
             }
             return Promise.resolve(JSON.stringify([]));
         });
 
-        render(
+        return render(
             <VulnModal
-                vuln={{ ...vulnerability, assessments: [] }}
+                vuln={{ ...vulnerability, assessments: [], ...options?.explorerState }}
                 readOnly={options?.readOnly}
                 isEditing={options?.isEditing}
                 onClose={() => {}}
                 appendAssessment={() => {}}
                 appendCVSS={() => null}
                 patchVuln={options?.patchVuln ?? (() => {})}
+                {...options?.navigation}
             />
         );
     };
@@ -2924,7 +3143,9 @@ describe('Vulnerability Modal', () => {
             .mockResolvedValueOnce([pendingAiAssessment])
             .mockResolvedValue([]);
 
-        renderWithPendingAiAssessment({ patchVuln, isEditing: true });
+        const fullHistory = jest.fn().mockResolvedValueOnce(JSON.stringify([pendingAiAssessment]))
+            .mockResolvedValue(JSON.stringify([{ ...pendingAiAssessment, origin: 'custom' }]));
+        renderWithPendingAiAssessment({ patchVuln, isEditing: true, fullHistory });
         const user = userEvent.setup();
 
         await screen.findByText(/AI-generated/i);
@@ -2940,6 +3161,400 @@ describe('Vulnerability Modal', () => {
 
         approveAiSpy.mockRestore();
         listByVulnSpy.mockRestore();
+    });
+
+    const aiPanel = () => screen.getByText(/AI-generated/i).closest('[data-assessment-id]') as HTMLElement;
+
+    test('confirm uses the suggestion shown when the editor opened, not a later history response', async () => {
+        let finish!: (rows: Assessment[]) => void;
+        const history = jest.spyOn(Assessments, 'listByVuln')
+            .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const approve = jest.spyOn(Assessments, 'approveAi').mockRejectedValue(new Error('Stale suggestion'));
+        try {
+            renderWithPendingAiAssessment({ isEditing: true });
+            await screen.findByText(/AI-generated/i);
+            const user = userEvent.setup();
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+            await act(async () => finish([{
+                ...pendingAiAssessment, status: 'fixed', approval_fingerprint: 'changed',
+            }]));
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+            expect(approve).toHaveBeenCalledWith(pendingAiAssessment.id, { expected_fingerprint: 'original' });
+        } finally {
+            history.mockRestore();
+            approve.mockRestore();
+        }
+    });
+
+    test.each(['vulnerability', 'project', 'variant'])(
+        'ignores an edited approval after changing %s', async change => {
+            const patchVuln = jest.fn();
+            let finish!: (rows: Assessment[]) => void;
+            const approval = jest.spyOn(Assessments, 'approveAi').mockImplementation(
+                () => new Promise(resolve => { finish = resolve; })
+            );
+            const history = jest.spyOn(Assessments, 'listByVuln').mockResolvedValue([]);
+            try {
+                const { rerender } = renderWithPendingAiAssessment({ isEditing: true, patchVuln });
+                const user = userEvent.setup();
+                await screen.findByText(/AI-generated/i);
+                await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+                await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+
+                rerender(<VulnModal
+                    vuln={{ ...vulnerability, id: change === 'vulnerability' ? 'CVE-2026-0001' : vulnerability.id, assessments: [] }}
+                    projectId={change === 'project' ? 'other-project' : undefined}
+                    variantId={change === 'variant' ? 'other-variant' : undefined}
+                    isEditing onClose={() => {}} appendAssessment={() => {}}
+                    appendCVSS={() => null} patchVuln={patchVuln}
+                />);
+                history.mockClear();
+                await act(async () => finish([{ ...pendingAiAssessment, origin: 'custom' }]));
+                expect(history).not.toHaveBeenCalled();
+                expect(patchVuln).not.toHaveBeenCalled();
+                expect(screen.queryByText('AI assessment approved!')).not.toBeInTheDocument();
+            } finally {
+                approval.mockRestore();
+                history.mockRestore();
+            }
+        }
+    );
+
+    test('an older history request cannot restore a card after approval', async () => {
+        let finish!: (rows: Assessment[]) => void;
+        const approved = { ...pendingAiAssessment, origin: 'custom' };
+        const history = jest.spyOn(Assessments, 'listByVuln')
+            .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+            .mockResolvedValue([approved]);
+        const approval = jest.spyOn(Assessments, 'approveAi').mockResolvedValue([approved]);
+        try {
+            const fullHistory = jest.fn().mockResolvedValueOnce(JSON.stringify([pendingAiAssessment]))
+                .mockResolvedValue(JSON.stringify([approved]));
+            renderWithPendingAiAssessment({ isEditing: true, fullHistory });
+            await screen.findByText(/AI-generated/i);
+            await userEvent.setup().click(within(aiPanel()).getByRole('button', { name: 'Approve' }));
+            await screen.findByText('AI assessment approved!');
+            await act(async () => finish([pendingAiAssessment]));
+            expect(screen.queryByText(/AI-generated/i)).not.toBeInTheDocument();
+        } finally {
+            approval.mockRestore();
+            history.mockRestore();
+        }
+    });
+
+    test('loads per-target status when approval beats the initial full history', async () => {
+        const approved = { ...pendingAiAssessment, origin: 'custom', status_notes: 'Approved target notes' };
+        let finish!: (body: string) => void;
+        const fullHistory = jest.fn()
+            .mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }))
+            .mockResolvedValue(JSON.stringify([approved]));
+        const grouped = jest.spyOn(Assessments, 'listByVuln')
+            .mockResolvedValueOnce([pendingAiAssessment]).mockResolvedValue([approved]);
+        const approval = jest.spyOn(Assessments, 'approveAi').mockResolvedValue([approved]);
+        try {
+            renderWithPendingAiAssessment({ isEditing: true, fullHistory });
+            await screen.findByText(/AI-generated/i);
+            await userEvent.setup().click(within(aiPanel()).getByRole('button', { name: 'Approve' }));
+            await screen.findByRole('cell', { name: approved.status_notes });
+            await act(async () => finish(JSON.stringify([pendingAiAssessment])));
+            expect(screen.getByRole('cell', { name: approved.status_notes })).toBeInTheDocument();
+        } finally {
+            grouped.mockRestore();
+            approval.mockRestore();
+        }
+    });
+
+    test('editing a pending AI review approves it with the edited content', async () => {
+        const patchVuln = jest.fn();
+        const affected = { ...pendingAiAssessment, id: 'old', origin: 'custom', simplified_status: 'Exploitable' };
+        const pending = { ...pendingAiAssessment, status: 'fixed', simplified_status: 'Fixed' };
+        const approved = { ...pending, status_notes: 'edited notes', origin: 'custom', timestamp: '2025-01-01T00:00:00Z' };
+        const approveAiSpy = jest.spyOn(Assessments, 'approveAi').mockResolvedValue([approved]);
+        const listByVulnSpy = jest.spyOn(Assessments, 'listByVuln')
+            .mockResolvedValueOnce([pending])
+            .mockResolvedValue([]);
+
+        const fullHistory = jest.fn().mockResolvedValueOnce(JSON.stringify([affected, pending]))
+            .mockResolvedValue(JSON.stringify([affected, approved]));
+        const explorerState = {
+            assessments: [affected], packages_current_by_variant: { 'variant-1': affected.packages },
+            simplified_status: 'Exploitable', status_summary: {
+                dominant_status: 'Exploitable', has_active_status: true, total_assessments: 1,
+                counts: { Exploitable: 1 }, ordered: [{ status: 'Exploitable', count: 1 }],
+            },
+        };
+        renderWithPendingAiAssessment({ patchVuln, isEditing: true, fullHistory, explorerState });
+        const user = userEvent.setup();
+
+        await screen.findByText(/AI-generated/i);
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+
+        const panel = aiPanel();
+        expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+        expect(within(panel).queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+        expect(within(panel).getByText('fixed')).toBeVisible();
+        expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+        const notes = within(panel).getByPlaceholderText(/Free text notes/);
+        expect(notes).toHaveValue('ai notes');
+        await user.clear(notes);
+        await user.type(notes, 'edited notes');
+        await user.click(within(panel).getByRole('button', { name: 'Confirm and approve' }));
+
+        await waitFor(() => {
+            expect(approveAiSpy).toHaveBeenCalledWith('assessment-ai-1', {
+                expected_fingerprint: 'original',
+                status_notes: 'edited notes',
+            });
+        });
+        await waitFor(() => {
+            expect(screen.queryByText(/AI-generated/i)).not.toBeInTheDocument();
+        });
+        expect(patchVuln.mock.calls[0][1]({ ...vulnerability, ...explorerState })).toEqual(expect.objectContaining({
+            simplified_status: 'Fixed',
+            status_summary: expect.objectContaining({ dominant_status: 'Fixed', counts: { Fixed: 1 }, has_active_status: false }),
+        }));
+        expect(screen.getByText('AI assessment approved!')).toBeInTheDocument();
+
+        approveAiSpy.mockRestore();
+        listByVulnSpy.mockRestore();
+    });
+
+    test('a replaced pending row retains its draft for copying or cancellation', async () => {
+        const replacement = { ...pendingAiAssessment, id: 'replacement' };
+        const grouped = jest.spyOn(Assessments, 'listByVuln')
+            .mockResolvedValueOnce([pendingAiAssessment]).mockResolvedValue([replacement]);
+        const approval = jest.spyOn(Assessments, 'approveAi');
+        try {
+            renderWithPendingAiAssessment({ isEditing: true });
+            const user = userEvent.setup();
+            await screen.findByText(/AI-generated/i);
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+            const notes = within(aiPanel()).getByPlaceholderText(/Free text notes/);
+            await user.type(notes, ' still needed');
+
+            await act(async () => { window.dispatchEvent(new Event(AGENT_WRITE_EVENT)); });
+            const draft = (await screen.findByText(/Replaced draft/)).closest<HTMLElement>('[data-assessment-id]')!;
+            expect(within(draft).getByPlaceholderText(/Free text notes/)).toHaveValue('ai notes still needed');
+            expect(within(draft).getByRole('button', { name: 'Confirm and approve' })).toBeDisabled();
+            await user.click(within(draft).getByRole('button', { name: 'Cancel changes' }));
+            expect(draft).not.toBeInTheDocument();
+            expect(approval).not.toHaveBeenCalled();
+        } finally {
+            grouped.mockRestore();
+            approval.mockRestore();
+        }
+    });
+
+    test('cancelling an AI review edit discards it and restores the actions', async () => {
+        const approveAiSpy = jest.spyOn(Assessments, 'approveAi');
+
+        renderWithPendingAiAssessment({ isEditing: true });
+        const user = userEvent.setup();
+
+        await screen.findByText(/AI-generated/i);
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+        const notes = within(aiPanel()).getByPlaceholderText(/Free text notes/);
+        await user.clear(notes);
+        await user.type(notes, 'discarded notes');
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Cancel changes' }));
+
+        const panel = aiPanel();
+        expect(within(panel).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+        expect(within(panel).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+        expect(within(panel).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+        expect(within(panel).queryByPlaceholderText(/Free text notes/)).not.toBeInTheDocument();
+        expect(panel).toHaveTextContent('ai notes');
+        expect(panel).not.toHaveTextContent('discarded notes');
+        expect(approveAiSpy).not.toHaveBeenCalled();
+
+        await user.click(within(panel).getByRole('button', { name: 'Edit' }));
+        expect(within(aiPanel()).getByPlaceholderText(/Free text notes/)).toHaveValue('ai notes');
+
+        approveAiSpy.mockRestore();
+    });
+
+    test('confirms before switching pending AI rows with unsaved edits', async () => {
+        const secondAssessment = {
+            ...pendingAiAssessment,
+            id: 'assessment-ai-2',
+            packages: ['other-package@2.0.0'],
+            status_notes: 'other notes',
+        };
+        const listByVulnSpy = jest.spyOn(Assessments, 'listByVuln')
+            .mockResolvedValue([pendingAiAssessment, secondAssessment]);
+        renderWithPendingAiAssessment({
+            isEditing: true,
+            pendingAssessments: [pendingAiAssessment, secondAssessment],
+        });
+        const user = userEvent.setup();
+
+        await waitFor(() => expect(screen.getAllByText(/AI-generated/)).toHaveLength(2));
+        const cards = screen.getAllByText(/AI-generated/).map(
+            title => title.closest<HTMLElement>('[data-assessment-id]'),
+        );
+        expect(cards.map(card => card?.textContent ?? '')).toEqual(
+            expect.arrayContaining([expect.stringContaining('other notes')]),
+        );
+        const firstPanel = document.querySelector<HTMLElement>('[data-assessment-id="assessment-ai-1"]')!;
+        await user.click(within(firstPanel).getByRole('button', { name: 'Edit' }));
+        const firstNotes = within(firstPanel).getByPlaceholderText(/Free text notes/);
+        await user.clear(firstNotes);
+        await user.type(firstNotes, 'unsaved first notes');
+
+        const secondPanel = document.querySelector<HTMLElement>('[data-assessment-id="assessment-ai-2"]')!;
+        expect(secondPanel).toHaveTextContent('other notes');
+        await user.click(within(secondPanel).getByRole('button', { name: 'Edit' }));
+
+        expect(await screen.findByText('Are you sure you want to discard the unsaved AI assessment changes?')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'No, stay' }));
+        expect(within(firstPanel).getByPlaceholderText(/Free text notes/)).toHaveValue('unsaved first notes');
+
+        await user.click(within(secondPanel).getByRole('button', { name: 'Edit' }));
+        await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+        expect(within(secondPanel).getByPlaceholderText(/Free text notes/)).toHaveValue('other notes');
+        expect(screen.queryByDisplayValue('unsaved first notes')).not.toBeInTheDocument();
+
+        listByVulnSpy.mockRestore();
+    });
+
+    test('confirms before exiting edit mode with unsaved AI edits', async () => {
+        renderWithPendingAiAssessment({ isEditing: true });
+        const user = userEvent.setup();
+
+        await screen.findByText(/AI-generated/i);
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+        const notes = within(aiPanel()).getByPlaceholderText(/Free text notes/);
+        await user.clear(notes);
+        await user.type(notes, 'unsaved notes');
+
+        await user.click(screen.getByRole('button', { name: 'Exit editing' }));
+        expect(await screen.findByText('Are you sure you want to discard the unsaved AI assessment changes?')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'No, stay' }));
+        expect(within(aiPanel()).getByPlaceholderText(/Free text notes/)).toHaveValue('unsaved notes');
+
+        await user.click(screen.getByRole('button', { name: 'Exit editing' }));
+        await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+        expect(within(aiPanel()).queryByPlaceholderText(/Free text notes/)).not.toBeInTheDocument();
+        expect(within(aiPanel()).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    });
+
+    test('cannot exit and start another draft before an edited approval completes', async () => {
+        let finish!: (rows: Assessment[]) => void;
+        const approval = jest.spyOn(Assessments, 'approveAi').mockImplementation(
+            () => new Promise(resolve => { finish = resolve; })
+        );
+        try {
+            renderWithPendingAiAssessment({ isEditing: true });
+            const user = userEvent.setup();
+            await screen.findByText(/AI-generated/i);
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+            const exit = screen.getByRole('button', { name: 'Exit editing' });
+            expect(exit).toBeDisabled();
+            await user.click(exit);
+            expect(within(aiPanel()).getByRole('button', { name: 'Approving…' })).toBeVisible();
+            await act(async () => finish([{ ...pendingAiAssessment, origin: 'custom' }]));
+            expect(exit).toBeEnabled();
+        } finally {
+            approval.mockRestore();
+        }
+    });
+
+    test.each(['success', 'failure'])('holds the modal open until approval settles: %s', async outcome => {
+        let finish!: () => void;
+        const approval = jest.spyOn(Assessments, 'approveAi').mockImplementation(() => new Promise((resolve, reject) => {
+            finish = () => outcome === 'success' ? resolve([{ ...pendingAiAssessment, origin: 'custom' }])
+                : reject(new Error('Save failed'));
+        }));
+        const onClose = jest.fn(), onNavigate = jest.fn(), patchVuln = jest.fn();
+        try {
+            renderWithPendingAiAssessment({ isEditing: true, patchVuln, navigation: {
+                currentIndex: 1, vulnerabilities: [vulnerability, vulnerability, vulnerability], onClose, onNavigate,
+            } });
+            const user = userEvent.setup();
+            await screen.findByText(/AI-generated/i);
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+            await user.type(within(aiPanel()).getByPlaceholderText(/Free text notes/), ' revised');
+            await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+            const controls = ['Close', 'Close modal', 'Previous vulnerability', 'Next vulnerability']
+                .map(name => screen.getByRole('button', { name }));
+            for (const control of controls) {
+                expect(control).toBeDisabled();
+                await user.click(control);
+            }
+            await user.keyboard('{Escape}{ArrowLeft}{ArrowRight}');
+            fireEvent.mouseDown(screen.getByTestId('vuln-modal-backdrop'));
+            fireEvent.mouseDown(screen.getByRole('dialog'));
+            expect(screen.queryByRole('button', { name: 'No, stay' })).not.toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+            expect(onNavigate).not.toHaveBeenCalled();
+
+            await act(async () => finish());
+            for (const control of controls) expect(control).toBeEnabled();
+            if (outcome === 'success') {
+                expect(patchVuln).toHaveBeenCalled();
+                await user.click(controls[3]);
+                expect(onNavigate).toHaveBeenCalledWith(2);
+            } else {
+                expect(within(aiPanel()).getByPlaceholderText(/Free text notes/)).toHaveValue('ai notes revised');
+                await user.keyboard('{Escape}');
+                expect(screen.getByRole('button', { name: 'No, stay' })).toBeVisible();
+            }
+        } finally {
+            approval.mockRestore();
+        }
+    });
+
+    test('a failed edited approval keeps the edit and shows the error', async () => {
+        let rejectApproval: (error: Error) => void = () => {};
+        const approveAiSpy = jest.spyOn(Assessments, 'approveAi').mockImplementation(
+            () => new Promise((_, reject) => { rejectApproval = reject; })
+        );
+
+        renderWithPendingAiAssessment({ isEditing: true });
+        const user = userEvent.setup();
+
+        await screen.findByText(/AI-generated/i);
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+        const notes = within(aiPanel()).getByPlaceholderText(/Free text notes/);
+        await user.clear(notes);
+        await user.type(notes, 'edited notes');
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+
+        expect(within(aiPanel()).getByRole('button', { name: 'Approving…' })).toBeDisabled();
+        expect(within(aiPanel()).getByRole('button', { name: 'Cancel changes' })).toBeDisabled();
+        expect(notes).toBeDisabled();
+        await user.type(notes, ' too late');
+        expect(notes).toHaveValue('edited notes');
+
+        await act(async () => { rejectApproval(new Error('Invalid justification')); });
+
+        const panel = aiPanel();
+        expect(within(panel).getByRole('alert')).toHaveTextContent('Failed to approve AI assessment: Invalid justification');
+        expect(notes).toBeEnabled();
+        expect(within(panel).getByPlaceholderText(/Free text notes/)).toHaveValue('edited notes');
+        expect(within(panel).getByRole('button', { name: 'Confirm and approve' })).toBeEnabled();
+        expect(within(panel).getByRole('button', { name: 'Cancel changes' })).toBeEnabled();
+        expect(approveAiSpy).toHaveBeenCalledTimes(1);
+
+        approveAiSpy.mockRestore();
+    });
+
+    test('an edited AI review with an empty message is not approved', async () => {
+        const approveAiSpy = jest.spyOn(Assessments, 'approveAi');
+
+        renderWithPendingAiAssessment({ isEditing: true });
+        const user = userEvent.setup();
+
+        await screen.findByText(/AI-generated/i);
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
+        await user.clear(within(aiPanel()).getByPlaceholderText(/Free text notes/));
+        await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
+
+        expect(within(aiPanel()).getByRole('alert')).toHaveTextContent('The assessment message cannot be empty.');
+        expect(approveAiSpy).not.toHaveBeenCalled();
+
+        approveAiSpy.mockRestore();
     });
 
     test('rejecting a pending AI review calls rejectAi with the assessment id', async () => {
@@ -3563,14 +4178,204 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         simplified_status: 'Pending Assessment',
     };
 
+    type ProviderResponse = { status: number; body: object };
+    const success = (payload: object = updatedVulnPayload): ProviderResponse => ({ status: 200, body: { vulnerabilities: [payload] } });
+    const failure = (body: object = {}): ProviderResponse => ({ status: 503, body });
+    const refreshResponse = (nvd = success(), epss = success(), euvd = success()) =>
+        JSON.stringify({ results: { nvd, epss, euvd } });
+
+    beforeEach(() => {
+        jest.spyOn(Vulnerabilities, 'getDetails').mockResolvedValue({
+            ...vulnerability,
+            texts: updatedVulnPayload.texts,
+            severity: updatedVulnPayload.severity,
+        });
+    });
+
+    afterEach(() => {
+        jest.mocked(Vulnerabilities.getDetails).mockRestore();
+    });
+
+    test.each([
+        { variantId: 'variant-a', projectId: 'project-a', includeOutdated: false },
+        { variantId: undefined, projectId: 'project-a', includeOutdated: false },
+        { variantId: 'variant-a', projectId: 'project-a', includeOutdated: true },
+    ])('refreshes metadata without replacing scoped data ($variantId, historical: $includeOutdated)', async ({
+        variantId, projectId, includeOutdated,
+    }) => {
+        const scopedVuln: Vulnerability = {
+            ...vulnerability,
+            packages: ['scoped@1'],
+            packages_current: ['scoped@1'],
+            packages_current_by_variant: { 'variant-a': ['scoped@1'] },
+            packages_status_by_variant: includeOutdated ? { 'variant-a': ['scoped@1', 'older@1'] } : undefined,
+            variants: ['variant-a'],
+            first_scan_date: '2025-01-01T00:00:00Z',
+            effort: {
+                optimistic: new Iso8601Duration('PT1H'),
+                likely: new Iso8601Duration('PT2H'),
+                pessimistic: new Iso8601Duration('PT3H'),
+            },
+            fix: { state: 'fixed' },
+            status_summary: {
+                counts: { Fixed: 1 }, ordered: [{ status: 'Fixed', count: 1 }],
+                total_assessments: 1, dominant_status: 'Fixed', has_active_status: false,
+            },
+        };
+        const customCvss = {
+            author: 'user', origin: 'custom', variant_id: 'variant-a',
+            severity: 'critical', version: '3.1',
+            vector_string: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+            base_score: 9.8, exploitability_score: 3.9, impact_score: 5.9,
+        };
+        const details: Vulnerability = {
+            ...vulnerability,
+            ...updatedVulnPayload,
+            effort: vulnerability.effort,
+            texts: [{ title: 'description', content: 'Fresh scoped description' }],
+            urls: ['https://example.org/refreshed'],
+            cpes: ['cpe:2.3:a:example:refreshed:*:*:*:*:*:*:*:*'],
+            published: '2026-01-01',
+            nvd_fetched_at: '2026-11-10T12:00:00Z',
+            data_fetched_at: '2026-11-10T12:00:00Z',
+            data_updated_at: '2026-11-10T12:00:00Z',
+            severity: { severity: 'critical', min_score: 8.1, max_score: 9.8, cvss: [customCvss] },
+        };
+        jest.mocked(Vulnerabilities.getDetails).mockResolvedValue(details);
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(async request => ({
+            body: request.url.includes('/refresh?')
+                ? (includeOutdated
+                    ? refreshResponse(success(), { status: 200, body: { vulnerabilities: [], outcome: 'no_record' } })
+                    : refreshResponse())
+                : JSON.stringify([]),
+        }));
+        const patchVuln = jest.fn();
+        const { rerender } = render(<VulnModal vuln={scopedVuln} variantId={variantId} projectId={projectId} includeOutdated={includeOutdated}
+            onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
+
+        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
+        await waitFor(() => expect(patchVuln).toHaveBeenCalledTimes(1));
+        const refreshCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/refresh?'));
+        expect(refreshCalls).toHaveLength(1);
+        const refreshUrl = new URL(String(refreshCalls[0][0]), 'http://localhost');
+        expect(refreshUrl.searchParams.get('project_id')).toBe(projectId);
+        expect(refreshUrl.searchParams.get('variant_id')).toBe(variantId ?? null);
+        if (includeOutdated) {
+            expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId, undefined, undefined, true);
+            expect(screen.getByText('EPSS returned no record.')).toBeInTheDocument();
+        } else {
+            expect(Vulnerabilities.getDetails).toHaveBeenCalledWith(vulnerability.id, variantId, projectId);
+        }
+        const refreshed = patchVuln.mock.calls[0][1](scopedVuln) as Vulnerability;
+        expect(refreshed).toEqual({
+            ...scopedVuln,
+            aliases: details.aliases,
+            related_vulnerabilities: details.related_vulnerabilities,
+            texts: details.texts,
+            urls: details.urls,
+            cpes: details.cpes,
+            published: details.published,
+            nvd_fetched_at: details.nvd_fetched_at,
+            ghsa_fetched_at: undefined,
+            data_fetched_at: details.data_fetched_at,
+            data_updated_at: details.data_updated_at,
+            severity: details.severity,
+            epss: includeOutdated ? scopedVuln.epss : updatedVulnPayload.epss,
+        });
+        rerender(<VulnModal vuln={refreshed} variantId={variantId} projectId={projectId} includeOutdated={includeOutdated}
+            onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
+        expect(screen.getByText('Fresh scoped description')).toBeInTheDocument();
+        expect(screen.getByText(includeOutdated ? 'NVD, ENISA EUVD Updated' : 'Updated')).toBeInTheDocument();
+        expect(screen.queryByText('other-project@2')).not.toBeInTheDocument();
+    });
+
+    test('reports detail reload errors while retaining successful EPSS and EUVD updates', async () => {
+        jest.mocked(Vulnerabilities.getDetails).mockRejectedValue(new Error('HTTP 503'));
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(async request => ({
+            body: request.url.includes('/refresh?') ? refreshResponse() : JSON.stringify([]),
+        }));
+        const patchVuln = jest.fn();
+        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
+            appendCVSS={() => null} patchVuln={patchVuln} />);
+        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
+        expect(await screen.findByText(/Failed to load refreshed vulnerability details: Error: HTTP 503/)).toBeInTheDocument();
+        expect(screen.getByText('EPSS, ENISA EUVD Updated')).toBeInTheDocument();
+        expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+        expect(patchVuln.mock.calls[0][1](vulnerability)).toEqual(expect.objectContaining({
+            texts: vulnerability.texts, severity: vulnerability.severity, epss: updatedVulnPayload.epss,
+        }));
+    });
+
+    test('shows no provider record separately from an individual refresh failure', async () => {
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(async request => ({
+            body: request.url.includes('/refresh?')
+                ? refreshResponse({ status: 200, body: { vulnerabilities: [], outcome: 'no_record' } }, failure(), success())
+                : JSON.stringify([]),
+        }));
+        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
+            appendCVSS={() => null} patchVuln={jest.fn()} />);
+        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
+        expect(await screen.findByText('NVD returned no record.')).toBeInTheDocument();
+        expect(screen.getByText(/EPSS API unavailable/)).toBeInTheDocument();
+        expect(screen.queryByText(/NVD API unavailable/)).not.toBeInTheDocument();
+    });
+
+    test('applies refreshed ENISA EUVD and EU KEV data to the modal', async () => {
+        const euvd = {
+            id: 'EUVD-2010-0001', known_exploited: true, sources: ['CISA'], date_added: '2026-11-01',
+            url: 'https://euvd.enisa.europa.eu/vulnerability/EUVD-2010-0001',
+        };
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(async request => {
+            if (request.url.includes('/refresh?')) return { body: refreshResponse(failure(), success(), success({
+                ...updatedVulnPayload, aliases: [euvd.id], euvd, euvd_fetched_at: '2026-11-11T10:00:00Z',
+            })) };
+            return { body: JSON.stringify([]) };
+        });
+        const patchVuln = jest.fn();
+        const { rerender } = render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
+            appendCVSS={() => null} patchVuln={patchVuln} />);
+        expect(screen.queryByText('EU KEV — Known Exploited')).not.toBeInTheDocument();
+
+        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
+        await waitFor(() => expect(patchVuln).toHaveBeenCalledTimes(1));
+        const refreshed = patchVuln.mock.calls[0][1](vulnerability) as Vulnerability;
+        expect(refreshed).toEqual(expect.objectContaining({
+            aliases: [euvd.id], euvd, euvd_fetched_at: '2026-11-11T10:00:00Z',
+            texts: vulnerability.texts, packages: vulnerability.packages,
+        }));
+        expect(screen.getByText('EPSS, ENISA EUVD Updated')).toBeInTheDocument();
+
+        rerender(<VulnModal vuln={refreshed} onClose={() => {}} appendAssessment={() => {}}
+            appendCVSS={() => null} patchVuln={patchVuln} />);
+        expect(screen.getByRole('link', { name: euvd.id })).toHaveAttribute('href', euvd.url);
+        expect(screen.getByText('EU KEV — Known Exploited')).toBeInTheDocument();
+    });
+
+    test('reports an ENISA EUVD refresh failure while keeping NVD and EPSS updates', async () => {
+        fetchMock.resetMocks();
+        fetchMock.mockResponse(async request => {
+            return { body: request.url.includes('/refresh?')
+                ? refreshResponse(success(), success(), failure()) : JSON.stringify([]) };
+        });
+        render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
+            appendCVSS={() => null} patchVuln={() => {}} />);
+        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
+        expect(await screen.findByText('NVD, EPSS Updated')).toBeInTheDocument();
+        expect(screen.getByText(/ENISA EUVD unavailable/)).toBeInTheDocument();
+    });
+
     test('refresh button renders in header when not readOnly', () => {
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        expect(screen.getByTitle('Refresh from NVD & EPSS')).toBeInTheDocument();
+        expect(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD')).toBeInTheDocument();
     });
 
     test('refresh button is not rendered in readOnly mode', () => {
         render(<VulnModal vuln={vulnerability} readOnly={true} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
-        expect(screen.queryByTitle('Refresh from NVD & EPSS')).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Refresh from NVD, EPSS & ENISA EUVD')).not.toBeInTheDocument();
     });
 
     test('calls patchVuln with updated vulnerability on successful refresh', async () => {
@@ -3579,17 +4384,16 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse());
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledWith(vulnerability.id, expect.objectContaining({ id: vulnerability.id }));
+            expect(patchVuln).toHaveBeenCalledWith(vulnerability.id, expect.any(Function));
         });
     });
 
@@ -3614,18 +4418,17 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse());
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={vulnWithAssessment} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
-            expect(patchVuln).toHaveBeenCalledWith(
-                vulnWithAssessment.id,
+            expect(patchVuln).toHaveBeenCalledWith(vulnWithAssessment.id, expect.any(Function));
+            expect(patchVuln.mock.calls[0][1](vulnWithAssessment)).toEqual(
                 expect.objectContaining({
                     found_by: ['grype', 'osv'],
                     simplified_status: 'Not Affected',
@@ -3643,13 +4446,12 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse());
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
             expect(screen.getByText('Updated')).toBeInTheDocument();
@@ -3662,16 +4464,15 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce('Service Unavailable', { status: 503 }); // nvd-refresh
-        fetchMock.mockResponseOnce('Service Unavailable', { status: 503 }); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse(failure(), failure(), failure()));
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
-            expect(screen.getByText(/NVD.*unavailable.*EPSS API unavailable/i)).toBeInTheDocument();
+            expect(screen.getByText(/NVD.*unavailable.*EPSS API unavailable.*ENISA EUVD unavailable/i)).toBeInTheDocument();
         });
     });
 
@@ -3681,16 +4482,12 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(
-            JSON.stringify({ error: 'rate limited', error_code: 'rate_limited', api_key_configured: false }),
-            { status: 429 }
-        ); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'rate_limited', api_key_configured: false })));
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD rate-limited.*NVD API key/i)).toBeInTheDocument();
@@ -3703,38 +4500,33 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(
-            JSON.stringify({ error: 'rate limited', error_code: 'rate_limited', api_key_configured: true }),
-            { status: 429 }
-        ); // nvd-refresh
-        fetchMock.mockResponseOnce('Service Unavailable', { status: 503 }); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'rate_limited', api_key_configured: true }), failure()));
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD rate-limited.*exhausted/i)).toBeInTheDocument();
         });
     });
 
-    test('single refresh always sends mode "api" to the nvd-refresh endpoint', async () => {
+    test('single refresh sends mode "api" in one refresh request', async () => {
         fetchMock.resetMocks();
         fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse());
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
-            const nvdCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/nvd-refresh'));
+            const nvdCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/refresh?'));
             expect(nvdCall).toBeDefined();
             expect(JSON.parse(String(nvdCall![1]!.body))).toEqual({ mode: 'api' });
         });
@@ -3752,16 +4544,12 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce(
-            JSON.stringify({ error: 'unauthorized', error_code: 'unauthorized' }),
-            { status: 401 }
-        ); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse(failure({ error_code: 'unauthorized' })));
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD API key rejected/i)).toBeInTheDocument();
@@ -3774,13 +4562,12 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows mount fetch
-        fetchMock.mockResponseOnce('Service Unavailable', { status: 503 }); // nvd-refresh
-        fetchMock.mockResponseOnce(JSON.stringify({ vulnerabilities: [updatedVulnPayload] })); // epss-refresh
+        fetchMock.mockResponseOnce(refreshResponse(failure()));
 
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        await user.click(screen.getByTitle('Refresh from NVD & EPSS'));
+        await user.click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD API unavailable/i)).toBeInTheDocument();
@@ -3983,7 +4770,14 @@ describe('Refresh button', () => {
         simplified_status: 'active',
     });
 
-    beforeEach(() => { fetchMock.resetMocks(); });
+    beforeEach(() => {
+        fetchMock.resetMocks();
+        jest.spyOn(Vulnerabilities, 'getDetails').mockImplementation(async id => ({ ...baseVuln, id }));
+    });
+
+    afterEach(() => {
+        jest.mocked(Vulnerabilities.getDetails).mockRestore();
+    });
 
     test('NVD + EPSS refresh success calls patchVuln and shows Updated badge', async () => {
         // Mount fetches
@@ -3991,29 +4785,21 @@ describe('Refresh button', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        // NVD refresh
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: true, status: 200,
-            json: () => Promise.resolve({ vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] }),
-        } as Response));
-        // EPSS refresh
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: true, status: 200,
-            json: () => Promise.resolve({ vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] }),
-        } as Response));
+        const provider = { status: 200, body: { vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] } };
+        fetchMock.mockResponseOnce(JSON.stringify({ results: { nvd: provider, epss: provider, euvd: provider } }));
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
 
         const user = userEvent.setup();
-        const refreshBtn = screen.getByTitle(/Refresh from NVD & EPSS/i);
+        const refreshBtn = screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i);
         await user.click(refreshBtn);
 
         await waitFor(() => {
             expect(patchVuln).toHaveBeenCalledTimes(1);
         });
 
-        // After both NVD and EPSS succeed, "Updated" badge should appear
+        // After NVD, EPSS and EUVD succeed, "Updated" badge should appear
         expect(await screen.findByText('Updated')).toBeInTheDocument();
     });
 
@@ -4022,49 +4808,36 @@ describe('Refresh button', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        // NVD refresh → rate limited
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: false, status: 429,
-            json: () => Promise.resolve({ error: 'rate limited', error_code: 'rate_limited', api_key_configured: false }),
-        } as Response));
-        // EPSS refresh → success
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: true, status: 200,
-            json: () => Promise.resolve({ vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] }),
-        } as Response));
+        fetchMock.mockResponseOnce(JSON.stringify({ results: {
+            nvd: { status: 429, body: { error_code: 'rate_limited', api_key_configured: false } },
+            epss: { status: 200, body: { vulnerabilities: [makeVulnBody('CVE-2010-1234', 0.4)] } },
+            euvd: { status: 503, body: {} },
+        } }));
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
 
         const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from NVD & EPSS/i));
+        await user.click(screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD rate-limited/i)).toBeInTheDocument();
         });
     });
 
-    test('NVD + EPSS both unavailable shows combined error', async () => {
+    test('NVD, EPSS and EUVD all unavailable shows combined error', async () => {
         fetchMock.mockResponseOnce(JSON.stringify({})); // reviews mount fetch
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        // NVD refresh → 503
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: false, status: 503,
-            json: () => Promise.resolve({ error_code: 'unavailable', api_key_configured: true }),
-        } as Response));
-        // EPSS refresh → fail
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: false, status: 503,
-            json: () => Promise.resolve({}),
-        } as Response));
+        const failure = { status: 503, body: {} };
+        fetchMock.mockResponseOnce(JSON.stringify({ results: { nvd: failure, epss: failure, euvd: failure } }));
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={baseVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
 
         const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from NVD & EPSS/i));
+        await user.click(screen.getByTitle(/Refresh from NVD, EPSS & ENISA EUVD/i));
 
         await waitFor(() => {
             expect(screen.getByText(/NVD.*unavailable/i)).toBeInTheDocument();
@@ -4083,16 +4856,9 @@ describe('Refresh button', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        // GHSA refresh
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: true, status: 200,
-            json: () => Promise.resolve({
-                vulnerabilities: [{
-                    ...makeVulnBody('GHSA-abcd-1234-efgh', 0.3),
-                    id: 'GHSA-abcd-1234-efgh',
-                }]
-            }),
-        } as Response));
+        fetchMock.mockResponseOnce(JSON.stringify({ results: { ghsa: { status: 200, body: {
+            vulnerabilities: [makeVulnBody('GHSA-abcd-1234-efgh', 0.3)],
+        } } } }));
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={ghsaVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
@@ -4117,11 +4883,7 @@ describe('Refresh button', () => {
         fetchMock.mockResponseOnce(JSON.stringify([])); // variants
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessments
         fetchMock.mockResponseOnce(JSON.stringify([])); // assessment rows
-        // GHSA refresh → not ok → returns null → triggers error
-        fetchMock.mockImplementationOnce(() => Promise.resolve({
-            ok: false, status: 503,
-            json: () => Promise.resolve({}),
-        } as Response));
+        fetchMock.mockResponseOnce(JSON.stringify({ results: { ghsa: { status: 503, body: {} } } }));
 
         const patchVuln = jest.fn();
         render(<VulnModal vuln={ghsaVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
@@ -4277,7 +5039,12 @@ describe("VulnModal AI review block", () => {
     });
 
     test("keeps a failed AI review deduplicated until its explicit retry saves the review", async () => {
-        resetAgentQueue();
+        __resetAgentQueue();
+        const handlers = new Map<string, (event: MessageEvent) => void>();
+        const restore = __setEventSourceFactory(() => ({
+            addEventListener: (type: string, handler: (event: MessageEvent) => void) => handlers.set(type, handler),
+            close: () => undefined, onerror: null,
+        }) as unknown as EventSource);
         mockReviews({});
         await renderModalWithAssessment({
             id: 'assess-1', origin: 'custom', targets: [{ variant_id: 'v1', package: 'pkgA@1.0.0' }],
@@ -4286,41 +5053,51 @@ describe("VulnModal AI review block", () => {
         const json = (data: unknown, ok = true) => ({
             ok, headers: { get: () => 'application/json' }, json: async () => data,
         }) as unknown as Response;
-        let attempts = 0;
+        const summary = { id: 'c1', title: 'Review assessment assess-1', kind: 'action', profile: null, archived: false,
+            created_at: 1, last_used: 1, message_count: 0, usage: {}, live: null };
+        const request = { id: 'r1', key: 'review:assess-1', kind: 'review', lane: 'action', conversation_id: 'c1',
+            source: 'Vulnerability', title: 'assessment assess-1', detail: '', status: 'failed', position: null,
+            error: 'Review provider unavailable', error_code: 'agent_error', context: null, text: 'Review assess-1' };
+        const publish = (requests: unknown[]) => act(() => handlers.get('queue')?.({
+            data: JSON.stringify({ paused: null, requests, history: [], conversations: [summary] }), lastEventId: '',
+        } as MessageEvent));
+        const posted: string[] = [];
+        let saved = false;
         fetchMock.mockImplementation((input, init) => {
             const path = String(input);
             if (path.endsWith('/api/agent/models')) return Promise.resolve(json({ models: [{ id: 'auto', name: 'Auto' }] }));
-            if (path.endsWith('/api/agent/messages')) {
-                attempts++;
-                return Promise.resolve(attempts === 1 ? json({ error: 'Review provider unavailable' }, false)
-                    : json({ reply: 'Review saved', model: 'auto', usage: {} }));
+            if (path.startsWith('/api/agent/queue')) {
+                posted.push(`${init?.method} ${path}`);
+                return Promise.resolve(path.endsWith('/retry') ? json({ status: 'queued' })
+                    : json({ requests: [{ id: 'r1', key: 'review:assess-1', conversation_id: 'c1' }], skipped: [] }));
             }
             if (path.startsWith('/api/agent')) return Promise.resolve(json({
                 authenticated: true, configured: true, messages: [], model: 'auto', usage: {},
             }));
-            if (path.endsWith('/api/assessments/assess-1/reviews')) return Promise.resolve(json({
-                reviews: attempts >= 2 ? [review] : [],
-            }));
-            if (path.endsWith('/api/assessments/assess-1')) return Promise.resolve(json({
-                id: 'assess-1', vuln_id: baseVulnerability.id, origin: 'custom', status: 'affected',
-                timestamp: '2026-08-06T09:00:00Z', targets: [{ variant_id: 'v1', package: 'pkgA@1.0.0' }],
-            }));
+            if (path.endsWith('/api/assessments/assess-1/reviews')) return Promise.resolve(json({ reviews: saved ? [review] : [] }));
             return serveModal(input, init);
         });
         render(<AgentChat context={{ page: 'vulnerabilities' }} onClose={() => {}} />);
         await userEvent.click(screen.getByRole('button', { name: /Review assessment assess-1 with AI/ }));
+        await waitFor(() => expect(posted).toEqual(['POST /api/agent/queue']));
+        publish([request]);
         expect(await screen.findByRole('alert')).toHaveTextContent('Review provider unavailable');
-        // The failed review keeps its button linked to the paused request instead of queueing a duplicate.
+        // The failed review keeps its button linked to the failed request instead of queueing a duplicate.
         const reviewButton = screen.getByRole('button', { name: 'Review assessment assess-1 with AI (failed)' });
         expect(reviewButton).toHaveTextContent('Failed · view');
-        expect(screen.getByRole('textbox', { name: 'Message the agent' })).toHaveAttribute('placeholder', expect.stringContaining('paused'));
+        expect(screen.getByRole('textbox', { name: 'Message the agent' })).toBeEnabled();
         await userEvent.click(reviewButton);
-        expect(attempts).toBe(1);
+        expect(posted).toHaveLength(1);
         await userEvent.click(screen.getByRole('button', { name: 'Retry failed action' }));
+        expect(posted).toEqual(['POST /api/agent/queue', 'POST /api/agent/queue/requests/r1/retry']);
+        publish([{ ...request, status: 'running', error: null, error_code: null }]);
+        expect(screen.getByRole('button', { name: 'Review assessment assess-1 with AI (running)' })).toBeInTheDocument();
+        saved = true;
+        publish([]);
         await waitFor(() => expect(screen.getByRole('button', { name: 'Review assessment assess-1 with AI' })).toBeEnabled());
-        expect(attempts).toBe(2);
         expect(screen.queryByRole('button', { name: 'Retry failed action' })).not.toBeInTheDocument();
         expect(screen.queryByText('Review provider unavailable')).not.toBeInTheDocument();
+        restore();
     });
 
     test("labels the sole reviewed target of a multi-target assessment", async () => {

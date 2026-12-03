@@ -188,6 +188,16 @@ describe('Maintenance column', () => {
             .get('variant_ids')).toBe('v1,v3');
     });
 
+    test('does not show an active Scorecard result on an outdated package', async () => {
+        api();
+        render(<TablePackages packages={[pkg('request'), { ...pkg('curl'), outdated: true }]}
+            projectId="p1" includeOutdated preferenceScopeKey="health-outdated" />);
+        expect(await screen.findByText('3.2')).toBeInTheDocument();
+        const row = screen.getByText('curl').closest('tr')!;
+        expect(within(row).queryByRole('button', { name: 'View maintenance details for curl' })).not.toBeInTheDocument();
+        expect(within(row).queryByText('9.1')).not.toBeInTheDocument();
+    });
+
     test('without a scope nothing is fetched and the refresh explains why', async () => {
         api();
         render(<TablePackages packages={packages} preferenceScopeKey="health-unscoped" />);

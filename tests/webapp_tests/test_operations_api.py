@@ -179,8 +179,10 @@ def test_deferred_refresh_is_reserved_with_its_scan_batch(client, ids):
     assert refresh["cancellable"] is True
 
 
-def test_scorecard_refresh_keeps_variant_scope_and_uses_its_runner(client, ids):
+def test_scorecard_refresh_keeps_variant_scope_and_finishes_its_run(app, client, ids):
     from src.controllers.refresh_jobs import run_scorecard_refresh
+    from src.helpers.refresh_runs import source_statuses
+    from src.models.refresh_run import RefreshRun
 
     with patch("src.controllers.operation_queue.OperationQueue.submit") as submit:
         response = client.post("/api/operations", json={"jobs": [
@@ -188,7 +190,8 @@ def test_scorecard_refresh_keeps_variant_scope_and_uses_its_runner(client, ids):
         ]})
 
     assert response.status_code == 202
-    operation = response.get_json()["operations"][0]
+    payload = response.get_json()
+    operation = payload["operations"][0]
     assert operation["options"] == {"variant_ids": [ids["variant_a"]], "force": False}
     assert operation["scope"] == {
         "project_id": None,
@@ -196,7 +199,13 @@ def test_scorecard_refresh_keeps_variant_scope_and_uses_its_runner(client, ids):
         "variant_ids": [ids["variant_a"]],
         "variants": [{"variant_id": ids["variant_a"], "project_id": ids["project_id"]}],
     }
-    assert submit.call_args.kwargs["runner"] is run_scorecard_refresh
+    job = submit.call_args.kwargs
+    assert job["runner"] is run_scorecard_refresh
+    with app.app_context(), patch("src.controllers.refresh_jobs._run_scorecard_refresh") as runner:
+        job["runner"](job["ctx"])
+        runner.assert_called_once_with(job["ctx"])
+        assert source_statuses(payload["queue_id"]) == {"scorecard": "complete"}
+        assert _db.session.get(RefreshRun, payload["queue_id"]).finished_at is not None
 
 
 def test_scan_options_are_carried_onto_the_operation(client, ids):

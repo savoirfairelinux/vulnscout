@@ -1,16 +1,23 @@
 # Copyright (C) 2026 Savoir-faire Linux, Inc.
 # SPDX-License-Identifier: GPL-3.0-only
 
+import io
 import os
 import uuid
 import logging
+from datetime import datetime, timezone
 
 from flask import jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..controllers.context import ProjectContextController, VariantContextController
 from ..extensions import db
-from ..helpers.codebase_reference import CodebaseReference, validate_reference
+from ..helpers import context_draft, host_mounts as host_helper
+from ..helpers.datetime_utils import ensure_utc_iso
+from ..helpers.codebase_reference import (
+    ARCHIVE_SUFFIXES, MAX_ENTRIES, MAX_FILE_BYTES, MAX_RESPONSE_BYTES, CodebaseReference, validate_reference,
+)
 from ..helpers.context_io import (
     build_export_document,
     collect_entries,
@@ -18,6 +25,10 @@ from ..helpers.context_io import (
     import_entries,
 )
 from ..helpers.stride_model import StrideValidationError
+from ..controllers import host_mounts
+from ..helpers.host_mounts import HostHelperError, HostHelperUnavailable
+from ..helpers.host_mounts import validate_pattern as validate_mount_pattern
+from ..models.host_mount import MOUNT_FILE_ID_PREFIX, HostMount
 from ..models.project import Project
 from ..models.variant import Variant
 from ..models.variant_context import (
@@ -26,23 +37,222 @@ from ..models.variant_context import (
     default_editor_block,
 )
 from ..routes._scan_helpers import parse_uuid_or_400
+from .agent import _access_error
 
 logger = logging.getLogger(__name__)
 
 
 # Agent-facing variant keys of GET /api/context (besides ``files``).
 _AGENT_VARIANT_KEYS = (
-    "variant_description", "codebase_path", "environment", "threat_model", "risks", "other_info",
+    "variant_description", "environment", "threat_model", "risks", "other_info",
 )
 
 
 # Agent-facing text rendered from the STRIDE model; text writes are rejected.
 _STRIDE_TEXT_KEYS = ("threat_model", "risks")
 STRIDE_TEXT_READ_ONLY = "is generated from the STRIDE model; edit it in the AI Context page"
+SHELL_REQUEST_BYTES = 64 * 1024
 
 
 def _get_cache_dir() -> str:
     return os.getenv("VULNSCOUT_CACHE_DIR", "/cache/vulnscout")
+
+
+def _variant_uuid_or_error(variant_id):
+    """(variant UUID, None) for an existing variant, else (None, error response)."""
+    variant_uuid, err = parse_uuid_or_400(variant_id, 'variant_id')
+    if err or variant_uuid is None:
+        return None, err
+    if Variant.get_by_id(variant_uuid) is None:
+        return None, (jsonify({"error": "Variant not found"}), 404)
+    return variant_uuid, None
+
+
+def _revision(vc) -> str | None:
+    return ensure_utc_iso(vc.updated_at) if vc is not None else None
+
+
+def _draft_dir(vc) -> str:
+    return context_draft.context_dir(_get_cache_dir(), vc.id)
+
+
+def _draft_body(draft: dict, status: str, values, conflicts: list, renumbered: dict, saved_at, revision) -> dict:
+    return {
+        "revision": revision,
+        "source": draft.get("source"), "status": status, "values": values, "conflicts": conflicts,
+        "renumbered": renumbered, "base_updated_at": draft.get("base_updated_at"),
+        "saved_updated_at": saved_at, "created_at": draft.get("created_at"), "updated_at": draft.get("updated_at"),
+    }
+
+
+def _integer(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(request.args.get(name, default))
+    except ValueError as exc:
+        raise ValueError(f"Invalid {name}.") from exc
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}.")
+    return value
+
+
+def _fit_source_page(body: dict, key: str, offset: int = 0) -> dict | None:
+    entries = body[key]
+    reason = "Source response limited to 64 KiB."
+    page = {**body, "truncated": True, "message": " ".join(filter(None, (body.get("message"), reason)))}
+    lo, hi = 1, len(entries)
+    result = None
+    while lo <= hi:
+        n = (lo + hi) // 2
+        candidate = {**page, key: entries[:n]}
+        if key == "files":
+            candidate["next_offset"] = offset + n if offset + n < body["total"] else None
+        if len(jsonify(candidate).get_data()) <= MAX_RESPONSE_BYTES:
+            result = candidate
+            lo = n + 1
+        else:
+            hi = n - 1
+    return result
+
+
+def _browse_reference(file_path: str, name: str, label: str) -> tuple[dict, int]:
+    """List, read or search a stored file or archive as the request's query asks."""
+    try:
+        operation = request.args.get("operation", "list")
+        if request.args.get("position") is not None:
+            raise ValueError("A read position is only supported for mount reads.")
+        pattern = request.args.get("pattern", "*")
+        if len(pattern) > 512:
+            raise ValueError("File pattern must be at most 512 characters.")
+        if request.args.get("folder"):
+            raise ValueError("folder is only supported for listings of attached host folders.")
+        if operation not in ("list", "read", "search"):
+            raise ValueError("Operation must be list, read, or search.")
+        with open(file_path, "rb") as stream, CodebaseReference(stream, name) as reference:
+            if operation == "list":
+                offset = _integer("offset", 0, 0, MAX_ENTRIES)
+                result = reference.list_files(pattern, offset, _integer("limit", 200, 1, 200))
+            elif operation == "read":
+                path = request.args.get("path", "")
+                start = _integer("start_line", 1, 1, 10 * 1024 * 1024)
+                lines = _integer("max_lines", 200, 1, 200)
+                try:
+                    result = reference.read_lines(path, start, lines)
+                except FileNotFoundError as exc:
+                    raise LookupError("Source file not found or excluded.") from exc
+            else:
+                query = request.args.get("query", "")
+                if not query or len(query) > 200:
+                    raise ValueError("Search query must contain 1-200 characters.")
+                result = reference.search(query, pattern, _integer("max_results", 100, 1, 100))
+    except LookupError as exc:
+        return {"error": str(exc)}, 404
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+    except OSError:
+        logger.exception("Could not read stored %s %s", label, file_path)
+        return {"error": f"Stored {label} is unavailable."}, 500
+    return result, 200
+
+
+def _browse_mount(variant_uuid: uuid.UUID, file_id: str) -> tuple[dict, int]:
+    """List or read an attached host folder through the host folder helper."""
+    try:
+        alias = host_mounts.mount_alias(file_id)
+        assert alias is not None
+        operation = request.args.get("operation", "list")
+        pattern = request.args.get("pattern", "*")
+        if len(pattern) > 512:
+            raise ValueError("File pattern must be at most 512 characters.")
+        if operation in ("list", "search"):
+            validate_mount_pattern(pattern)
+        folder = request.args.get("folder", "")
+        if len(folder) > 1024:
+            raise ValueError("folder must be at most 1024 characters.")
+        params: dict
+        if "position" in request.args and operation != "read":
+            raise ValueError("A read position is only supported for read.")
+        if operation == "list":
+            params = {"pattern": pattern, "folder": folder, "offset": _integer("offset", 0, 0, MAX_ENTRIES),
+                      "limit": _integer("limit", 200, 1, 200)}
+        elif operation == "children":
+            params = {"folder": folder, "cursor": request.args.get("cursor", ""),
+                      "limit": _integer("limit", 50, 1, 200)}
+        elif operation == "read":
+            params = {"path": request.args.get("path", ""),
+                      "start_line": _integer("start_line", 1, 1, 10 * 1024 * 1024),
+                      "max_lines": _integer("max_lines", 200, 1, 200)}
+            if "position" in request.args:
+                if folder:
+                    raise ValueError("Use an exact path, not folder, for a positioned read.")
+                params["position"] = request.args["position"]
+        elif operation == "search_file":
+            if folder:
+                raise ValueError("Use an exact path, not folder, for single-file search.")
+            params = {key: request.args.get(key, "") for key in ("path", "query", "cursor")}
+        elif operation == "search":
+            query = request.args.get("query", "")
+            if not query or len(query) > 200:
+                raise ValueError("Search query must contain 1-200 characters.")
+            params = {"query": query, "pattern": pattern, "folder": folder,
+                      "max_results": _integer("max_results", 100, 1, 100)}
+        else:
+            raise ValueError("Unsupported source operation.")
+        result = host_mounts.browse(variant_uuid, alias, operation, params)
+    except LookupError as exc:
+        return {"error": str(exc)}, 404
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
+    except HostHelperUnavailable as exc:
+        return {"error": exc.message, "helper_available": False}, 503
+    except HostHelperError as exc:
+        return {"error": exc.message, "code": exc.code}, exc.http_status
+    body = {"file_id": file_id, "original_name": f"Host folder {alias}", **result}
+    if len(jsonify(body).get_data()) > MAX_RESPONSE_BYTES:
+        if operation in ("list", "search"):
+            key = "files" if operation == "list" else "matches"
+            page = _fit_source_page(body, key, params.get("offset", 0))
+            if page is not None:
+                return page, 200
+        if operation == "read" and "position" not in params and body["content"]:
+            # Fit complete lines first. Only shorten a line if it cannot fit alone.
+            content = body["content"]
+            start = body["start_line"]
+            lines = list(io.StringIO(content))
+            lo, hi = 0, len(lines)
+            while lo < hi:
+                n = (lo + hi + 1) // 2
+                end = start + n - 1
+                page = {**body, "content": "".join(lines[:n]), "end_line": end,
+                        "next_line": end + 1 if end < body["total_lines"] else None}
+                if len(jsonify(page).get_data()) <= MAX_RESPONSE_BYTES:
+                    lo = n
+                else:
+                    hi = n - 1
+            if lo:
+                end = start + lo - 1
+                return {**body, "content": "".join(lines[:lo]), "end_line": end,
+                        "next_line": end + 1 if end < body["total_lines"] else None}, 200
+            body.update(partial_line=True, end_line=start, next_line=start + 1 if start < body["total_lines"] else None)
+            lo, hi = 0, len(lines[0])
+            while lo < hi:
+                n = (lo + hi + 1) // 2
+                body["content"] = lines[0][:n]
+                if len(jsonify(body).get_data()) <= MAX_RESPONSE_BYTES:
+                    lo = n
+                else:
+                    hi = n - 1
+            body["content"] = lines[0][:lo]
+            return body, 200
+        return {"error": "Source response exceeds 64 KB; reduce limit, max_lines or max_results."}, 400
+    return body, 200
+
+
+def _import_name(filename: str) -> str | None:
+    """Base name of an uploaded import source, or None when it is unsafe to store."""
+    name = os.path.basename(filename.replace('\\', '/'))
+    if name in ("", ".", "..") or any(ord(char) < 32 for char in name) or len(name.encode("utf-8")) > 255:
+        return None
+    return name
 
 
 def init_app(app):
@@ -91,6 +301,8 @@ def init_app(app):
             **{key: variant_part.get(key) for key in _AGENT_VARIANT_KEYS},
             "files": variant_part["files"],
             "editor": variant_part["editor"],
+            "mounts": [{"alias": mount.alias, "file_id": mount.file_id}
+                       for mount in HostMount.get_by_variant(variant_uuid)],
         })
 
     @app.route('/api/projects/<project_id>/context', methods=['GET'])
@@ -168,7 +380,6 @@ def init_app(app):
                 vc = VariantContextController.upsert(
                     variant_uuid,
                     variant_description=body.get('variant_description'),
-                    codebase_path=body.get('codebase_path'),
                     environment=body.get('environment'),
                     other_info=body.get('other_info'),
                 )
@@ -177,6 +388,258 @@ def init_app(app):
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 404
         return jsonify(VariantContextController.serialize(vc))
+
+    @app.route('/api/variants/<variant_id>/context/draft', methods=['GET'])
+    def get_context_draft(variant_id):
+        """Return the variant's pending AI threat-model draft against the saved model.
+
+        A draft built on an older saved revision is rebased on read; when the
+        same rows or fields changed on both sides it is reported as a conflict.
+
+        OpenAPI:
+        response 200 ContextDraft Pending draft and its status against the saved model.
+        response 204 empty No pending draft for this variant.
+        response 400 Error Invalid variant identifier.
+        response 404 Error Variant not found.
+        response 500 Error Rebased draft could not be stored.
+        """
+        variant_uuid, err = _variant_uuid_or_error(variant_id)
+        if err:
+            return err
+        vc = VariantContext.get_by_variant(variant_uuid)
+        if vc is None:
+            return "", 204
+        try:
+            with context_draft.lock_for(vc.id):
+                directory = _draft_dir(vc)
+                draft = context_draft.read_draft(directory)
+                revision = context_draft.revision(directory)
+                if draft is None:
+                    return "", 204
+                db.session.refresh(vc)
+                saved_at = _revision(vc)
+                previous = draft.get("renumbered") or {}
+                if draft.get("base_updated_at") == saved_at:
+                    status = "rebased" if draft.get("rebased") else "current"
+                    return jsonify(_draft_body(draft, status, draft["values"], [], previous, saved_at, revision))
+                saved = context_draft.saved_values(vc)
+                values, conflicts, moved = context_draft.rebase(draft["base_values"], saved, draft["values"])
+                renumbered = {old: moved.get(current, current) for old, current in previous.items()}
+                renumbered.update({old: new for old, new in moved.items() if old not in previous.values()})
+                if not conflicts:
+                    draft = {**draft, "base_updated_at": saved_at, "base_values": saved, "values": values,
+                             "renumbered": renumbered, "rebased": True}
+                    context_draft.write_draft(directory, draft, revision=revision)
+                status = "conflict" if conflicts else "rebased"
+                return jsonify(_draft_body(draft, status, values, conflicts, renumbered, saved_at, revision))
+        except OSError:
+            logger.exception("Failed to store the rebased AI context draft")
+            return jsonify({"error": "Failed to store the rebased draft on server"}), 500
+
+    @app.route('/api/variants/<variant_id>/context/draft', methods=['PUT'])
+    def put_context_draft(variant_id):
+        """Store an AI threat-model draft for review; the saved context is unchanged.
+
+        OpenAPI:
+        body ContextDraftUpdate required Draft values and the saved revision they were built on.
+        response 200 ContextDraft Stored draft.
+        response 400 Error Invalid identifier or draft values.
+        response 404 Error Variant not found.
+        response 409 Error The saved context changed since base_updated_at.
+        response 409 Error The import source changed since import_revision.
+        response 500 Error Draft could not be stored.
+        """
+        variant_uuid, err = _variant_uuid_or_error(variant_id)
+        if err:
+            return err
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({
+                "error": "Request body must be a JSON object.", "fields": {"body": "must be an object"},
+            }), 400
+        source = body.get("source")
+        if not isinstance(source, str) or not source.strip() or len(source) > 255:
+            return jsonify({"error": "source must contain 1-255 characters.",
+                            "fields": {"source": "must contain 1-255 characters"}}), 400
+        if "import_revision" in body and (
+                not isinstance(body["import_revision"], str) or not 1 <= len(body["import_revision"]) <= 128):
+            return jsonify({"error": "import_revision must be the revision of the document read."}), 400
+        try:
+            values = context_draft.normalize_values(body.get("values"))
+        except StrideValidationError as exc:
+            return jsonify({"error": str(exc), "fields": exc.fields}), 400
+        vc = VariantContext.get_by_variant(variant_uuid)
+        if body.get("base_updated_at") != _revision(vc):
+            return jsonify({"error": "The variant context changed since base_updated_at; read it again.",
+                            "updated_at": _revision(vc)}), 409
+        try:
+            if vc is None:
+                vc = VariantContext.get_or_create(variant_uuid)
+            directory = _draft_dir(vc)
+            with context_draft.lock_for(vc.id):
+                db.session.refresh(vc)
+                if body.get("base_updated_at") != _revision(vc):
+                    return jsonify({"error": "The variant context changed since base_updated_at; read it again.",
+                                    "updated_at": _revision(vc)}), 409
+                if ("import_revision" in body
+                        and body["import_revision"] != context_draft.import_revision(directory)):
+                    return jsonify({"error": "The import source changed. Start a new import."}), 409
+                previous = context_draft.read_draft(directory) or {}
+                now = ensure_utc_iso(datetime.now(timezone.utc))
+                draft = {
+                    "source": source.strip(), "created_at": previous.get("created_at", now), "updated_at": now,
+                    "base_updated_at": _revision(vc), "base_values": context_draft.saved_values(vc),
+                    "values": values,
+                }
+                context_draft.write_draft(directory, draft)
+                revision = context_draft.revision(directory)
+        except (OSError, SQLAlchemyError):
+            db.session.rollback()
+            logger.exception("Failed to store the AI context draft")
+            return jsonify({"error": "Failed to store the draft on server"}), 500
+        return jsonify(_draft_body(draft, "current", values, [], {}, _revision(vc), revision))
+
+    @app.route('/api/variants/<variant_id>/context/draft', methods=['DELETE'])
+    def delete_context_draft(variant_id):
+        """Discard the variant's AI draft and its import source.
+
+        OpenAPI:
+        body ContextDraftDelete required Revision of the reviewed draft or uploaded import.
+        response 204 empty Draft and import source deleted (or there were none).
+        response 400 Error Invalid variant identifier.
+        response 404 Error Variant not found.
+        response 409 Error A newer draft or import source replaced the reviewed version.
+        response 500 Error Draft could not be deleted.
+        """
+        variant_uuid, err = _variant_uuid_or_error(variant_id)
+        if err:
+            return err
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or "revision" not in body
+                or (body["revision"] is not None and not isinstance(body["revision"], str))):
+            return jsonify({"error": "revision must be the reviewed revision, or null when none existed."}), 400
+        vc = VariantContext.get_by_variant(variant_uuid)
+        if vc is not None:
+            try:
+                with context_draft.lock_for(vc.id):
+                    directory = _draft_dir(vc)
+                    revision = context_draft.revision(directory)
+                    if revision is not None and body["revision"] != revision:
+                        return jsonify({
+                            "error": "The AI draft or import source changed. Reload it before discarding.",
+                        }), 409
+                    context_draft.delete_draft(directory)
+            except OSError:
+                logger.exception("Failed to delete the AI context draft")
+                return jsonify({"error": "Failed to delete the draft on server"}), 500
+        return "", 204
+
+    @app.route('/api/variants/<variant_id>/context/import-source', methods=['POST'])
+    def post_import_source(variant_id):
+        """Store the document the agent drafts a threat model from.
+
+        It is temporary: it is not a codebase reference, replaces any previous
+        import source and AI draft of the variant, and leaves the saved context
+        (and its updated_at) unchanged.
+
+        OpenAPI:
+        body multipart required Document to import.
+        form file binary required A text, Markdown, YAML/JSON or PDF document, or a ZIP/TAR archive of them (10 MB).
+        response 201 ImportSource Stored import source.
+        response 400 Error Invalid identifier, missing or unsafe file name, or unreadable document.
+        response 404 Error Variant not found.
+        response 413 Error Document or multipart request exceeds the upload size limit.
+        response 500 Error File could not be stored.
+        """
+        variant_uuid, err = _variant_uuid_or_error(variant_id)
+        if err:
+            return err
+        request_limit = MAX_FILE_BYTES + 64 * 1024
+        if request.max_content_length is None or request.max_content_length > request_limit:
+            request.max_content_length = request_limit
+        try:
+            file = request.files.get('file')
+        except RequestEntityTooLarge:
+            return jsonify({"error": "Document upload exceeds the request size limit."}), 413
+        if file is None or not file.filename:
+            return jsonify({"error": "No file provided"}), 400
+        name = _import_name(file.filename)
+        if name is None:
+            return jsonify({"error": "Invalid file name."}), 400
+        try:
+            file.stream.seek(0, os.SEEK_END)
+            size = file.stream.tell()
+            file.stream.seek(0)
+            if size > MAX_FILE_BYTES:
+                return jsonify({"error": "Document exceeds the source size limit of 10 MB."}), 413
+            validate_reference(file.stream, name)
+            if not name.lower().endswith(ARCHIVE_SUFFIXES):
+                with CodebaseReference(file.stream, name) as reference:
+                    reference.text(name)
+                file.stream.seek(0)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        try:
+            vc = VariantContext.get_by_variant(variant_uuid) or VariantContext.get_or_create(variant_uuid)
+            directory = _draft_dir(vc)
+            with context_draft.lock_for(vc.id):
+                context_draft.delete_draft(directory)
+                folder = os.path.join(directory, context_draft.IMPORT_DIR)
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, name)
+                file.save(path)
+                size = os.path.getsize(path)
+                revision = context_draft.revision(directory)
+        except (OSError, SQLAlchemyError):
+            db.session.rollback()
+            logger.exception("Failed to store the import source")
+            return jsonify({"error": "Failed to store file on server"}), 500
+        return jsonify({"name": name, "size": size, "revision": revision}), 201
+
+    @app.route('/api/variants/<variant_id>/context/import-source/source', methods=['GET'])
+    def get_import_source(variant_id):
+        """List, read or search the variant's import source.
+
+        OpenAPI:
+        query operation string optional list (default), read, or search.
+        query revision string optional Import revision to read; rejects replacement documents.
+        query path string optional Exact member path for read.
+        query pattern string optional File-path glob for list or search (default *).
+        query offset integer optional List offset (default 0).
+        query limit integer optional List page size, 1-200 (default 200).
+        query start_line integer optional First line for read (default 1).
+        query max_lines integer optional Read line count, 1-200 (default 200).
+        query query string optional Literal case-sensitive search text, required for search.
+        query max_results integer optional Search limit, 1-100 (default 100).
+        response 200 ImportSourceResult Files, line-numbered content (PDF pages marked), or search matches.
+        response 400 Error Invalid parameters or unreadable document.
+        response 404 Error Variant, import source, or member not found.
+        response 409 Error The import source changed since revision.
+        response 500 Error Stored import source is unavailable.
+        """
+        variant_uuid, err = _variant_uuid_or_error(variant_id)
+        if err:
+            return err
+        vc = VariantContext.get_by_variant(variant_uuid)
+        if vc is None:
+            return jsonify({"error": "No import source uploaded."}), 404
+        try:
+            with context_draft.lock_for(vc.id):
+                directory = _draft_dir(vc)
+                revision = context_draft.import_revision(directory)
+                if "revision" in request.args and request.args["revision"] != revision:
+                    return jsonify({"error": "The import source changed. Start a new import."}), 409
+                path = context_draft.import_source_path(directory)
+                if path is None:
+                    return jsonify({"error": "No import source uploaded."}), 404
+                name = os.path.basename(path)
+                body, status = _browse_reference(path, name, "import source")
+        except OSError:
+            logger.exception("Failed to read the import source")
+            return jsonify({"error": "Stored import source is unavailable."}), 500
+        if status != 200:
+            return jsonify(body), status
+        return jsonify({"name": name, "revision": revision, **body})
 
     @app.route('/api/context/export', methods=['GET'])
     def export_context():
@@ -333,29 +796,97 @@ def init_app(app):
 
         return jsonify(cf.to_dict()), 201
 
+    @app.route('/api/variants/<variant_id>/context/shell', methods=['POST'])
+    def run_codebase_shell(variant_id):
+        """Run an isolated shell against a filtered snapshot of one approved host attachment."""
+        if error := _access_error():
+            return error
+        variant_uuid, err = parse_uuid_or_400(variant_id, 'variant_id')
+        if err:
+            return err
+        assert variant_uuid is not None
+        if Variant.get_by_id(variant_uuid) is None:
+            return jsonify(error="Variant not found"), 404
+        limit = SHELL_REQUEST_BYTES
+        if request.max_content_length is not None:
+            limit = min(limit, request.max_content_length)
+        # A terminated WSGI stream can lack Content-Length. Read one extra
+        # byte to distinguish a full valid body from a truncated JSON prefix.
+        request.max_content_length = limit + 1 if request.content_length is None else limit
+        try:
+            if len(request.get_data()) > limit:
+                raise RequestEntityTooLarge()
+        except RequestEntityTooLarge:
+            return jsonify(error="Shell request exceeds the request size limit."), 413
+        try:
+            body = request.get_json(silent=True)
+        except RecursionError:
+            return jsonify(error="Invalid shell request."), 400
+        if not isinstance(body, dict) or set(body) - {"file_id", "folder", "command"}:
+            return jsonify(error="Invalid shell request."), 400
+        file_id, folder, command = body.get("file_id"), body.get("folder", ""), body.get("command")
+        if (not isinstance(file_id, str) or not isinstance(folder, str) or not isinstance(command, str)
+                or not command or len(command) > 4096 or "\x00" in command or len(folder) > 1024):
+            return jsonify(error="Invalid shell source, folder or command."), 400
+        if not file_id.startswith(MOUNT_FILE_ID_PREFIX):
+            return jsonify(error="Shell inspection requires an approved host attachment (mount:<alias>)."), 400
+        try:
+            alias = host_mounts.mount_alias(file_id)
+            assert alias is not None
+            mount = HostMount.get(variant_uuid, alias)
+            if mount is None:
+                return jsonify(error="Attached host folder not found."), 404
+            host_mounts._activate(host_mounts._binding(mount))
+            result = host_helper.call("shell", timeout=60, source="mount", variant_id=str(variant_uuid),
+                                      alias=alias, mount_path=mount.host_path, folder=folder, command=command)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except HostHelperUnavailable as exc:
+            return jsonify(error=exc.message), 503
+        except HostHelperError as exc:
+            return jsonify(error=exc.message, code=exc.code), exc.http_status
+        return jsonify({"file_id": file_id, "folder": folder, **result})
+
     @app.route('/api/variants/<variant_id>/context/files/<file_id>/source', methods=['GET'])
     def get_codebase_source(variant_id, file_id):
-        """List, read or search a variant's uploaded codebase reference.
+        """List or read an upload or a host folder.
+
+        Host folders attached to the variant use file_id=mount:<alias> and are served
+        read-only by the host folder helper.
 
         OpenAPI:
-        query operation string optional list (default), read, or search.
-        query path string optional Exact member path for read.
+        path file_id string required Upload UUID or mount:<alias>.
+        query operation string optional List (default), read, search, children or search_file.
+        query path string optional Exact member path for read or search_file.
+        query position string optional Signed search match position for a bounded mount context read.
+        query query string optional Literal for search or search_file. search_file matches CVE IDs as whole tokens.
         query pattern string optional File-path glob for list or search (default *).
+        query max_results integer optional Search match limit, 1-100 (default 100).
+        query folder string optional Sub-folder for tree listings or legacy mount searches.
+        query cursor string optional Opaque continuation for the same shallow listing or single-file search.
         query offset integer optional List offset (default 0).
         query limit integer optional List page size, 1-200 (default 200).
         query start_line integer optional First line for read (default 1).
         query max_lines integer optional Read line count, 1-200 (default 200).
-        query query string optional Literal case-sensitive search text, required for search.
-        query max_results integer optional Search limit, 1-100 (default 100).
-        response 200 SourceReferenceResult Source files, line-numbered content, or search matches.
+        response 200 SourceReferenceResult Source files or line-numbered content.
         response 400 Error Invalid parameters or unreadable reference.
         response 404 Error Variant, reference, or source member not found.
+        response 409 Error Host folder unavailable.
         response 500 Error Stored reference is unavailable.
+        response 503 Error Host folder helper is not running.
+        response 504 Error Host folder helper response timed out; lookup incomplete.
         """
         variant_uuid, err = parse_uuid_or_400(variant_id, 'variant_id')
         if err:
             return err
         assert variant_uuid is not None
+        if file_id.startswith(MOUNT_FILE_ID_PREFIX):
+            if error := _access_error():
+                return error
+            if Variant.get_by_id(variant_uuid) is None:
+                return jsonify(error="Variant not found"), 404
+            body, status = _browse_mount(variant_uuid, file_id)
+            return jsonify(body), status
         file_uuid, err = parse_uuid_or_400(file_id, 'file_id')
         if err:
             return err
@@ -367,46 +898,10 @@ def init_app(app):
         if cf is None:
             return jsonify(error="File not found"), 404
 
-        def integer(name, default, minimum, maximum):
-            try:
-                value = int(request.args.get(name, default))
-            except ValueError as exc:
-                raise ValueError(f"Invalid {name}.") from exc
-            if not minimum <= value <= maximum:
-                raise ValueError(f"{name} must be between {minimum} and {maximum}.")
-            return value
-
-        try:
-            operation = request.args.get("operation", "list")
-            pattern = request.args.get("pattern", "*")
-            if len(pattern) > 512:
-                raise ValueError("File pattern must be at most 512 characters.")
-            with open(cf.file_path, "rb") as stream, CodebaseReference(stream, cf.original_name) as reference:
-                if operation == "list":
-                    result = reference.list_files(
-                        pattern, integer("offset", 0, 0, 5000), integer("limit", 200, 1, 200),
-                    )
-                elif operation == "read":
-                    result = reference.read_lines(
-                        request.args.get("path", ""),
-                        integer("start_line", 1, 1, 10 * 1024 * 1024),
-                        integer("max_lines", 200, 1, 200),
-                    )
-                elif operation == "search":
-                    query = request.args.get("query", "")
-                    if not query or len(query) > 200:
-                        raise ValueError("Search query must contain 1-200 characters.")
-                    result = reference.search(query, pattern, integer("max_results", 100, 1, 100))
-                else:
-                    raise ValueError("Operation must be list, read, or search.")
-        except LookupError as exc:
-            return jsonify(error=str(exc)), 404
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-        except OSError:
-            logger.exception("Could not read stored codebase reference %s", file_id)
-            return jsonify(error="Stored codebase reference is unavailable."), 500
-        return jsonify({"file_id": file_id, "original_name": cf.original_name, **result})
+        body, status = _browse_reference(cf.file_path, cf.original_name, "codebase reference")
+        if status != 200:
+            return jsonify(body), status
+        return jsonify({"file_id": file_id, "original_name": cf.original_name, **body})
 
     @app.route('/api/variants/<variant_id>/context/files/<file_id>', methods=['DELETE'])
     def delete_context_file(variant_id, file_id):

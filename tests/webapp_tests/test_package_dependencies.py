@@ -175,7 +175,7 @@ def _import_grouping_documents(tmp_path, variant, documents):
 
 def _import_legacy_components(tmp_path, variant, documents, monkeypatch):
     with monkeypatch.context() as patch:
-        patch.setattr('src.helpers.jsonld_storage.consolidate_jsonld_packages', lambda session: False)
+        patch.setattr('src.helpers.jsonld_storage.consolidate_jsonld_packages', lambda session, **kwargs: False)
         return _import_grouping_documents(tmp_path, variant, documents)
 
 
@@ -202,6 +202,80 @@ def test_real_zephyr_compiler_metadata_survives_ingestion_and_api(app, tmp_path)
     db.session.expire_all()
     stored = SBOMDocument.get_by_scan(scan_id)[0].build_targets
     assert next(item for item in stored if item['id'] == target['id'])['languages'] == target['languages']
+
+
+def test_postgresql_jsonld_import_locks_variant_before_scan_document_rows(postgres_app, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+    from queue import Queue
+    from threading import Event
+    from time import monotonic, sleep
+
+    from src.bin import cmd_process
+    from src.extensions import batch_session
+    from src.models import scan as scan_model
+
+    with postgres_app.app_context():
+        engine = db.engine
+        project = Project.create('jsonld-lock')
+        variant = Variant.create('default', project.id)
+        scan_id = Scan.create('Synthetic JSON-LD scan', variant.id).id
+        for name, content in _grouping_documents().items():
+            path = tmp_path / f'{name}.jsonld'
+            path.write_text(json.dumps(content))
+            SBOMDocument.create(str(path), path.name, scan_id, format='spdx')
+
+    staged, release = Event(), Event()
+    importer_pid, deleter_pid = Queue(), Queue()
+    record_groups = cmd_process.record_jsonld_groups
+
+    def stage_group_changes(*args):
+        record_groups(*args)
+        db.session.flush()
+        assert any(document.jsonld_groups for document in SBOMDocument.get_by_scan(scan_id))
+        staged.set()
+        assert release.wait(8)
+
+    def import_documents():
+        with postgres_app.app_context(), batch_session():
+            importer_pid.put(db.session.scalar(text('SELECT pg_backend_pid()')))
+            read_inputs(ControllersCache(), scan_id)
+
+    def delete_scan():
+        with postgres_app.app_context():
+            deleter_pid.put(db.session.scalar(text('SELECT pg_backend_pid()')))
+            Scan.get_by_id(scan_id).delete()
+
+    monkeypatch.setattr(cmd_process, 'record_jsonld_groups', stage_group_changes)
+    # Prior SQLite fixtures can enable the process-wide SQLite write lock.
+    monkeypatch.setattr(scan_model, 'write_lock', nullcontext)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        importing = workers.submit(import_documents)
+        try:
+            assert staged.wait(5)
+            deleting = workers.submit(delete_scan)
+            importer = importer_pid.get(timeout=5)
+            deleter = deleter_pid.get(timeout=5)
+            deadline = monotonic() + 5
+            with engine.connect().execution_options(isolation_level='AUTOCOMMIT') as connection:
+                while True:
+                    query, blockers = connection.execute(text(
+                        'SELECT query, pg_blocking_pids(pid) FROM pg_stat_activity WHERE pid = :pid'
+                    ), {'pid': deleter}).one()
+                    if importer in blockers:
+                        assert query.startswith('SELECT variants.id'), query
+                        break
+                    assert not deleting.done()
+                    assert monotonic() < deadline, 'Scan deletion did not wait for import'
+                    sleep(0.01)
+        finally:
+            release.set()
+        importing.result()
+        deleting.result()
+
+    with postgres_app.app_context():
+        assert Scan.get_by_id(scan_id) is None
+        assert not SBOMDocument.get_by_scan(scan_id)
 
 
 @pytest.mark.parametrize('reverse', [False, True])
@@ -1288,7 +1362,12 @@ def test_grype_results_use_the_stored_parent_without_alias_translation(app, tmp_
     }]}
     results_path = tmp_path / 'grype.json'
     results_path.write_text(json.dumps(grype_data))
-    _filter_grype_matches(Mock(options={}), str(results_path), {('mbedtls', '4.1.1')})
+    sbom_path = tmp_path / 'sbom.json'
+    sbom_path.write_text(json.dumps({'components': [{
+        'name': 'mbedtls', 'group': 'trustedfirmware', 'version': '4.1.1',
+        'purl': 'pkg:github/mbed-tls/mbedtls@v4.1.1',
+    }]}))
+    _filter_grype_matches(Mock(options={}), str(results_path), str(sbom_path))
     assert json.loads(results_path.read_text()) == grype_data
     GrypeVulns(controllers).load_from_dict(grype_data)
     db.session.commit()
@@ -1380,12 +1459,10 @@ def test_cli_scanners_use_only_active_variant_identifiers(app, tmp_path, monkeyp
     global_purls, global_cpes = set(component.purl), set(component.cpe)
     revision = ('b' if selected == 'first' else 'c') * 40
     expected_purls = {
-        purls[selected], 'pkg:generic/mbedtls',
-        f'pkg:generic/mbedtls-deps@{revision}', f'pkg:generic/mbedtls-sources@{revision}',
+        purls[selected], 'pkg:generic/mbedtls', f'pkg:generic/mbedtls-sources@{revision}',
     }
     expected_cpes = {
         cpes[selected], 'cpe:2.3:a:*:mbedtls:*:*:*:*:*:*:*:*',
-        f'cpe:2.3:a:*:mbedtls-deps:{revision}:*:*:*:*:*:*:*',
         f'cpe:2.3:a:*:mbedtls-sources:{revision}:*:*:*:*:*:*:*',
     }
     queued, error = resolve_active_packages(variants[selected].id)
@@ -2579,9 +2656,14 @@ def _scan_edges(scan_id):
 
 
 def _exported_spdx2_edges(document):
+    from src.views.fast_spdx import spdx2_dependency_edge
+
     names = {package['SPDXID']: package['name'] for package in document['packages']}
-    return sorted((names[relation['spdxElementId']], names[relation['relatedSpdxElement']])
-                  for relation in document['relationships'] if relation['relationshipType'] == 'DEPENDS_ON')
+    return sorted((names[edge[0]], names[edge[1]])
+                  for relation in document['relationships']
+                  if (edge := spdx2_dependency_edge(
+                      relation['spdxElementId'], relation['relationshipType'], relation['relatedSpdxElement'],
+                  )) is not None)
 
 
 def _exported_spdx3_edges(document):
@@ -2630,12 +2712,14 @@ def test_scoped_spdx_export_import_cycles_preserve_cross_document_dependencies(
             exported = json.loads(exporter.output_as_json())
             assert _exported_spdx2_edges(exported) == [('app', 'lib'), ('app', 'util')]
             xml = ElementTree.fromstring(exporter.output_as_xml())
-            assert [relation.findtext('relationshipType') for relation in xml.findall('relationships')].count(
-                'DEPENDS_ON') == 2
+            assert {relation.findtext('relationshipType') for relation in xml.findall('relationships')} >= {
+                'BUILD_DEPENDENCY_OF', 'RUNTIME_DEPENDENCY_OF',
+            }
         else:
             exported = json.loads(SPDX3(controllers).output_as_json())
             assert _exported_spdx3_edges(exported) == [('app', 'lib'), ('app', 'util')]
-            assert len([item for item in exported['@graph'] if item.get('relationshipType') == 'dependsOn']) == 1
+            assert sorted(item['scope'] for item in exported['@graph']
+                          if item.get('type') == 'LifecycleScopedRelationship') == ['build', 'runtime']
         path = tmp_path / f'cycle-{index}.spdx.json'
         path.write_text(json.dumps(exported))
         scan_id = Scan.create('SBOM', variant_id).id

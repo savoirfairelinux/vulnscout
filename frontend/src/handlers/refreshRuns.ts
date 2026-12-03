@@ -5,7 +5,7 @@ export type RefreshScope = { project_id?: string; variant_id?: string };
 export type RefreshCoverage = {
     source: string;
     vuln_id: string;
-    status: 'pending' | 'complete' | 'failed' | 'skipped' | 'cancelled';
+    status: 'pending' | 'complete' | 'no_record' | 'failed' | 'skipped' | 'cancelled';
     error: string | null;
 };
 export type RefreshChange = {
@@ -22,13 +22,20 @@ export type RefreshChange = {
 export type RefreshRunMetadata = {
     run_id: string;
     scope: { project_id: string | null; variant_id: string | null };
+    refresh_type?: 'full' | 'individual' | 'unknown';
     sources: string[];
     source_status: Record<string, 'pending' | 'complete' | 'incomplete'>;
     started_at: string;
     finished_at: string | null;
     status: 'running' | 'complete' | 'incomplete';
-    summary: { total_changes: number; changed_vulnerabilities: number; first_enrichments: number };
+    summary: {
+        refreshed_vulnerabilities?: number; no_record_vulnerabilities?: number;
+        total_changes: number; changed_vulnerabilities: number; first_enrichments: number;
+    };
 };
+export const incompleteSources = (run: RefreshRunMetadata): string[] =>
+    Object.keys(run.source_status).filter(source => run.source_status[source] === 'incomplete');
+
 export type RefreshRun = RefreshRunMetadata & {
     coverage: RefreshCoverage[];
     changes: RefreshChange[];
@@ -51,6 +58,7 @@ export type RefreshFilters = RefreshScope & {
     change_type?: 'addition' | 'modification' | 'removal';
     limit?: number;
     offset?: number;
+    hide_individual?: boolean;
 };
 
 async function get<T>(path: string, filters: RefreshFilters, signal?: AbortSignal): Promise<T | null> {
@@ -68,6 +76,8 @@ const RefreshRuns = {
     latest: (filters: RefreshFilters, signal?: AbortSignal) => get<RefreshRun>('/latest', filters, signal),
     detail: (runId: string, filters: RefreshFilters, signal?: AbortSignal) =>
         get<RefreshRun>(`/${encodeURIComponent(runId)}`, filters, signal),
+    metadata: (runId: string, filters: RefreshFilters, signal?: AbortSignal) =>
+        get<RefreshRunMetadata>(`/${encodeURIComponent(runId)}/metadata`, filters, signal),
     list: (filters: RefreshFilters, signal?: AbortSignal) => get<RefreshRunList>('', filters, signal),
 };
 

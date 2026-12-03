@@ -1,7 +1,6 @@
 import type {
-    MergedContext, Rating, StrideModel, SystemFields, VariantDraft,
+    MergedContext, Rating, StrideModel, VariantDraft,
 } from '../handlers/context';
-import { splitCodebasePaths } from '../handlers/context';
 
 export const STRIDE_CATEGORIES: readonly {
     key: string; label: string; letter: 'S' | 'T' | 'R' | 'I' | 'D' | 'E';
@@ -23,8 +22,6 @@ export const RATING_OPTIONS: readonly {
     { value: 'high', label: 'High' },
 ];
 
-const SYSTEM_KEYS: (keyof SystemFields)[] = ['scope', 'actors', 'entry_points', 'trust_boundaries'];
-
 export function emptyStrideModel(): StrideModel {
     return { components: [], interactions: [], threats: [], risks: [] };
 }
@@ -34,8 +31,6 @@ export function emptyDraft(): VariantDraft {
         variant_description: '',
         environment: '',
         other_info: '',
-        codebase_source: 'references',
-        codebase_paths: [],
         system: { scope: '', actors: '', entry_points: '', trust_boundaries: '' },
         stride: emptyStrideModel(),
     };
@@ -56,8 +51,6 @@ export function draftFromContext(ctx: MergedContext): VariantDraft {
         variant_description: ctx.variant_description ?? '',
         environment: ctx.environment ?? '',
         other_info: ctx.other_info ?? '',
-        codebase_source: editor.codebase_source,
-        codebase_paths: splitCodebasePaths(editor.codebase_path),
         system: {
             scope: editor.system.scope ?? '',
             actors: editor.system.actors ?? '',
@@ -92,17 +85,6 @@ export function isReferenced(model: StrideModel, id: string): boolean {
 }
 
 const hasText = (value: string): boolean => value.trim() !== '';
-
-/** Mirrors the server: whether the STRIDE threat model renders to non-empty text. */
-export function hasThreatModel(draft: VariantDraft): boolean {
-    const { components, interactions, threats } = draft.stride;
-    return (
-        SYSTEM_KEYS.some(key => hasText(draft.system[key])) ||
-        components.length > 0 ||
-        interactions.length > 0 ||
-        threats.length > 0
-    );
-}
 
 /** Field path -> message for every blank required STRIDE field (paths match the server's). */
 export function requiredFieldErrors(model: StrideModel): Record<string, string> {
