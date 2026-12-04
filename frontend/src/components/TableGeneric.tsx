@@ -667,6 +667,7 @@ function TableGeneric<DataType> ({
                     setPagination({ pageIndex: 0, pageSize: Number(e.target.value) })
                     updateSelected({})
                 }}
+                aria-label="Results per page"
                 className="bg-slate-700 text-white border border-slate-500 rounded px-2 py-1"
                 >
                 {paginationSizes.map(size => (

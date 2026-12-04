@@ -42,10 +42,10 @@ describe('TimeEstimateEditor component', () => {
     const onSave = jest.fn();
     render(<TimeEstimateEditor actualEstimate={{}} onSaveTimeEstimation={onSave} />);
 
-    // Find the help button by its class
-    const helpButton = document.querySelector('button.hover\\:text-blue-400') as HTMLElement;
-    expect(helpButton).toBeInTheDocument();
+    const helpButton = screen.getByRole('button', { name: 'Estimated efforts help' });
+    expect(helpButton).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(helpButton);
+    expect(helpButton).toHaveAttribute('aria-expanded', 'true');
 
     expect(screen.getByText(/We follow the same time scale as Gitlab/i)).toBeInTheDocument();
   });

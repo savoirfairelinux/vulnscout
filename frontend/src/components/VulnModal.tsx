@@ -1742,7 +1742,7 @@ type PendingAiEditTransition =
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="transition-colors hover:text-blue-400"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center transition-colors hover:text-blue-400"
                 >
                     <FontAwesomeIcon icon={faBook} size="lg" />
                 </a>
@@ -1775,7 +1775,6 @@ type PendingAiEditTransition =
                     onClick={() => { setIsEditing(true); openAgentChat(); }}
                     type="button"
                     aria-label={`Open agent chat for ${vuln.id}`}
-                    aria-controls="agent-panel"
                     title="Open agent chat"
                     className="rounded-lg border border-cyan-500 px-3 py-2 text-sm font-medium text-cyan-200 transition-colors hover:bg-cyan-900/40"
                 >
@@ -2034,7 +2033,7 @@ type PendingAiEditTransition =
                             <h3 className="font-bold mb-2">Links</h3>
                             <ul className="max-h-64 overflow-y-auto bg-gray-800 p-2 px-4 rounded-lg">
                                 {vuln.urls.map(url => (
-                                    <li key={encodeURIComponent(url)} className="truncate"><a className="underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
+                                    <li key={encodeURIComponent(url)}><a className="block truncate leading-[24px] underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
                                 ))}
                             </ul>
                         </div>
@@ -2047,7 +2046,7 @@ type PendingAiEditTransition =
                                         aria-label="About affected CPEs"
                                         type="button"
                                         data-cpe-hint
-                                        className="text-sky-300 hover:text-sky-100 transition-colors"
+                                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-sky-300 hover:text-sky-100 transition-colors"
                                         onClick={() => setShowCpeHint(current => !current)}
                                     >
                                         <FontAwesomeIcon icon={faCircleQuestion} />
@@ -2057,7 +2056,7 @@ type PendingAiEditTransition =
                                         aria-label={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
                                         title={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
                                         type="button"
-                                        className="text-sky-300 hover:text-sky-100 transition-colors"
+                                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-sky-300 hover:text-sky-100 transition-colors"
                                         onClick={() => setShowCpeList(current => !current)}
                                     >
                                         <FontAwesomeIcon className={showCpeList ? "rotate-180 transition-transform" : "transition-transform"} icon={faChevronDown} />

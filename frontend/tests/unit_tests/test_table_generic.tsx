@@ -204,6 +204,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     );
 
     const user = userEvent.setup();
+    expect(screen.getByRole('combobox', { name: 'Results per page' })).toBeInTheDocument();
 
     // Move to page 3 (index 2) to later verify reset
     const nextBtn = await screen.findByRole('button', { name: /next/i });

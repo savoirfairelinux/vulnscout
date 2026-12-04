@@ -809,7 +809,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     aria-label="shortcut helper"
                     title="View keyboard shortcuts"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                     onClick={() => setShowShortcutHelper(!showShortcutHelper)}
                 >
                     <FontAwesomeIcon icon={faCircleQuestion} />
@@ -820,7 +820,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                 >
                     <FontAwesomeIcon icon={faBook} />
                 </a>

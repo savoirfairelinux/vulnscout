@@ -431,25 +431,25 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
 
                     {/* Mode selector — exclusive choice */}
                     <div role="radiogroup" aria-label="Variant mode" className="flex flex-col gap-1.5 mb-3">
-                        <label className="flex items-center gap-2 text-sm cursor-pointer">
+                        <label className="flex min-h-[24px] items-center gap-2 text-sm cursor-pointer">
                             <input
                                 type="radio"
                                 name="variant-mode"
                                 value="select"
                                 checked={mode === 'select'}
                                 onChange={() => setMode('select')}
-                                className="accent-cyan-400 shrink-0"
+                                className="h-[16px] w-[16px] accent-cyan-400 shrink-0"
                             />
                             <span className="font-semibold">Select Variants</span>
                         </label>
-                        <label className="flex items-center gap-2 text-sm cursor-pointer">
+                        <label className="flex min-h-[24px] items-center gap-2 text-sm cursor-pointer">
                             <input
                                 type="radio"
                                 name="variant-mode"
                                 value="compare"
                                 checked={mode === 'compare'}
                                 onChange={() => setMode('compare')}
-                                className="accent-cyan-400 shrink-0"
+                                className="h-[16px] w-[16px] accent-cyan-400 shrink-0"
                             />
                             <span className="font-semibold">Compare variants</span>
                         </label>
@@ -479,7 +479,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                     <span className="text-xs text-cyan-300">No variants available</span>
                                 )}
                                 {variants.map(v => (
-                                    <label key={v.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                                    <label key={v.id} className="flex min-h-[24px] items-center gap-2 text-sm cursor-pointer">
                                         <input
                                             type="checkbox"
                                             checked={selectedVariantIds.includes(v.id)}
@@ -490,7 +490,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                                         : prev.filter(id => id !== v.id)
                                                 );
                                             }}
-                                            className="accent-cyan-400 shrink-0"
+                                            className="h-[16px] w-[16px] accent-cyan-400 shrink-0"
                                         />
                                         <span className="truncate">{v.name}</span>
                                     </label>
@@ -510,14 +510,14 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                     { value: 'difference', symbol: 'Exclusion', desc: 'Only present in compared variant' },
                                     { value: 'intersection', symbol: 'Intersection', desc: 'common to both variants' },
                                 ] as { value: 'difference' | 'intersection'; symbol: string; desc: string }[]).map(op => (
-                                    <label key={op.value} className="flex items-center gap-2 text-sm cursor-pointer">
+                                    <label key={op.value} className="flex min-h-[24px] items-center gap-2 text-sm cursor-pointer">
                                         <input
                                             type="radio"
                                             name="compare-operation"
                                             value={op.value}
                                             checked={compareOperation === op.value}
                                             onChange={() => setCompareOperation(op.value)}
-                                            className="accent-cyan-400 shrink-0"
+                                            className="h-[16px] w-[16px] accent-cyan-400 shrink-0"
                                         />
                                         <span className="font-mono text-xs">{op.symbol}</span>
                                         <span className="text-xs text-cyan-300">— {op.desc}</span>

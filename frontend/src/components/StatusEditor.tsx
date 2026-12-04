@@ -490,6 +490,7 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                     onChange={(event) => setStatus(event.target.value)}
                     className="p-1 px-2 bg-gray-800 mr-4"
                     name="new_assessment_status"
+                    aria-label="Status"
                 >
                     <option value="under_investigation">Pending Assessment</option>
                     <option value="affected">Affected / exploitable</option>

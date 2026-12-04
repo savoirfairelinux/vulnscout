@@ -421,7 +421,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                                 {describeChange(change.field, change.before, change.after) && <p className="mt-1 text-gray-400">{describeChange(change.field, change.before, change.after)}</p>}
                             </td>
                             {[change.before, change.after].map((value, valueIndex) => <td key={valueIndex} className="px-3 py-2 align-top">
-                                <pre className="min-w-48 max-w-sm max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-800 p-2 [overflow-wrap:anywhere]">{valueText(change.field, value)}</pre>
+                                <pre tabIndex={0} className="min-w-48 max-w-sm max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-800 p-2 [overflow-wrap:anywhere]">{valueText(change.field, value)}</pre>
                             </td>)}
                             <td className="px-3 py-2 align-top"><time dateTime={change.changed_at}>{formatDate(change.changed_at)}</time></td>
                             <td className="px-3 py-2 align-top"><ul aria-label="Relevant packages" className="space-y-1">
