@@ -1251,6 +1251,20 @@ describe('Review — rendering columns and tabs', () => {
         expect(screen.getByText('4h')).toBeInTheDocument();
     });
 
+    test('has one page heading and marks the selected list', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')], { te: TIME_ESTIMATES });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        await screen.findByTitle('Edit assessment');
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Review' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Assessments' })).toHaveAttribute('aria-pressed', 'true');
+
+        await user.click(screen.getByRole('button', { name: 'Time Estimates' }));
+        expect(screen.getByRole('button', { name: 'Time Estimates' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Assessments' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
     test('shows the time-estimates empty state', async () => {
         mockNetwork([makeAssessment('a1', 'v1')], { te: [] });
         render(<Review projectId="proj1" />);
