@@ -228,7 +228,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                         <div
                             className={`relative p-4 bg-white dark:bg-neutral-700 rounded-lg shadow-sm border ${runId === item.run_id ? 'border-cyan-600 ring-1 ring-cyan-600' : 'border-gray-100 dark:border-neutral-600'}`}>
                             <div className="flex flex-wrap items-center gap-2 mb-1">
-                                <h2 className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                                <h2 className="text-sm font-semibold text-gray-500 dark:text-neutral-300">
                                     <time dateTime={item.started_at}>{formatDate(item.started_at)}</time>
                                     <span className="sr-only"> · {item.sources.map(sourceLabel).join(', ')}</span>
                                 </h2>
@@ -265,7 +265,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                                     ? <p className="text-cyan-600 dark:text-cyan-400">Refresh in progress · only committed changes are counted.</p>
                                     : item.status === 'incomplete'
                                         ? <p className="text-amber-700 dark:text-amber-300">{coverageWarning(item)} Open the result’s Coverage tab for details.</p>
-                                        : <p className="text-neutral-500 dark:text-neutral-400">Refresh complete · view the result for coverage and before/after values.</p>}
+                                        : <p className="text-neutral-500 dark:text-neutral-300">Refresh complete · view the result for coverage and before/after values.</p>}
                             </div>
                         </div>
                     </div>

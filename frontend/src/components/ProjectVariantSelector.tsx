@@ -387,7 +387,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     <span className="font-bold text-sm max-w-[160px] truncate">
                         {appliedProject || 'Select Project'}
                     </span>
-                    <span className="text-xs font-normal opacity-75 max-w-[160px] truncate">
+                    <span className="text-xs font-normal text-cyan-100 max-w-[160px] truncate">
                         {appliedLabel || (appliedProject ? 'All variants' : 'No variant')}
                     </span>
                 </div>
@@ -600,7 +600,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     <button
                         onClick={handleApply}
                         disabled={applyDisabled}
-                        className="w-full py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors duration-150"
+                        className="w-full py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors duration-150"
                         type="button"
                     >
                         Apply

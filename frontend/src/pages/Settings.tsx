@@ -789,7 +789,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
 
             <div className="my-3 border-t border-slate-700" />
             <div className="flex items-center justify-between px-3 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Projects</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Projects</span>
             </div>
 
             <div className="space-y-1">
@@ -900,7 +900,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                           inputAriaLabel="New variant name"
                           submitAriaLabel="Create variant"
                           placeholder="New variant name"
-                          buttonClassName="mt-1 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-1.5 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                          buttonClassName="mt-1 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-1.5 text-left text-xs italic text-slate-400 transition-colors hover:border-sky-500 hover:text-sky-400"
                           className="mt-1"
                         >
                           <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
@@ -918,7 +918,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 inputAriaLabel="New project name"
                 submitAriaLabel="Create project"
                 placeholder="New project name"
-                buttonClassName="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-2 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                buttonClassName="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-2 text-left text-xs italic text-slate-400 transition-colors hover:border-sky-500 hover:text-sky-400"
                 className="mt-2"
               >
                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
@@ -947,7 +947,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
           ) : (
           <>
           <header className="border-b border-slate-700 pb-4">
-            <p className="text-xs font-medium text-slate-500">
+            <p className="text-xs font-medium text-slate-400">
               {crumbs.map((crumb, index) => (
                 <span key={index}>
                   {index > 0 && " / "}

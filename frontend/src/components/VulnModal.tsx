@@ -1808,7 +1808,7 @@ type PendingAiEditTransition =
                     <button onClick={() => navigateTo(currentIndex + 1)} disabled={!canNavigateNext} type="button" aria-label="Next vulnerability" className="rounded-lg border border-gray-600 bg-gray-800 px-5 py-2.5 text-sm font-medium text-gray-400 hover:bg-gray-700 hover:text-white focus:outline-none focus:ring-4 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
                         <FontAwesomeIcon icon={faChevronRight} className="ml-2 h-3 w-3" />
                     </button>
-                    {navigationInfo && <span className="px-3 text-sm text-gray-400" id="navigation-info">{navigationInfo}</span>}
+                    {navigationInfo && <span className="px-3 text-sm text-gray-300" id="navigation-info">{navigationInfo}</span>}
                 </div>
             ) : <div />}
             <ModalButton
@@ -1910,7 +1910,7 @@ type PendingAiEditTransition =
                                                 href={vuln.euvd.url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="text-blue-400 hover:underline"
+                                                className="text-blue-300 hover:underline"
                                             >
                                                 <code>{vuln.euvd.id}</code>
                                             </a>

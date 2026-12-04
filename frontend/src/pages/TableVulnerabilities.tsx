@@ -944,7 +944,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             cell: info => {
                 const assessments = info.getValue();
                 if (!assessments || assessments.length === 0) {
-                    return <div className="flex items-center justify-center h-full text-center text-gray-400">No assessment</div>;
+                    return <div className="flex items-center justify-center h-full text-center text-gray-300">No assessment</div>;
                 }
 
                 // Find the most recent update time across all assessments
@@ -1018,8 +1018,8 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     // otherwise prompt the user to refresh the vulnerability data.
                     const refreshed = Boolean(info.row.original.nvd_fetched_at || info.row.original.ghsa_fetched_at);
                     return refreshed
-                        ? <div className="flex items-center justify-center h-full text-center text-gray-400">—</div>
-                        : <div className="flex items-center justify-center h-full text-center text-gray-400">Requires Refresh Vulnerability Data</div>;
+                        ? <div className="flex items-center justify-center h-full text-center text-gray-300">—</div>
+                        : <div className="flex items-center justify-center h-full text-center text-gray-300">Requires Refresh Vulnerability Data</div>;
                 }
                 const publishedDate = new Date(published);
                 const formattedDate = publishedDate.toLocaleDateString(undefined, {
@@ -1055,7 +1055,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             cell: info => {
                 const scanDate = info.getValue();
                 if (!scanDate) {
-                    return <div className="flex items-center justify-center h-full text-center text-gray-400">Unknown</div>;
+                    return <div className="flex items-center justify-center h-full text-center text-gray-300">Unknown</div>;
                 }
                 const date = new Date(scanDate);
                 const formattedDate = date.toLocaleDateString(undefined, {
@@ -1094,7 +1094,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             HintAriaLabel: 'Last Fetched helper',
             cell: info => {
                 const val = info.getValue();
-                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-400">Never</div>;
+                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-300">Never</div>;
                 const date = new Date(val);
                 const formattedDate = date.toLocaleDateString(undefined, {
                     year: 'numeric',
@@ -1128,7 +1128,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             HintAriaLabel: 'Last Updated helper',
             cell: info => {
                 const val = info.getValue();
-                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-400">Never</div>;
+                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-300">Never</div>;
                 const date = new Date(val);
                 const formattedDate = date.toLocaleDateString(undefined, {
                     year: 'numeric',
@@ -1218,7 +1218,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 const refreshed = Boolean(info.row.original.euvd_fetched_at);
                 return refreshed
                     ? <div className="flex items-center justify-center h-full text-center text-gray-500">—</div>
-                    : <div className="flex items-center justify-center h-full text-center text-gray-400">Requires Refresh Vulnerability Data</div>;
+                    : <div className="flex items-center justify-center h-full text-center text-gray-300">Requires Refresh Vulnerability Data</div>;
             },
             sortingFn: (rowA, rowB) => {
                 const a = rowA.original.euvd?.known_exploited ? 1 : 0;

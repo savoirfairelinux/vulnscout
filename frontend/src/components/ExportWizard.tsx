@@ -322,7 +322,7 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
             headerContent={
                 <ol className={`${embedded ? "mt-3" : "mt-4"} grid ${activeSteps.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-3 text-xs`}>
                     {activeSteps.map((currentStep, index) => (
-                        <li key={currentStep} aria-current={index === stepIndex ? "step" : undefined} className={index <= stepIndex ? "text-cyan-300" : "text-neutral-500"}>
+                        <li key={currentStep} aria-current={index === stepIndex ? "step" : undefined} className={index <= stepIndex ? "text-cyan-300" : "text-neutral-400"}>
                             <span aria-hidden="true" className="mr-1 font-semibold">{index + 1}.</span>{stepLabels[currentStep]}
                         </li>
                     ))}
@@ -338,7 +338,7 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
                     </div>
                         : project ? <>
                     <p className="mt-1 text-sm text-neutral-400">Choose the variants to export from <span className="font-semibold text-white">{project.name}</span>.</p>
-                    <p className="mt-1 text-xs text-neutral-500">Use the project selector in the navigation bar to export another project.</p>
+                    <p className="mt-1 text-xs text-neutral-400">Use the project selector in the navigation bar to export another project.</p>
                     <div className="mt-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                         <div className="flex items-center justify-between gap-3">
                             <h4 id={`${ids}-variants`} className="text-sm font-semibold text-white">Variants ({selectedVariantIds.size} of {variants.length} selected)</h4>

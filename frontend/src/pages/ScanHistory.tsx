@@ -72,9 +72,9 @@ type ChangeTone = 'total' | 'added' | 'removed' | 'upgraded' | 'neutral';
 const CHANGE_TEXT_CLASSES: Record<ChangeTone, string> = {
     total: 'text-cyan-600 dark:text-cyan-400',
     added: 'text-green-600 dark:text-green-400',
-    removed: 'text-red-600 dark:text-red-400',
+    removed: 'text-red-600 dark:text-red-300',
     upgraded: 'text-yellow-600 dark:text-yellow-400',
-    neutral: 'text-neutral-500 dark:text-neutral-400',
+    neutral: 'text-neutral-500 dark:text-neutral-300',
 };
 
 // Big highlighted number + muted label, used in the "Current result" summary.
@@ -1758,7 +1758,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
         </div>
     ) : (
         <div className="mt-1.5 flex items-center gap-2 group/desc min-w-0 flex-1">
-            <span className="text-sm text-neutral-400 dark:text-neutral-400 italic flex-1 min-w-0 break-words">
+            <span className="text-sm text-neutral-500 dark:text-neutral-300 italic flex-1 min-w-0 break-words">
                 {scan.description ?? ''}
             </span>
             <button
@@ -1831,7 +1831,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                     </div>
 
                     <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                        <time className="text-sm font-semibold text-gray-500 dark:text-neutral-300">
                             {formatDate(steps[0].timestamp)}
                         </time>
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
@@ -1855,7 +1855,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
 
                     <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
                         {latest.project_name
-                            ? <><span className="text-neutral-500 dark:text-neutral-400">{latest.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{latest.variant_name ?? latest.variant_id}</span></>
+                            ? <><span className="text-neutral-500 dark:text-neutral-300">{latest.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{latest.variant_name ?? latest.variant_id}</span></>
                             : <span>{latest.variant_name ?? latest.variant_id}</span>
                         }
                     </p>
@@ -2035,7 +2035,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                 onClick={() => setShowScc(v => !v)}
                 className={[
                     "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showScc ? "bg-sky-600 text-white" : "bg-sky-900/60 text-sky-400 line-through",
+                    showScc ? "bg-sky-700 text-white" : "bg-sky-900/60 text-sky-400 line-through",
                 ].join(' ')}
                 title={showScc ? "sbom-cve-check scans visible" : "sbom-cve-check scans hidden"}
             >
@@ -2306,7 +2306,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                 </div>
                                 {/* Row 1: timestamp + scan type badge */}
                                 <div className="flex items-center gap-2 mb-1">
-                                    <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                                    <time className="text-sm font-semibold text-gray-500 dark:text-neutral-300">
                                         {formatDate(scan.timestamp)}
                                     </time>
                                     {(scan.scan_type || 'sbom') === 'tool' && scan.scan_source === 'osv' ? (
@@ -2371,7 +2371,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                 {/* Project / Variant */}
                                 <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
                                     {scan.project_name
-                                        ? <><span className="text-neutral-500 dark:text-neutral-400">{scan.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{scan.variant_name ?? scan.variant_id}</span></>
+                                        ? <><span className="text-neutral-500 dark:text-neutral-300">{scan.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{scan.variant_name ?? scan.variant_id}</span></>
                                         : <span>{scan.variant_name ?? scan.variant_id}</span>
                                     }
                                 </p>

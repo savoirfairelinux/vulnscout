@@ -361,7 +361,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 HintAriaLabel: 'Recorded files helper',
                 cell: info => {
                     const pkg = info.row.original;
-                    if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400">Not in active scan</div>;
+                    if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300">Not in active scan</div>;
                     if (pkg.source_file_count == null) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-500"
                         title="Reimport the original SPDX SBOMs to record file evidence">—</div>;
                     return <button type="button" onClick={() => setSelectedSourcePackage(pkg.id)}
@@ -378,14 +378,14 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 cell: info => {
                     const counts = info.row.original.dependencyCount;
                     // Dependency data covers active scans only.
-                    if (info.row.original.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                         title="Dependencies are only available for packages of active scans">Not in active scan</div>;
-                    if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                         title="Its SBOM was imported before dependency support; import it again to record relationships">Not recorded</div>;
                     const countText = counts ? `Deps: ${counts.in} / Req by: ${counts.out}` : 'Loading…';
                     const countTitle = "Deps: direct dependencies of this package. Req by: packages that directly depend on this package.";
                     if (dependencyError || !counts || (counts.in === 0 && counts.out === 0)) {
-                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                             title={countTitle}>{dependencyError ? 'Unavailable' : countText}</div>;
                     }
                     return <button type="button"

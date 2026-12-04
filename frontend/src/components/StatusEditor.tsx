@@ -544,7 +544,7 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
             <button
                 onClick={addAssessment}
                 type="button"
-                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center"
+                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
             >Add assessment</button>
         </>}
         {aiMode && onAssessWithAi && <div>
