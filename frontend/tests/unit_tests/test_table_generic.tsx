@@ -125,9 +125,9 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     await user.click(nextBtn); // move to page index 2
     await user.click(nextBtn); // move to page index 3 (now page 6 button should be visible)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^6$/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 6' })).toBeInTheDocument();
     });
-    const page6Btn = screen.getByRole('button', { name: /^6$/ });
+    const page6Btn = screen.getByRole('button', { name: 'Page 6' });
     await user.click(page6Btn);
     await waitFor(() => {
       expect(screen.getByText(/251-300 \/ 600/)).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
       <TableGeneric columns={columns} data={DATA.slice(0, count)} tableHeight="auto" clampPageOnFilter />
     );
     const { rerender } = render(table(150));
-    await userEvent.setup().click(screen.getByRole('button', { name: '3' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Page 3' }));
 
     rerender(table(110));
     expect(screen.getByText('101-110 / 110')).toBeInTheDocument();
@@ -782,5 +782,30 @@ describe('TableGeneric filteredData stability (blink regression)', () => {
     await waitFor(() => expect(third).toHaveAttribute('tabindex', '0'));
     expect(openThird).toHaveFocus();
     expect(openThird).not.toHaveAttribute('tabindex');
+  });
+
+  test('names the table and headers, sorts from the keyboard and announces results', async () => {
+    const announcer = document.createElement('div');
+    announcer.id = 'status-announcer';
+    document.body.appendChild(announcer);
+    const hinted = [{ ...columns[0], HintText: 'About IDs', HintAriaLabel: 'ID help' }, columns[1]];
+    render(<TableGeneric caption="Rows" columns={hinted} data={makeData(120)} tableHeight="auto" />);
+
+    expect(screen.getByRole('table', { name: 'Rows' })).toBeInTheDocument();
+    // The help button does not become part of the column name.
+    const idHeader = screen.getByRole('columnheader', { name: 'ID' });
+    expect(screen.getByRole('button', { name: 'ID help' })).toBeInTheDocument();
+
+    const sortById = screen.getByRole('button', { name: 'Sort by ID' });
+    expect(idHeader).not.toHaveAttribute('aria-sort');
+    sortById.focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(idHeader).toHaveAttribute('aria-sort', 'ascending');
+    await waitFor(() => expect(announcer).toHaveTextContent('Sorted by ID, ascending. Rows: 1–50 of 120'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(announcer).toHaveTextContent('Rows: 51–100 of 120'));
+    announcer.remove();
   });
 });

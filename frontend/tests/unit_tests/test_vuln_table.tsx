@@ -1120,7 +1120,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const severityBtn = await screen.getByRole('button', { name: /severity/i });
+        const severityBtn = await screen.getByRole('button', { name: /^severity$/i });
         expect(severityBtn).toBeInTheDocument();
         await user.click(severityBtn);
 
@@ -1140,7 +1140,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const severityBtn = await screen.getByRole('button', { name: /severity/i });
+        const severityBtn = await screen.getByRole('button', { name: /^severity$/i });
         expect(severityBtn).toBeInTheDocument();
         await user.click(severityBtn);
 
@@ -1176,7 +1176,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const severityBtn = await screen.getByRole('button', { name: /severity/i });
+        const severityBtn = await screen.getByRole('button', { name: /^severity$/i });
         expect(severityBtn).toBeInTheDocument();
         await user.click(severityBtn);
 
@@ -3655,7 +3655,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         const user = userEvent.setup();
 
         // Open the Severity filter dropdown, then click the "by score" checkbox
-        await user.click(screen.getByRole('button', { name: /severity/i }));
+        await user.click(screen.getByRole('button', { name: /^severity$/i }));
         const byScoreCheckbox = await screen.findByRole('checkbox', { name: /by score/i });
         await user.click(byScoreCheckbox);
 

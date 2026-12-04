@@ -1919,6 +1919,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
 
         <div className="min-h-[300px] flex-1">
         <TableGeneric
+                caption="Vulnerabilities"
             persistenceKey={preferenceKey}
             fuseKeys={fuseKeys}
             forAllValues={(vuln) => (showingOutdated
