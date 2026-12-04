@@ -4,7 +4,7 @@ import type { Assessment } from "../handlers/assessments";
 import Assessments from "../handlers/assessments";
 import type { RefreshProgressView } from "../handlers/operationStore";
 import { createColumnHelper, SortingFn, RowSelectionState, Row, Table } from '@tanstack/react-table'
-import { useMemo, useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, useSyncExternalStore, useId } from "react";
 import SeverityTag from "../components/SeverityTag";
 import { SEVERITY_ORDER, getStatusSortIndex, getTopStatusSummaryLabel, getVulnerabilityStatusSummary } from "../handlers/vulnerabilities";
 import TableGeneric from "../components/TableGeneric";
@@ -128,6 +128,15 @@ const descriptionSearchTerms = (rawSearch: string): string[] => {
     return [...new Set(terms)];
 };
 
+// Escape closes a filter panel and returns focus to the button that opened it.
+function closeOnEscape(event: React.KeyboardEvent, open: boolean, setOpen: (open: boolean) => void, buttonRef: React.RefObject<HTMLButtonElement>) {
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    buttonRef.current?.focus();
+}
+
 type PublishedDateFilterProps = {
     filterType: string;
     dateValue: string;
@@ -150,6 +159,8 @@ function PublishedDateFilter({
 }: Readonly<PublishedDateFilterProps>) {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const panelId = useId();
 
     // Disabled only while NVD is actively syncing, or when there is no
     // published-date data at all (neither from NVD nor any other scan).
@@ -157,7 +168,7 @@ function PublishedDateFilter({
     const isDisabled = (nvdProgress?.in_progress ?? false) || (!nvdReady && !hasAnyPublishedDate);
     const hasActiveFilter = filterType !== '' && (dateValue || daysValue || (dateFrom && dateTo));
 
-    useDismissablePopover(isOpen, dropdownRef, () => setIsOpen(false));
+    useDismissablePopover(isOpen, dropdownRef, () => setIsOpen(false), { closeOnEscape: false });
 
     const clearFilters = () => {
         setFilterType('');
@@ -168,8 +179,12 @@ function PublishedDateFilter({
     };
 
     return (
-        <div ref={dropdownRef} className="ml-4 relative inline-block text-left">
+        <div ref={dropdownRef} className="ml-4 relative inline-block text-left" onKeyDown={event => closeOnEscape(event, isOpen, setIsOpen, buttonRef)}>
             <button
+                ref={buttonRef}
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? panelId : undefined}
                 onClick={() => !isDisabled && setIsOpen(!isOpen)}
                 disabled={isDisabled}
                 className={`py-1 px-2 rounded flex items-center gap-1 ${
@@ -184,12 +199,12 @@ function PublishedDateFilter({
                     : 'Filter by published date'}
             >
                 Published Date
-                {hasActiveFilter && <span className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>}
+                {hasActiveFilter && <span aria-hidden="true" className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>}
                 <FontAwesomeIcon icon={faCaretDown} />
             </button>
 
             {isOpen && (
-                <div className="absolute mt-1 w-72 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50">
+                <div id={panelId} className="absolute mt-1 w-72 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50">
                     <div className="p-3 space-y-3">
                         <div>
                             <label htmlFor="published-date-filter-type" className="block text-sm font-semibold mb-1">Filter Type:</label>
@@ -1578,7 +1593,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
 
     useDismissablePopover(showShortcutHelper, [shortcutButtonRef, shortcutDropdownRef], () => setShowShortcutHelper(false));
     useDismissablePopover(showSearchHelper, [searchHelperButtonRef, searchHelperDropdownRef], () => setShowSearchHelper(false));
-    useDismissablePopover(showMoreFilters, moreFiltersRef, () => setShowMoreFilters(false));
+    useDismissablePopover(showMoreFilters, moreFiltersRef, () => setShowMoreFilters(false), { closeOnEscape: false });
+    const moreFiltersButtonRef = useRef<HTMLButtonElement>(null);
+    const moreFiltersPanelId = useId();
 
 
 
@@ -1720,8 +1737,12 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             />
 
             {/* More Filters dropdown — EPSS Range, Attack Vector, First Scan Date */}
-            <div ref={moreFiltersRef} className="ml-1 relative inline-block text-left">
+            <div ref={moreFiltersRef} className="ml-1 relative inline-block text-left" onKeyDown={event => closeOnEscape(event, showMoreFilters, setShowMoreFilters, moreFiltersButtonRef)}>
                 <button
+                    ref={moreFiltersButtonRef}
+                    type="button"
+                    aria-expanded={showMoreFilters}
+                    aria-controls={showMoreFilters ? moreFiltersPanelId : undefined}
                     onClick={() => setShowMoreFilters(!showMoreFilters)}
                     className={`py-1 px-2 rounded flex items-center gap-1 ${
                         showMoreFilters ? 'bg-sky-950' : 'bg-sky-900 hover:bg-sky-950'
@@ -1731,13 +1752,13 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <FontAwesomeIcon icon={faFilter} />
                     More
                     {(showCustomEpssFilter || selectedAttackVectors.length > 0 || selectedFirstScanDates.length > 0 || aiSuggestionFilter !== 'any') && (
-                        <span className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>
+                        <span aria-hidden="true" className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>
                     )}
                     <FontAwesomeIcon icon={faCaretDown} />
                 </button>
 
                 {showMoreFilters && (
-                    <div className="absolute mt-1 w-80 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50 max-h-[70vh] overflow-y-auto">
+                    <div id={moreFiltersPanelId} className="absolute mt-1 w-80 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50 max-h-[70vh] overflow-y-auto">
                         <div className="p-3 space-y-4">
 
                             {/* EPSS Range Filter */}
