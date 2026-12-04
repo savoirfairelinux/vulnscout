@@ -64,7 +64,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: 'Show hint for value' }));
+    await user.click(screen.getByRole('button', { name: 'value help' }));
 
     expect(screen.getByRole('tooltip')).toHaveTextContent('The numeric value reported for this row.');
     expect(screen.getAllByRole('cell')[0]).toHaveTextContent('0');

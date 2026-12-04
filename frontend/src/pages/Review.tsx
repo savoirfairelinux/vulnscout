@@ -1777,7 +1777,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 <div className="relative">
                     <button
                         ref={searchHelperButtonRef}
-                        aria-label="search syntax helper"
+                        aria-label="Search syntax help"
                         title="View search syntax"
                         type="button"
                         className="text-white hover:text-blue-300 transition-colors"
@@ -1860,7 +1860,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 <div className="ml-auto flex items-center gap-2 relative">
                     <button
                         ref={shortcutButtonRef}
-                        aria-label="shortcut helper"
+                        aria-label="Keyboard shortcuts help"
                         title="View keyboard shortcuts"
                         type="button"
                         className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"

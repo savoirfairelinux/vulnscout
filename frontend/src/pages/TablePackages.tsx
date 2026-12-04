@@ -358,7 +358,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     May include source code, patches, licenses, configuration files, and SPDX 2 binaries/outputs;
                     not necessarily a complete source inventory.
                 </p>,
-                HintAriaLabel: 'Recorded files helper',
+                HintAriaLabel: 'Recorded files help',
                 cell: info => {
                     const pkg = info.row.original;
                     if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300">Not in active scan</div>;
@@ -430,7 +430,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>CPE identifiers are used to match packages with vulnerability records.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package CPE helper',
+                HintAriaLabel: 'Package CPE help',
                 cell: info => {
                     const cpeList = info.getValue();
                     if (!cpeList || cpeList.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
@@ -457,7 +457,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>PURLs identify packages across package managers and ecosystems.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package PURL helper',
+                HintAriaLabel: 'Package PURL help',
                 cell: info => {
                     const purls = info.getValue();
                     if (!purls || purls.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
@@ -484,7 +484,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>Supplier information comes from the SBOM package metadata.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Supplier helper',
+                HintAriaLabel: 'Package Supplier help',
                 cell: info => {
                     const supplier = info.getValue();
                     if (!supplier) return (
@@ -554,7 +554,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>Use this information to trace where package information originated.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Sources helper',
+                HintAriaLabel: 'Package Sources help',
                 cell: info => (
                     <div className="flex items-center justify-center h-full text-center">
                         {info.getValue()?.map(formatSourceName).join(', ')}
@@ -591,10 +591,12 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>It then redirects you to the Vulnerabilities tab to display the matching vulnerabilities.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Actions helper',
+                HintAriaLabel: 'Package Actions help',
                 cell: info => (
                     <div className="flex items-center justify-center h-full">
                         <button
+                            type="button"
+                            aria-label={`Show vulnerabilities for ${info.row.original.name} ${info.row.original.version}`.trim()}
                             className="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg"
                             onClick={() => {
                                 const { id, inventoryVariantIds } = info.getValue();
@@ -650,6 +652,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
     }, [filteredPackages, showDependencyColumn, dependencyCounts, compilerPackages]);
 
     return (<>
+        <h1 className="sr-only">SBOM</h1>
         {selectedSourcePackage && <Suspense fallback={<div role="status">Loading recorded files...</div>}>
             <SourceFileModal variantId={variantId} projectId={projectId} variantIds={variantIds}
                 compareVariantId={compareVariantId} operation={operation} dataRevision={dataRevision}
@@ -689,7 +692,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="relative">
                 <button
                     ref={searchHelperButtonRef}
-                    aria-label="search syntax helper"
+                    aria-label="Search syntax help"
                     title="View search syntax"
                     type="button"
                     className="text-white hover:text-blue-300 transition-colors"
@@ -731,7 +734,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="relative">
                 <button
                     ref={matchConditionHelperButtonRef}
-                    aria-label="match condition help"
+                    aria-label="Match condition help"
                     aria-expanded={showMatchConditionHelper}
                     aria-controls="match-condition-help"
                     title="View match condition help"
@@ -804,7 +807,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="ml-auto flex items-center gap-2 relative">
                 <button
                     ref={shortcutButtonRef}
-                    aria-label="shortcut helper"
+                    aria-label="Keyboard shortcuts help"
                     title="View keyboard shortcuts"
                     type="button"
                     className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"

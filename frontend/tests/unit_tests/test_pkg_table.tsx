@@ -129,6 +129,14 @@ describe('Packages Table', () => {
         return getDOMRect(500, 500)
     }
 
+    test('has a page heading and names each row action after its package', async () => {
+        render(<TablePackages packages={packages} />);
+
+        expect(screen.getByRole('heading', { level: 1, name: 'SBOM' })).toBeTruthy();
+        expect(screen.getByRole('table', { name: 'Packages' })).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Show vulnerabilities for aaabbbccc 1.0.0' })).toBeTruthy();
+    });
+
     test('shows scoped built and workspace badges while ordinary packages remain unlabelled', async () => {
         render(<TablePackages packages={[
             { ...packages[0], component_types: ['built'] },
@@ -255,7 +263,7 @@ describe('Packages Table', () => {
         await user.click(revisionText);
         expect(copy).not.toHaveBeenCalled();
         expect(screen.queryByText('Copied')).toBeNull();
-        await user.click(row.getByRole('button', { name: 'Show Vulnerabilities' }));
+        await user.click(row.getByRole('button', { name: /^Show vulnerabilities for / }));
         expect(showVulns).toHaveBeenCalledWith(pkg.id, undefined, undefined);
         copy.mockRestore();
     });
@@ -1128,18 +1136,18 @@ describe('Packages Table', () => {
         expect(cpeId2).toBeTruthy();
     });
 
-    test('shortcut helper icon is visible', async () => {
+    test('Keyboard shortcuts help icon is visible', async () => {
         render(<TablePackages packages={packages} />);
 
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         expect(helperBtn).toBeTruthy();
     });
 
-    test('shortcut helper shows keyboard shortcuts content', async () => {
+    test('Keyboard shortcuts help shows keyboard shortcuts content', async () => {
         render(<TablePackages packages={packages} />);
 
         const user = userEvent.setup();
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Keyboard Shortcuts')).toBeTruthy();
@@ -1151,11 +1159,11 @@ describe('Packages Table', () => {
         expect(screen.getByText('Navigate to first/last table row')).toBeTruthy();
     });
 
-    test('search syntax helper is visible and shows syntax content when clicked', async () => {
+    test('Search syntax help is visible and shows syntax content when clicked', async () => {
         render(<TablePackages packages={packages} />);
 
         const user = userEvent.setup();
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         expect(helperBtn).toBeTruthy();
 
         await user.click(helperBtn);
@@ -1465,12 +1473,12 @@ describe('Packages Table', () => {
         expect(docCheckbox).toBeTruthy();
     });
 
-    test('clicking outside shortcut helper dropdown closes it', async () => {
+    test('clicking outside Keyboard shortcuts help dropdown closes it', async () => {
         render(<TablePackages packages={packages} />);
         const user = userEvent.setup();
 
-        // Open the shortcut helper
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        // Open the Keyboard shortcuts help
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         // Verify it opened
@@ -1485,12 +1493,12 @@ describe('Packages Table', () => {
         });
     });
 
-    test('clicking outside search syntax helper closes it', async () => {
+    test('clicking outside Search syntax help closes it', async () => {
         render(<TablePackages packages={packages} />);
         const user = userEvent.setup();
 
-        // Open the search syntax helper
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        // Open the Search syntax help
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Search Syntax')).toBeTruthy();

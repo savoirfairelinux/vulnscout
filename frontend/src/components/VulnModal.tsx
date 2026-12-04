@@ -1724,7 +1724,7 @@ type PendingAiEditTransition =
         <>
             <div className="relative flex items-center gap-2 px-2 py-2">
                 <HelpPopover
-                    ariaLabel="shortcut helper"
+                    ariaLabel="Keyboard shortcuts help"
                     title="View keyboard shortcuts"
                     heading="Keyboard Shortcuts"
                     open={showShortcutHelper}

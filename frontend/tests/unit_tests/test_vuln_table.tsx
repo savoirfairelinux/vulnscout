@@ -292,6 +292,18 @@ describe('Vulnerability Table', () => {
         fetchMock.resetMocks();
     });
 
+    test('has a page heading and names each row control after its vulnerability', async () => {
+        render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Vulnerabilities' })).toBeInTheDocument();
+        expect(screen.getByRole('table', { name: 'Vulnerabilities' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'CVE-2010-1234' })).toHaveAttribute('type', 'button');
+        expect(screen.getByRole('checkbox', { name: 'Select CVE-2010-1234' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Edit CVE-2010-1234' })).toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: 'Select all vulnerabilities on this page' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'EU KEV help' })).toBeInTheDocument();
+    });
+
     test('render headers with empty array', async () => {
         // ARRANGE
         render(<TableVulnerabilities vulnerabilities={[]} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
@@ -434,7 +446,7 @@ describe('Vulnerability Table', () => {
         const user = userEvent.setup();
 
         // ACT - Check default visible columns
-        const id_col = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const id_col = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
         const severity_col = await screen.getByRole('cell', {name: /low/});
         const epss_col = await screen.getByRole('cell', {name: /35\.68%/});
         const packages_col = await screen.getByRole('cell', {name: /aaabbbccc@1\.0\.0/i});
@@ -621,10 +633,10 @@ describe('Vulnerability Table', () => {
 
         // Allow the applied filter to render.
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         }, { timeout: 2000 });
 
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln_xyz).toBeInTheDocument();
     })
 
@@ -639,10 +651,10 @@ describe('Vulnerability Table', () => {
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         }, { timeout: 2000 });
 
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln_xyz).toBeInTheDocument();
     })
 
@@ -657,10 +669,10 @@ describe('Vulnerability Table', () => {
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         }, { timeout: 2000 });
 
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln_xyz).toBeInTheDocument();
     })
 
@@ -676,11 +688,11 @@ describe('Vulnerability Table', () => {
 
         // Better use waitFor for a combined check instead of using waitForElementToBeRemoved in sequence, because the items are filtered out after the user.type() is completed, which may lead to the success of the first check and failure of the rest.
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).toBeNull();
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).toBeNull();
         }, { timeout: 2000 });
 
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2024-56730/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2024-56730' });
         expect(vuln_xyz).toBeTruthy();
     })
 
@@ -695,10 +707,10 @@ describe('Vulnerability Table', () => {
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         }, { timeout: 2000 });
 
-        const vuln_abc = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const vuln_abc = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
         expect(vuln_abc).toBeInTheDocument();
     })
 
@@ -719,13 +731,13 @@ describe('Vulnerability Table', () => {
         const user = userEvent.setup();
         const searchBar = await screen.getByRole('searchbox');
         await user.type(searchBar, 'authentification process');
-        expect(screen.getByRole('cell', {name: /CVE-2018-5678/})).toBeInTheDocument();
+        expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
         await user.keyboard('{Enter}');
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
-        expect(screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
+        expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
         expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toMatchObject({
             terms: ['authentification', 'process'],
         });
@@ -779,9 +791,9 @@ describe('Vulnerability Table', () => {
 
         // And the table ends up filtered to the matching vulnerability only.
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
-        expect(screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
+        expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
 
         window.localStorage.clear();
     })
@@ -799,10 +811,10 @@ describe('Vulnerability Table', () => {
         await user.click(srcCheckbox);
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).toBeNull();
         }, { timeout: 5000 });
 
-        const pkg_xyz = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const pkg_xyz = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(pkg_xyz).toBeInTheDocument();
     })
 
@@ -826,7 +838,7 @@ describe('Vulnerability Table', () => {
         await user.click(statusBtn);
 
         // Ensure the exploitable row exists before starting the removal watcher.
-        const exploitableRow = await screen.findByRole('cell', {name: /CVE-2010-1234/});
+        const exploitableRow = await screen.findByRole('cell', { name: 'CVE-2010-1234' });
         const pending_deletion = waitForElementToBeRemoved(exploitableRow, { timeout: 5000 });
 
         const pendingCheckbox = await screen.getByRole('checkbox', { name: /Pending Assessment/i });
@@ -834,7 +846,7 @@ describe('Vulnerability Table', () => {
 
         // ASSERT
         await pending_deletion;
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln_xyz).toBeInTheDocument();
     })
 
@@ -848,7 +860,7 @@ describe('Vulnerability Table', () => {
         await user.click(statusBtn);
 
         // Ensure the target row is present before starting removal watcher
-        const communityRow = await screen.findByRole('cell', {name: /CVE-2018-5678/});
+        const communityRow = await screen.findByRole('cell', { name: 'CVE-2018-5678' });
         const pending_deletion = waitForElementToBeRemoved(communityRow, { timeout: 5000 });
 
         // ACT
@@ -857,7 +869,7 @@ describe('Vulnerability Table', () => {
 
         // ASSERT
         await pending_deletion;
-        const vuln_xyz = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const vuln_xyz = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
         expect(vuln_xyz).toBeInTheDocument();
     })
 
@@ -894,7 +906,7 @@ describe('Vulnerability Table', () => {
         expect(screen.getByRole('button', { name: 'Assess with AI' })).toBeDisabled();
 
         const user = userEvent.setup();
-        const id_col = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const id_col = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
         expect(id_col).toBeInTheDocument();
 
         await user.keyboard('[ControlLeft>]')
@@ -1128,10 +1140,10 @@ describe('Vulnerability Table', () => {
         await user.click(lowCheckbox);
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).toBeNull();
         }, { timeout: 5000 });
 
-        const vuln_abc = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const vuln_abc = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
         expect(vuln_abc).toBeInTheDocument();
     })
 
@@ -1162,11 +1174,11 @@ describe('Vulnerability Table', () => {
         fireEvent.change(slidersAfter[1], { target: { value: '4' } });
 
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).toBeNull();
-            expect(screen.queryByRole('cell', {name: /CVE-2024-56730/})).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2024-56730' })).toBeNull();
         }, { timeout: 5000 });
 
-        const vuln_abc = await screen.getByRole('cell', {name: /CVE-2010-1234/});
+        const vuln_abc = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
 
         expect(vuln_abc).toBeInTheDocument();
     })
@@ -1221,7 +1233,7 @@ describe('Vulnerability Table', () => {
 
         // Wait for filters to take effect
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         });
 
         // ACT - Reset filters
@@ -1230,8 +1242,8 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - All vulnerabilities should be visible again
         await waitFor(() => {
-            const vuln1 = screen.getByRole('cell', {name: /CVE-2010-1234/});
-            const vuln2 = screen.getByRole('cell', {name: /CVE-2018-5678/});
+            const vuln1 = screen.getByRole('cell', { name: 'CVE-2010-1234' });
+            const vuln2 = screen.getByRole('cell', { name: 'CVE-2018-5678' });
             expect(vuln1).toBeInTheDocument();
             expect(vuln2).toBeInTheDocument();
         });
@@ -1254,9 +1266,9 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - Only hardcoded vulnerability should be visible
         await waitFor(() => {
-            const vuln_abc = screen.getByRole('cell', {name: /CVE-2010-1234/});
+            const vuln_abc = screen.getByRole('cell', { name: 'CVE-2010-1234' });
             expect(vuln_abc).toBeInTheDocument();
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
     })
 
@@ -1295,8 +1307,8 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - the package filter alone applies; the stale severity filter is cleared
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
-            expect(screen.queryByRole('cell', { name: /CVE-2010-1234/ })).not.toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         });
     })
 
@@ -1330,7 +1342,7 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - the package filter alone applies; the stale search term is cleared
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
         });
     })
 
@@ -1373,8 +1385,8 @@ describe('Vulnerability Table', () => {
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
 
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2005-4890/ })).toBeInTheDocument();
-            expect(screen.queryByRole('cell', { name: /CVE-2023-0001/ })).not.toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2005-4890' })).toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2023-0001' })).not.toBeInTheDocument();
         });
 
         firstMount.unmount();
@@ -1395,8 +1407,8 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - both of the package's vulnerabilities show, not just the previously searched one
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2005-4890/ })).toBeInTheDocument();
-            expect(screen.getByRole('cell', { name: /CVE-2023-0001/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2005-4890' })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2023-0001' })).toBeInTheDocument();
         });
     })
 
@@ -1419,11 +1431,11 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - Only the vulnerability affecting that package remains
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).toBeNull();
-            expect(screen.queryByRole('cell', {name: /CVE-2024-56730/})).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).toBeNull();
+            expect(screen.queryByRole('cell', { name: 'CVE-2024-56730' })).toBeNull();
         }, { timeout: 5000 });
 
-        expect(await screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
+        expect(await screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
     })
 
     test('search inside packages filter narrows options', async () => {
@@ -1467,8 +1479,8 @@ describe('Vulnerability Table', () => {
 
         // ASSERT - Table is filtered to the vulnerability of that package
         await waitFor(() => {
-            expect(screen.getByRole('cell', {name: /CVE-2018-5678/})).toBeInTheDocument();
-            expect(screen.queryByRole('cell', {name: /CVE-2010-1234/})).not.toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         });
 
         // ASSERT - The package is checked inside the Packages filter dropdown
@@ -1481,7 +1493,7 @@ describe('Vulnerability Table', () => {
         // Unchecking it restores the full table
         await user.click(pkgCheckbox);
         await waitFor(() => {
-            expect(screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
         });
     })
 
@@ -1501,8 +1513,8 @@ describe('Vulnerability Table', () => {
         await user.click(cveFinderCheckbox);
 
         // ASSERT - Both vulnerabilities should be visible
-        const vuln1 = await screen.getByRole('cell', {name: /CVE-2010-1234/});
-        const vuln2 = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln1 = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
+        const vuln2 = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln1).toBeInTheDocument();
         expect(vuln2).toBeInTheDocument();
     })
@@ -1518,8 +1530,8 @@ describe('Vulnerability Table', () => {
         await user.type(search_bar, '2');
 
         // ASSERT - Both vulnerabilities should still be visible (no filtering with < 2 chars)
-        const vuln1 = await screen.getByRole('cell', {name: /CVE-2010-1234/});
-        const vuln2 = await screen.getByRole('cell', {name: /CVE-2018-5678/});
+        const vuln1 = await screen.getByRole('cell', { name: 'CVE-2010-1234' });
+        const vuln2 = await screen.getByRole('cell', { name: 'CVE-2018-5678' });
         expect(vuln1).toBeInTheDocument();
         expect(vuln2).toBeInTheDocument();
     })
@@ -1817,7 +1829,7 @@ describe('Vulnerability Table', () => {
         const user = userEvent.setup();
 
         // Click Edit button for first vulnerability
-        const editButtons = await screen.getAllByRole('button', { name: /^edit$/i });
+        const editButtons = await screen.getAllByRole('button', { name: /^Edit CVE-/ });
         await user.click(editButtons[0]);
 
         // Modal should be open in edit mode
@@ -2080,9 +2092,9 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // CVE-2010-1234 should remain (published 2010-05-15)
-            expect(screen.getByRole('cell', { name: /CVE-2010-1234/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
             // CVE-2018-5678 should be filtered out (published 2018-07-22)
-            expect(screen.queryByRole('cell', { name: /CVE-2018-5678/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
     });
 
@@ -2107,9 +2119,9 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // CVE-2018-5678 (published 2018-07-22) should remain
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
             // CVE-2010-1234 (published 2010-05-15) should be filtered out
-            expect(screen.queryByRole('cell', { name: /CVE-2010-1234/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         });
     });
 
@@ -2134,9 +2146,9 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // CVE-2010-1234 (published 2010-05-15) should remain
-            expect(screen.getByRole('cell', { name: /CVE-2010-1234/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
             // CVE-2018-5678 (published 2018-07-22) should be filtered out
-            expect(screen.queryByRole('cell', { name: /CVE-2018-5678/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
     });
 
@@ -2165,9 +2177,9 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // CVE-2018-5678 (published 2018-07-22) should remain
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
             // CVE-2010-1234 (published 2010-05-15) should be filtered out
-            expect(screen.queryByRole('cell', { name: /CVE-2010-1234/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
         });
     });
 
@@ -2193,8 +2205,8 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // Both CVEs have old published dates, so both should be filtered out
-            expect(screen.queryByRole('cell', { name: /CVE-2010-1234/ })).not.toBeInTheDocument();
-            expect(screen.queryByRole('cell', { name: /CVE-2018-5678/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2010-1234' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
     });
 
@@ -2238,7 +2250,7 @@ describe('Vulnerability Table', () => {
 
         // All three vulnerabilities should be visible initially
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-NO-DATE/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-NO-DATE' })).toBeInTheDocument();
         });
 
         await waitFor(() => {
@@ -2256,10 +2268,10 @@ describe('Vulnerability Table', () => {
 
         await waitFor(() => {
             // CVE-2010-1234 and CVE-2018-5678 have published dates >= 2000, should remain
-            expect(screen.getByRole('cell', { name: /CVE-2010-1234/ })).toBeInTheDocument();
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
             // CVE-NO-DATE has no published date, should be filtered out
-            expect(screen.queryByRole('cell', { name: /CVE-NO-DATE/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-NO-DATE' })).not.toBeInTheDocument();
         });
     });
 
@@ -2282,7 +2294,7 @@ describe('Vulnerability Table', () => {
 
         // CVE-2018-5678 should be filtered out
         await waitFor(() => {
-            expect(screen.queryByRole('cell', { name: /CVE-2018-5678/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
 
         // Click "Clear Filter" button
@@ -2291,8 +2303,8 @@ describe('Vulnerability Table', () => {
 
         // Both should be visible again
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2010-1234/ })).toBeInTheDocument();
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
         });
     });
 
@@ -2341,7 +2353,7 @@ describe('Vulnerability Table', () => {
 
         // CVE-2018-5678 should be filtered out
         await waitFor(() => {
-            expect(screen.queryByRole('cell', { name: /CVE-2018-5678/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
 
         // Click global "Reset Filters" button
@@ -2350,8 +2362,8 @@ describe('Vulnerability Table', () => {
 
         // Both should be visible again
         await waitFor(() => {
-            expect(screen.getByRole('cell', { name: /CVE-2010-1234/ })).toBeInTheDocument();
-            expect(screen.getByRole('cell', { name: /CVE-2018-5678/ })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
         });
     });
 
@@ -2594,18 +2606,18 @@ describe('Vulnerability Table', () => {
         });
     });
 
-    test('shortcut helper icon is visible', async () => {
+    test('Keyboard shortcuts help icon is visible', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         expect(helperBtn).toBeInTheDocument();
     });
 
-    test('shortcut helper shows keyboard shortcuts content', async () => {
+    test('Keyboard shortcuts help shows keyboard shortcuts content', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Keyboard Shortcuts')).toBeInTheDocument();
@@ -2621,11 +2633,11 @@ describe('Vulnerability Table', () => {
         expect(screen.getByText('Navigate to first/last table row')).toBeInTheDocument();
     });
 
-    test('search syntax helper is visible and shows syntax content when clicked', async () => {
+    test('Search syntax help is visible and shows syntax content when clicked', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         expect(helperBtn).toBeInTheDocument();
 
         await user.click(helperBtn);
@@ -3282,12 +3294,12 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         }
     );
 
-    test('status summary helper button opens and closes dropdown', async () => {
+    test('Status summary help button opens and closes dropdown', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        // Find the status summary helper button (inside the Status column header)
-        const statusHelperBtn = await screen.getByRole('button', { name: /status summary helper/i });
+        // Find the Status summary help button (inside the Status column header)
+        const statusHelperBtn = await screen.getByRole('button', { name: /Status summary help/i });
         expect(statusHelperBtn).toBeInTheDocument();
 
         // Click to open
@@ -3309,7 +3321,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        const statusHelperBtn = await screen.getByRole('button', { name: /status summary helper/i });
+        const statusHelperBtn = await screen.getByRole('button', { name: /Status summary help/i });
         await user.click(statusHelperBtn);
 
         expect(await screen.findByText('Status Summary')).toBeInTheDocument();
@@ -3336,8 +3348,8 @@ describe('Status helper, banner close, package filter, modal navigation, first s
 
         // Table is filtered down to the package's vulnerability
         await waitFor(() => {
-            expect(screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
 
         // The Packages dropdown shows the package as checked
@@ -3361,7 +3373,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
 
         const user = userEvent.setup();
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
 
         // Uncheck the package inside the Packages dropdown
@@ -3371,7 +3383,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         await user.click(pkgCheckbox);
 
         await waitFor(() => {
-            expect(screen.getByRole('cell', {name: /CVE-2018-5678/})).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
         });
     });
 
@@ -3390,7 +3402,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
 
         const user = userEvent.setup();
         await waitFor(() => {
-            expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
+            expect(screen.queryByRole('cell', { name: 'CVE-2018-5678' })).not.toBeInTheDocument();
         });
 
         await user.click(screen.getByRole('button', { name: /^packages$/i }));
@@ -3400,8 +3412,8 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         await user.click(screen.getByRole('button', { name: 'Select all' }));
         packageCheckboxes().forEach(checkbox => expect(checkbox).toBeChecked());
         await waitFor(() => {
-            expect(screen.getByRole('cell', {name: /CVE-2010-1234/})).toBeInTheDocument();
-            expect(screen.getByRole('cell', {name: /CVE-2018-5678/})).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2010-1234' })).toBeInTheDocument();
+            expect(screen.getByRole('cell', { name: 'CVE-2018-5678' })).toBeInTheDocument();
             expect(screen.queryByRole('cell', {name: historicalVulnerability.id})).not.toBeInTheDocument();
         });
 
@@ -3460,7 +3472,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         const user = userEvent.setup();
 
         // Click on the first CVE ID cell to open the modal
-        const idCells = screen.getAllByTitle('Click to view details');
+        const idCells = screen.getAllByTitle('View details');
         await user.click(idCells[0]);
 
         // Modal should open showing the first vulnerability
@@ -3485,7 +3497,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         const user = userEvent.setup();
 
         // Open modal
-        const idCells = screen.getAllByTitle('Click to view details');
+        const idCells = screen.getAllByTitle('View details');
         await user.click(idCells[0]);
 
         await waitFor(() => {
@@ -3565,7 +3577,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        const statusHelperBtn = screen.getByRole('button', { name: /status summary helper/i });
+        const statusHelperBtn = screen.getByRole('button', { name: /Status summary help/i });
         await user.click(statusHelperBtn);
 
         const helpTitle = await screen.findByText('Status Summary');
@@ -3698,11 +3710,11 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         });
     });
 
-    test('shortcut helper click-outside closes it in TableVulnerabilities', async () => {
+    test('Keyboard shortcuts help click-outside closes it in TableVulnerabilities', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        const helperBtn = screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Keyboard Shortcuts')).toBeTruthy();
@@ -3715,11 +3727,11 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         });
     });
 
-    test('search syntax helper click-outside closes it in TableVulnerabilities', async () => {
+    test('Search syntax help click-outside closes it in TableVulnerabilities', async () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
         const user = userEvent.setup();
 
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Search Syntax')).toBeTruthy();

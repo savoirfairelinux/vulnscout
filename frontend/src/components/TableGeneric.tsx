@@ -105,7 +105,7 @@ function getColumnHint(columnDef: unknown): ReactNode | undefined {
 }
 
 function getColumnHintAriaLabel(columnDef: unknown, columnId: string): string {
-    return (columnDef as { HintAriaLabel?: string }).HintAriaLabel ?? `Show hint for ${columnId}`;
+    return (columnDef as { HintAriaLabel?: string }).HintAriaLabel ?? `${columnId} help`;
 }
 
 function TableGeneric<DataType> ({

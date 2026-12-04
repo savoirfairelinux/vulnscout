@@ -2594,15 +2594,15 @@ describe('Vulnerability Modal', () => {
         expect(screen.getByText(/Fixed from version 1.2.3rc4/i)).toBeInTheDocument();
     })
 
-    test('shortcut helper button toggles the keyboard shortcuts dropdown', async () => {
+    test('Keyboard shortcuts help button toggles the keyboard shortcuts dropdown', async () => {
         const user = userEvent.setup();
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         // Dropdown is initially hidden
         expect(screen.queryByText('Keyboard Shortcuts')).not.toBeInTheDocument();
 
-        // Click the shortcut helper button
-        const helpBtn = screen.getByRole('button', { name: /shortcut helper/i });
+        // Click the Keyboard shortcuts help button
+        const helpBtn = screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helpBtn);
 
         // Dropdown should now be visible
@@ -2613,12 +2613,12 @@ describe('Vulnerability Modal', () => {
         expect(screen.queryByText('Keyboard Shortcuts')).not.toBeInTheDocument();
     });
 
-    test('Escape closes the shortcut helper before the vulnerability dialog', async () => {
+    test('Escape closes the Keyboard shortcuts help before the vulnerability dialog', async () => {
         const user = userEvent.setup();
         const onClose = jest.fn();
         render(<VulnModal vuln={vulnerability} onClose={onClose} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
-        await user.click(screen.getByRole('button', { name: /shortcut helper/i }));
+        await user.click(screen.getByRole('button', { name: /Keyboard shortcuts help/i }));
         expect(screen.getByText('Keyboard Shortcuts')).toBeInTheDocument();
 
         await user.keyboard('{Escape}');
