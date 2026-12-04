@@ -196,16 +196,16 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                 }}>
                 <FontAwesomeIcon icon={faEyeSlash} />
                 Hide individual refreshes
-                {hideIndividual && <span className="ml-1 bg-emerald-900 px-1 rounded text-xs">✓</span>}
+                {hideIndividual && <span aria-hidden="true" className="ml-1 bg-emerald-900 px-1 rounded text-xs">✓</span>}
             </button>}
         </>} toolbarActions={!comparisonScope && <RefreshHistoryExport projectId={projectId} />} />;
 
-    if (comparisonScope) return <section className="w-full px-6 py-6 space-y-3 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
+    if (comparisonScope) return <div className="w-full px-6 py-6 space-y-3 text-gray-800 dark:text-neutral-200">
         {refreshControls}
         <p role="alert">Refresh results require one project or one variant. Select all variants of a project or a single variant, rather than a variant comparison. No broader scope has been loaded.</p>
-    </section>;
+    </div>;
 
-    return <section className="w-full px-6 py-6 space-y-5 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
+    return <div className="w-full px-6 py-6 space-y-5 text-gray-800 dark:text-neutral-200">
         {refreshControls}
         <div className="space-y-2">
             {listError && <div role="alert" className="flex items-center gap-3">
@@ -225,34 +225,37 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                         </span>
                     </div>
                     <div className="flex-1 min-w-0 py-2 pl-3">
-                        <article aria-label={`Refresh run ${formatDate(item.started_at)} · ${item.sources.map(sourceLabel).join(', ')}`}
+                        <div
                             className={`relative p-4 bg-white dark:bg-neutral-700 rounded-lg shadow-sm border ${runId === item.run_id ? 'border-cyan-600 ring-1 ring-cyan-600' : 'border-gray-100 dark:border-neutral-600'}`}>
                             <div className="flex flex-wrap items-center gap-2 mb-1">
-                                <time dateTime={item.started_at} className="text-sm font-semibold text-gray-500 dark:text-neutral-400">{formatDate(item.started_at)}</time>
+                                <h2 className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                                    <time dateTime={item.started_at}>{formatDate(item.started_at)}</time>
+                                    <span className="sr-only"> · {item.sources.map(sourceLabel).join(', ')}</span>
+                                </h2>
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
                                     <FontAwesomeIcon icon={faLayerGroup} className="mr-1" />
                                     {item.refresh_type === 'individual' ? 'Individual refresh' :
                                         item.refresh_type === 'full' ? 'Full refresh' : 'Refresh type unknown'}
                                 </span>
                                 <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${item.status === 'incomplete' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300'}`}>{coverageStatus(item.status)}</span>
-                                {item.sources.map(name => <span key={name}
+                                {item.sources.map(name => <span key={name} aria-hidden="true"
                                     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${sourceStyles[name]?.badge ?? 'bg-gray-100 dark:bg-neutral-800'}`}>{sourceLabel(name)}</span>)}
                             </div>
                             <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                    <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Refresh result</h3>
+                                    <p className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Refresh result</p>
                                     <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
                                         <RunStat count={item.summary.refreshed_vulnerabilities} label="vulnerabilities refreshed" />
                                         <RunStat count={item.summary.changed_vulnerabilities} label="vulnerabilities changed" />
                                         <RunStat count={item.summary.total_changes} label="field changes" />
                                     </div>
                                 </div>
-                                <button type="button" aria-pressed={runId === item.run_id} className={primaryAction}
+                                <button type="button" className={primaryAction}
                                     onClick={() => setParams(previous => {
                                         const next = new URLSearchParams(previous);
                                         next.set('run', item.run_id);
                                         return next;
-                                    })}>View Refresh Result</button>
+                                    })}>View Refresh Result<span className="sr-only"> for {formatDate(item.started_at)} · {item.sources.map(sourceLabel).join(', ')}</span></button>
                             </div>
                             <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600 text-sm">
                                 {item.summary.first_enrichments > 0 && <p className="text-green-600 dark:text-green-400">
@@ -264,7 +267,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                                         ? <p className="text-amber-700 dark:text-amber-300">{coverageWarning(item)} Open the result’s Coverage tab for details.</p>
                                         : <p className="text-neutral-500 dark:text-neutral-400">Refresh complete · view the result for coverage and before/after values.</p>}
                             </div>
-                        </article>
+                        </div>
                     </div>
                 </li>)}
             </ul>}
@@ -287,7 +290,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
             testId="refresh-result-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
             footer={<ModalActions><ModalButton onClick={closeResult}>Close</ModalButton></ModalActions>}>
-            {run?.run_id === runId && <nav aria-label="Refresh result sections" className="flex shrink-0 flex-wrap border-b border-gray-600 px-4">
+            {run?.run_id === runId && <div role="group" aria-label="Refresh result sections" className="flex shrink-0 flex-wrap border-b border-gray-600 px-4">
                 <button type="button" className={tabClass('changes')} aria-pressed={section === 'changes'} onClick={() => setSection('changes')}>
                     Changes <span className="ml-2 rounded-full bg-cyan-900/40 px-1.5 py-0.5 text-xs text-cyan-300">{run.summary.total_changes.toLocaleString()}</span>
                 </button>
@@ -295,7 +298,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                     Coverage <span className="ml-2 rounded-full bg-cyan-900/40 px-1.5 py-0.5 text-xs text-cyan-300">{summary?.Targeted.toLocaleString()}</span>
                 </button>
                 <button type="button" className={tabClass('overview')} aria-pressed={section === 'overview'} onClick={() => setSection('overview')}>Overview</button>
-            </nav>}
+            </div>}
             <div className={`p-4 md:p-5 text-gray-300 min-h-0 flex-1 overflow-auto ${section === 'coverage' ? 'flex flex-col gap-4' : 'space-y-4'}`}>
             {loading && <p role="status">Loading refresh results…</p>}
             {error && <div role="alert" className="flex items-center gap-3">
@@ -440,5 +443,5 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
             </>}
             </div>
         </ModalShell>}
-    </section>;
+    </div>;
 }
