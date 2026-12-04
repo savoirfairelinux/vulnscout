@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { getCoreRowModel, getSortedRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, flexRender, Row, RowData, RowSelectionState, OnChangeFn, SortingState, PaginationState } from '@tanstack/react-table'
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowUpShortWide, faArrowDownWideShort, faSort, faCircleQuestion } from "@fortawesome/free-solid-svg-icons";
 import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect } from "react";
@@ -39,6 +39,27 @@ function columnLayoutClassName(columnId: string, pinnedBackground: string, shado
 function bodyCellClassName(columnId: string, shadows: PinnedShadows): string {
     const padding = unpaddedCellColumnIds.has(columnId) ? 'p-0' : 'p-4';
     return `${padding} border border-slate-500 ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
+}
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+const ROVING_ATTR = 'data-roving-tabindex';
+
+// Rows use a roving tab stop: only the active row, and the controls inside it, are in the Tab order.
+// Controls in other rows stay clickable but are skipped by Tab, so the table is one stop on the way
+// to pagination instead of one or more stops per row.
+function syncRowTabStops(row: HTMLElement, active: boolean) {
+    row.querySelectorAll<HTMLElement>(FOCUSABLE).forEach(element => {
+        const saved = element.getAttribute(ROVING_ATTR);
+        if (active) {
+            if (saved === null) return;
+            if (saved === '') element.removeAttribute('tabindex');
+            else element.setAttribute('tabindex', saved);
+            element.removeAttribute(ROVING_ATTR);
+        } else if (saved === null) {
+            element.setAttribute(ROVING_ATTR, element.getAttribute('tabindex') ?? '');
+            element.setAttribute('tabindex', '-1');
+        }
+    });
 }
 
 function horizontalChrome(element: Element): number {
@@ -273,6 +294,11 @@ function TableGeneric<DataType> ({
     }, [sortedOriginals, onFilteredDataChange]);
 
     const { rows } = table.getRowModel()
+    const activeRowIndex = rows.length === 0 ? null : Math.min(focusedRowIndex ?? 0, rows.length - 1)
+    const activeRowIndexRef = useRef(activeRowIndex)
+    activeRowIndexRef.current = activeRowIndex
+    // Set when arrow keys move to a row that must be focused once the virtualizer renders it.
+    const pendingRowFocus = useRef<number | null>(null)
     //The virtualizer needs to know the scrollable container element
     const tableContainerRef = useRef<HTMLDivElement>(null)
 
@@ -340,6 +366,19 @@ function TableGeneric<DataType> ({
             : undefined,
         overscan: 5,
         enabled: useVirtualization,
+        // Keep the active row, and the row that still holds focus while keyboard navigation scrolls to the
+        // next one, rendered while scrolled away, so focus is never dropped to the page.
+        rangeExtractor: range => {
+            const indexes = defaultRangeExtractor(range)
+            const focusedRow = document.activeElement?.closest<HTMLElement>('tr[data-index]')
+            const focused = focusedRow && tableContainerRef.current?.contains(focusedRow) ? Number(focusedRow.dataset.index) : null
+            const kept = [activeRowIndexRef.current, focused].filter((index): index is number => index !== null && !indexes.includes(index))
+            return kept.length ? [...new Set([...indexes, ...kept])].sort((a, b) => a - b) : indexes
+        },
+    })
+
+    useLayoutEffect(() => {
+        rowRefs.current.forEach((row, index) => syncRowTabStops(row, index === activeRowIndex))
     })
 
     // Reset focused row when data changes
@@ -350,11 +389,13 @@ function TableGeneric<DataType> ({
         }
     }, [filteredData, onFocusedRowChange])
 
-    // Focus row after scrolling in virtualized mode to make sure the rows are rendered before focus is applied
+    // Focus row after scrolling in virtualized mode to make sure the rows are rendered before focus is applied.
+    // Only rows reached with the keyboard are focused here, so a click on a control inside a row keeps focus.
     useEffect(() => {
-        if (focusedRowIndex !== null && useVirtualization) {
+        if (focusedRowIndex !== null && useVirtualization && pendingRowFocus.current === focusedRowIndex) {
             // Use setTimeout to ensure the row is rendered after scroll
             const timer = setTimeout(() => {
+                pendingRowFocus.current = null
                 const rowElement = rowRefs.current.get(focusedRowIndex)
                 if (rowElement && document.activeElement !== rowElement) {
                     rowElement.focus({ preventScroll: true })
@@ -412,7 +453,9 @@ function TableGeneric<DataType> ({
         }
     }
 
-    const handleKeyDown = useCallback((event: React.KeyboardEvent, rowIndex: number) => {
+    const handleKeyDown = useCallback((event: React.KeyboardEvent, focusedIndex: number) => {
+        // Repeated keys can arrive before the previous target row has taken focus; continue from that target.
+        const rowIndex = pendingRowFocus.current ?? focusedIndex
         const focusRow = (targetIndex: number) => {
             setFocusedRowIndex(targetIndex)
             if (onFocusedRowChange) {
@@ -420,6 +463,7 @@ function TableGeneric<DataType> ({
             }
             if (useVirtualization) {
                 // Scroll to the target row in virtualized mode
+                pendingRowFocus.current = targetIndex
                 rowVirtualizer.scrollToIndex(targetIndex, { align: 'center' })
             } else {
                 // Directly focus in non-virtualized mode
@@ -571,7 +615,7 @@ function TableGeneric<DataType> ({
                                         }
                                     }} //measure dynamic row height
                                     key={row.id}
-                                    tabIndex={0}
+                                    tabIndex={virtualRow.index === activeRowIndex ? 0 : -1}
                                     className={[
                                         "flex absolute w-full row-with-hover-effect",
                                         row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',
@@ -617,7 +661,7 @@ function TableGeneric<DataType> ({
                                         rowRefs.current.delete(rowIndex)
                                     }
                                 }}
-                                tabIndex={0}
+                                tabIndex={rowIndex === activeRowIndex ? 0 : -1}
                                 className={[
                                     "flex w-full row-with-hover-effect",
                                     row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',

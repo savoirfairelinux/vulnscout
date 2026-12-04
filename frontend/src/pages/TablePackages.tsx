@@ -390,8 +390,6 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     }
                     return <button type="button"
                         className="flex flex-col items-center justify-center gap-1 w-full h-full p-4 text-center text-cyan-300 hover:bg-slate-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:-outline-offset-2"
-                        // Keep virtualized row focus management from taking focus off this action.
-                        onFocus={event => event.stopPropagation()}
                         onClick={() => setSelectedDependencyPackage(info.row.original.id)}
                         title={countTitle}
                         aria-label={`Explore dependencies for ${info.row.original.name}`}>

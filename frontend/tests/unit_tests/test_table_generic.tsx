@@ -754,4 +754,33 @@ describe('TableGeneric filteredData stability (blink regression)', () => {
     });
     expect(screen.queryByRole('cell', { name: /^vulnB$/ })).not.toBeInTheDocument();
   });
+
+  test('is a single Tab stop: only the active row and its controls are in the Tab order', async () => {
+    const actionColumns = [...columns, {
+      id: 'actions', header: 'Actions',
+      cell: (info: any) => <button type="button">Open {info.row.original.id}</button>,
+    }];
+    Element.prototype.scrollIntoView = jest.fn();
+    render(<TableGeneric columns={actionColumns} data={makeData(3)} tableHeight="auto" hasPagination={false} />);
+    const [first, second, third] = screen.getAllByRole('row').slice(1);
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(second).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Open row0' })).not.toHaveAttribute('tabindex');
+    expect(screen.getByRole('button', { name: 'Open row1' })).toHaveAttribute('tabindex', '-1');
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    await waitFor(() => expect(second).toHaveFocus());
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Open row1' })).not.toHaveAttribute('tabindex');
+    expect(screen.getByRole('button', { name: 'Open row0' })).toHaveAttribute('tabindex', '-1');
+
+    // Clicking a control in another row makes that row active without taking focus from the control.
+    const openThird = screen.getByRole('button', { name: 'Open row2' });
+    openThird.focus();
+    await waitFor(() => expect(third).toHaveAttribute('tabindex', '0'));
+    expect(openThird).toHaveFocus();
+    expect(openThird).not.toHaveAttribute('tabindex');
+  });
 });
