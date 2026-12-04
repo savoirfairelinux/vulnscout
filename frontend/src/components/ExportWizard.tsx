@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBoxArchive, faDownload, faFileLines, faLayerGroup, faShieldHalved } from "@fortawesome/free-solid-svg-icons";
 import type { Project } from "../handlers/project";
@@ -77,6 +77,7 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
     const [error, setError] = useState<string | null>(null);
     const dialogRef = useRef<HTMLDivElement>(null);
     const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+    const ids = useId();
     const focusStepHeadingOnChange = useRef(false);
 
     const selections = useMemo<Selection[]>(() => documents
@@ -321,7 +322,7 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
             headerContent={
                 <ol className={`${embedded ? "mt-3" : "mt-4"} grid ${activeSteps.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-3 text-xs`}>
                     {activeSteps.map((currentStep, index) => (
-                        <li key={currentStep} className={index <= stepIndex ? "text-cyan-300" : "text-neutral-500"}>
+                        <li key={currentStep} aria-current={index === stepIndex ? "step" : undefined} className={index <= stepIndex ? "text-cyan-300" : "text-neutral-500"}>
                             <span aria-hidden="true" className="mr-1 font-semibold">{index + 1}.</span>{stepLabels[currentStep]}
                         </li>
                     ))}
@@ -340,13 +341,13 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
                     <p className="mt-1 text-xs text-neutral-500">Use the project selector in the navigation bar to export another project.</p>
                     <div className="mt-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                         <div className="flex items-center justify-between gap-3">
-                            <h4 className="text-sm font-semibold text-white">Variants ({selectedVariantIds.size} of {variants.length} selected)</h4>
+                            <h4 id={`${ids}-variants`} className="text-sm font-semibold text-white">Variants ({selectedVariantIds.size} of {variants.length} selected)</h4>
                             {variants.length > 1 && <div className="flex gap-3 text-xs">
                                 <button type="button" onClick={() => setSelectedVariantIds(new Set(variants.map(variant => variant.id)))} className="rounded border border-cyan-700 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-950/40 hover:text-white">Select all</button>
                                 <button type="button" onClick={() => setSelectedVariantIds(new Set())} className="rounded border border-neutral-600 px-2.5 py-1 font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white">Clear</button>
                             </div>}
                         </div>
-                        <div data-testid="export-variant-grid" className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1">
+                        <div data-testid="export-variant-grid" role="group" aria-labelledby={`${ids}-variants`} className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1">
                             {variants.map(variant => <label key={variant.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors ${selectedVariantIds.has(variant.id) ? "border-cyan-500 bg-cyan-950/40 text-white" : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500"}`}>
                                 <input type="checkbox" checked={selectedVariantIds.has(variant.id)} onChange={() => toggleVariant(variant.id)} className="accent-cyan-500" />
                                 <span className="truncate font-medium">{variant.name}</span>
@@ -358,36 +359,36 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
             </>}
 
             {step === "type" && <>
-                <h3 ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">What do you want to export?</h3>
+                <h3 id={`${ids}-type`} ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">What do you want to export?</h3>
                 <p className="mt-1 text-sm text-neutral-400">Choose one export family and configure its options in the final step.</p>
-                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div role="radiogroup" aria-labelledby={`${ids}-type`} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${exportType === "reports" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-type" checked={exportType === "reports"} onChange={() => { setExportType("reports"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
+                        <input type="radio" name="export-type" aria-describedby={`${ids}-reports-desc`} checked={exportType === "reports"} onChange={() => { setExportType("reports"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
                         <FontAwesomeIcon icon={faFileLines} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">Reports</span><span className="mt-1 block text-xs text-gray-300">Built-in and custom reports, combined or generated separately for each variant.</span></span>
+                        <span><span className="block font-medium text-white">Reports</span><span id={`${ids}-reports-desc`} aria-hidden="true" className="mt-1 block text-xs text-gray-300">Built-in and custom reports, combined or generated separately for each variant.</span></span>
                     </label>
                     <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${exportType === "sbom" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-type" checked={exportType === "sbom"} onChange={() => { setExportType("sbom"); setMode("per_variant"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
+                        <input type="radio" name="export-type" aria-describedby={`${ids}-sbom-desc`} checked={exportType === "sbom"} onChange={() => { setExportType("sbom"); setMode("per_variant"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
                         <FontAwesomeIcon icon={faShieldHalved} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">SBOM files</span><span className="mt-1 block text-xs text-gray-300">Generated per variant and downloaded together as a ZIP archive.</span></span>
+                        <span><span className="block font-medium text-white">SBOM files</span><span id={`${ids}-sbom-desc`} aria-hidden="true" className="mt-1 block text-xs text-gray-300">Generated per variant and downloaded together as a ZIP archive.</span></span>
                     </label>
                 </div>
-                {exportType === "reports" && <section className="mt-4 border-t border-neutral-700 pt-4" aria-labelledby="output-layout-heading">
+                {exportType === "reports" && <div className="mt-4 border-t border-neutral-700 pt-4">
                     <h4 id="output-layout-heading" className="text-sm font-semibold text-white">Output layout</h4>
                     <p className="mt-1 text-xs text-neutral-400">Choose how project variants are represented in the archive.</p>
-                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div role="radiogroup" aria-labelledby="output-layout-heading" className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${mode === "consolidated" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-mode" checked={mode === "consolidated"} onChange={() => setMode("consolidated")} className="mt-1 accent-cyan-500" />
+                        <input type="radio" name="export-mode" aria-describedby={`${ids}-consolidated-desc`} checked={mode === "consolidated"} onChange={() => setMode("consolidated")} className="mt-1 accent-cyan-500" />
                         <FontAwesomeIcon icon={faLayerGroup} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">One combined report per template</span><span className="mt-1 block text-xs text-zinc-400">Each selected template generates one report combining data from all selected variants.</span></span>
+                        <span><span className="block font-medium text-white">One combined report per template</span><span id={`${ids}-consolidated-desc`} aria-hidden="true" className="mt-1 block text-xs text-zinc-400">Each selected template generates one report combining data from all selected variants.</span></span>
                     </label>
                     <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${mode === "per_variant" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-mode" checked={mode === "per_variant"} onChange={() => setMode("per_variant")} className="mt-1 accent-cyan-500" />
+                        <input type="radio" name="export-mode" aria-describedby={`${ids}-per-variant-desc`} checked={mode === "per_variant"} onChange={() => setMode("per_variant")} className="mt-1 accent-cyan-500" />
                         <FontAwesomeIcon icon={faBoxArchive} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">One report per variant and template</span><span className="mt-1 block text-xs text-zinc-400">Each selected template generates a separate report for every selected variant.</span></span>
+                        <span><span className="block font-medium text-white">One report per variant and template</span><span id={`${ids}-per-variant-desc`} aria-hidden="true" className="mt-1 block text-xs text-zinc-400">Each selected template generates a separate report for every selected variant.</span></span>
                     </label>
                     </div>
-                </section>}
+                </div>}
             </>}
 
             {step === "history" && <>
@@ -451,7 +452,7 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
                     <span className="text-sm font-semibold text-cyan-300">{selected.size} selected</span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-1 border-b border-neutral-700 pb-3">
-                    {exportType === "reports" && reportCategories.map(([key, label]) => <button key={key} type="button" onClick={() => setCategory(key)} className={`rounded px-2.5 py-1 text-xs font-medium ${category === key ? "bg-cyan-800 text-white" : "text-neutral-400 hover:bg-neutral-800 hover:text-white"}`}>{label}</button>)}
+                    {exportType === "reports" && reportCategories.map(([key, label]) => <button key={key} type="button" aria-pressed={category === key} onClick={() => setCategory(key)} className={`rounded px-2.5 py-1 text-xs font-medium ${category === key ? "bg-cyan-800 text-white" : "text-neutral-400 hover:bg-neutral-800 hover:text-white"}`}>{label}</button>)}
                     <div className="ml-auto flex gap-2">
                         <button type="button" onClick={selectVisible} className="rounded border border-cyan-700 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-950/40 hover:text-white">Select visible</button>
                         <button type="button" onClick={clearVisible} className="rounded border border-neutral-600 px-2.5 py-1 text-xs font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white">Clear visible</button>
@@ -460,22 +461,21 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
                 <div className={`mt-3 grid grid-cols-1 gap-2 overflow-y-auto pr-1 ${embedded ? "max-h-96" : "max-h-56"}`}>
                     {selectionGroups.map(([name, documentSelections]) => {
                         const documentEnabled = enabledDocuments.has(name);
-                        return <fieldset key={name} className={`rounded-lg border text-sm ${embedded ? "px-5 py-4" : "px-3 py-2.5"} ${documentEnabled ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40"}`}>
-                            <legend className="sr-only">{name}</legend>
+                        return <div key={name} className={`rounded-lg border text-sm ${embedded ? "px-5 py-4" : "px-3 py-2.5"} ${documentEnabled ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40"}`}>
                             <div className="flex items-center gap-3">
                                 <FontAwesomeIcon icon={faFileLines} className="w-4 text-neutral-400" aria-hidden="true" />
                                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 font-medium text-white">
-                                    <input type="checkbox" aria-label="Include" checked={documentEnabled} onChange={() => toggleDocument(name, documentSelections)} className="accent-cyan-500" />
-                                    <span aria-hidden="true" className="truncate">{name}</span>
+                                    <input type="checkbox" checked={documentEnabled} onChange={() => toggleDocument(name, documentSelections)} className="accent-cyan-500" />
+                                    <span className="truncate">{name}</span>
                                 </label>
                             </div>
-                            <div className={`mt-2 flex flex-wrap items-center gap-4 border-t border-slate-700 pt-2 pl-7 ${documentEnabled ? "" : "opacity-40"}`}>
+                            <div role="group" aria-label={`${name} formats`} className={`mt-2 flex flex-wrap items-center gap-4 border-t border-slate-700 pt-2 pl-7 ${documentEnabled ? "" : "opacity-40"}`}>
                                 {documentSelections.map(selection => <label key={selection.key} className={`flex items-center gap-1.5 text-xs font-medium uppercase text-neutral-300 ${documentEnabled && documentSelections.length > 1 ? "cursor-pointer" : "cursor-not-allowed"}`}>
                                     <input type="checkbox" checked={selected.has(selection.key)} disabled={!documentEnabled || documentSelections.length === 1} onChange={() => toggleSelection(selection.key)} className="accent-cyan-500" />
                                     {selection.extension}
                                 </label>)}
                             </div>
-                        </fieldset>;
+                        </div>;
                     })}
                     {visibleSelections.length === 0 && <p className="py-8 text-center text-sm text-neutral-500">No documents in this category.</p>}
                 </div>

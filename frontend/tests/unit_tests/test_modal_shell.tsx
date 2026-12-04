@@ -193,7 +193,8 @@ describe("ModalShell", () => {
             </ModalShell>
         );
 
-        const region = screen.getByRole("region");
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+        const region = screen.getByTestId("modal-backdrop").firstElementChild;
         expect(region).toHaveClass("max-w-none", "border-neutral-700", "bg-neutral-900");
         expect(region).not.toHaveClass("[&_.text-sm]:!text-lg", "[&_input]:h-5");
         expect(screen.getByRole("button", { name: "Next" }).parentElement).toHaveClass("px-6", "py-3");

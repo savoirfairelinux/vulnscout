@@ -273,9 +273,9 @@ export default function ModalShell({
                     if (panelRef) panelRef.current = node;
                 }}
                 tabIndex={panelTabIndex ?? (embedded ? undefined : -1)}
-                role={embedded ? "region" : "dialog"}
+                role={embedded ? undefined : "dialog"}
                 aria-modal={embedded ? undefined : true}
-                aria-labelledby={resolvedTitleId}
+                aria-labelledby={embedded ? undefined : resolvedTitleId}
                 aria-describedby={descriptionId}
                 onMouseDown={event => {
                     if (closeOnPanel && event.target === event.currentTarget) onClose();
