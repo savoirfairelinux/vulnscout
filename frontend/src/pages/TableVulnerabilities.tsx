@@ -129,6 +129,18 @@ const descriptionSearchTerms = (rawSearch: string): string[] => {
 };
 
 // Escape closes a filter panel and returns focus to the button that opened it.
+/** An empty cell: a visible dash, spoken as what is missing. */
+function MissingValue({ label, className = 'text-gray-300' }: Readonly<{ label: string; className?: string }>) {
+    return (
+        <div className={`flex items-center justify-center h-full text-center ${className}`}>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{label}</span>
+        </div>
+    );
+}
+
+const NOT_REFRESHED = <div className="flex items-center justify-center h-full text-center text-gray-300">Not refreshed</div>;
+
 function closeOnEscape(event: React.KeyboardEvent, open: boolean, setOpen: (open: boolean) => void, buttonRef: React.RefObject<HTMLButtonElement>) {
     if (event.key !== 'Escape' || !open) return;
     event.preventDefault();
@@ -863,7 +875,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                         <span className="text-xs text-gray-500 italic">fetching…</span>
                     ) : epss.score !== undefined && epss.score !== 0 ? (
                         <>{(epss.score * 100).toFixed(2)}%</>
-                    ) : null}
+                    ) : <MissingValue label="No EPSS score" />}
                 </div>
                 );
             },
@@ -925,7 +937,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 const label = getTopStatusSummaryLabel(summary);
                 return (
                     <div className="flex items-center justify-center h-full text-center" title={label}>
-                        <code>{label}</code>
+                        <span>{label}</span>
                     </div>
                 );
             },
@@ -1019,7 +1031,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 <div className="space-y-1 text-gray-100">
                     <p>Shows when the vulnerability was first published.</p>
                     <p>The NVD refresh provides this date for CVEs, and the GitHub Security Advisory refresh provides it for GHSA identifiers.</p>
-                    <p>Select vulnerabilities and refresh their data when a date is unavailable.</p>
+                    <p>Not refreshed means neither refresh has run yet: select the vulnerabilities and use Refresh Vulnerability Data.</p>
                 </div>
             </>,
             HintAriaLabel: 'Published Date help',
@@ -1033,11 +1045,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     // A published date is provided by the NVD refresh (CVEs) or the
                     // GitHub Security Advisory refresh (GHSA ids). Show "-" only when
                     // such a refresh has already run and still returned no date;
-                    // otherwise prompt the user to refresh the vulnerability data.
+                    // otherwise say the data has not been refreshed yet.
                     const refreshed = Boolean(info.row.original.nvd_fetched_at || info.row.original.ghsa_fetched_at);
-                    return refreshed
-                        ? <div className="flex items-center justify-center h-full text-center text-gray-300">—</div>
-                        : <div className="flex items-center justify-center h-full text-center text-gray-300">Requires Refresh Vulnerability Data</div>;
+                    return refreshed ? <MissingValue label="No published date" /> : NOT_REFRESHED;
                 }
                 const publishedDate = new Date(published);
                 const formattedDate = publishedDate.toLocaleDateString(undefined, {
@@ -1213,7 +1223,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 <div className="space-y-1 text-gray-100">
                     <p>Marks vulnerabilities in the consolidated EU Known Exploited Vulnerabilities list.</p>
                     <p>The list combines the CISA KEV and ENISA EU KEV catalogues.</p>
-                    <p>Refresh ENISA EUVD data to populate this priority-triage signal.</p>
+                    <p>Not refreshed means the ENISA EUVD refresh has not run yet: select the vulnerabilities and use Refresh Vulnerability Data.</p>
                 </div>
             </>,
             cell: info => {
@@ -1233,11 +1243,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 }
                 // The EU KEV signal comes from the ENISA EUVD refresh. Show "-" only
                 // when that refresh has already run and the vulnerability was not on
-                // the KEV list; otherwise prompt the user to refresh the data.
+                // the KEV list; otherwise say the data has not been refreshed yet.
                 const refreshed = Boolean(info.row.original.euvd_fetched_at);
-                return refreshed
-                    ? <div className="flex items-center justify-center h-full text-center text-gray-500">—</div>
-                    : <div className="flex items-center justify-center h-full text-center text-gray-300">Requires Refresh Vulnerability Data</div>;
+                return refreshed ? <MissingValue label="Not listed" className="text-gray-500" /> : NOT_REFRESHED;
             },
             sortingFn: (rowA, rowB) => {
                 const a = rowA.original.euvd?.known_exploited ? 1 : 0;

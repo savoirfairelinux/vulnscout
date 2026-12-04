@@ -694,7 +694,7 @@ describe('Packages Table', () => {
                 'Name', 'Release version', 'Source revision', 'Recorded Files', 'Dependency', 'Vulnerabilities',
             ]);
 
-            const dependencyButton = await screen.findByRole('button', { name: 'Explore dependencies for aaabbbccc' });
+            const dependencyButton = await screen.findByRole('button', { name: 'Explore dependencies for aaabbbccc: 1 dependency, required by 0 packages' });
             expect(dependencyButton.getAttribute('type')).toBe('button');
             expect(dependencyButton.textContent).toContain('Explore');
             expect(dependencyButton.textContent).toContain('Deps: 1 / Req by: 0');
@@ -706,8 +706,9 @@ describe('Packages Table', () => {
             }
             expect(dependencyButton.parentElement?.tagName).toBe('TD');
             expect(dependencyButton.parentElement?.className).not.toContain('p-4');
-            expect(screen.queryByRole('button', { name: 'Explore dependencies for dddeeefff' })).toBeNull();
+            expect(screen.queryByRole('button', { name: /^Explore dependencies for dddeeefff/ })).toBeNull();
             expect(screen.getByText('Deps: 0 / Req by: 0').closest('button')).toBeNull();
+            expect(screen.getByText('0 dependencies, required by 0 packages')).toBeTruthy();
 
             const user = userEvent.setup();
             dependencyButton.focus();
@@ -730,7 +731,7 @@ describe('Packages Table', () => {
         try {
             renderDependencyTable(2);
             const user = userEvent.setup();
-            const reverseButton = await screen.findByRole('button', { name: 'Explore dependencies for xxxyyyzzz' });
+            const reverseButton = await screen.findByRole('button', { name: 'Explore dependencies for xxxyyyzzz: 0 dependencies, required by 1 package' });
             expect(reverseButton.textContent).toContain('Deps: 0 / Req by: 1');
             for (const key of ['{Enter}', ' ']) {
                 reverseButton.focus();

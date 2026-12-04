@@ -98,6 +98,33 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     });
   });
 
+  test('shows the row description on keyboard focus and links it to the row', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    render(
+      <TableGeneric
+        columns={columns}
+        data={DATA.slice(0, 3)}
+        tableHeight="auto"
+        hoverField="descriptions"
+        hasPagination={false}
+      />
+    );
+
+    const rows = screen.getAllByRole('row').slice(1);
+    rows[0].focus();
+    await waitFor(() => expect(rows[0]).toHaveAccessibleDescription(/Description of row0.*Description 0 A/));
+    expect(rows[1]).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    await waitFor(() => expect(rows[1]).toHaveFocus());
+    await waitFor(() => expect(rows[1]).toHaveAccessibleDescription(/Description of row1/));
+    expect(rows[0]).not.toHaveAttribute('aria-describedby');
+
+    rows[1].blur();
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(rows[1]).not.toHaveAttribute('aria-describedby');
+  });
+
   test('pagination: page number buttons, next/prev/first/last, and ellipsis generation (lines 130-153, 339-346, 360-376, 146)', async () => {
     render(
       <TableGeneric

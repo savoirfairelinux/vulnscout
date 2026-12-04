@@ -2394,7 +2394,7 @@ describe('Vulnerability Table', () => {
         });
     });
 
-    test('published date column shows "Requires Refresh Vulnerability Data" for vulnerabilities never refreshed', async () => {
+    test('published date column shows "Not refreshed" for vulnerabilities never refreshed', async () => {
         const vulnsWithMissing: Vulnerability[] = [
             ...vulnerabilities,
             {
@@ -2438,9 +2438,9 @@ describe('Vulnerability Table', () => {
         const publishedDateCheckbox = await screen.getByRole('checkbox', { name: 'Published Date' });
         await user.click(publishedDateCheckbox);
 
-        // "Requires Refresh Vulnerability Data" should appear for the never-refreshed vuln
+        // "Not refreshed" should appear for the never-refreshed vuln
         await waitFor(() => {
-            const refreshElements = screen.getAllByText('Requires Refresh Vulnerability Data');
+            const refreshElements = screen.getAllByText('Not refreshed');
             expect(refreshElements.length).toBeGreaterThan(0);
         });
     });
@@ -2490,14 +2490,18 @@ describe('Vulnerability Table', () => {
         const publishedDateCheckbox = await screen.getByRole('checkbox', { name: 'Published Date' });
         await user.click(publishedDateCheckbox);
 
-        // Both the published date and EU KEV columns render "—" for this row
+        // The published date, EU KEV and EPSS columns render "—" for this row,
+        // each spoken as what is missing
         await waitFor(() => {
-            expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+            expect(screen.getAllByText('—').length).toBe(3);
         });
-        expect(screen.queryByText('Requires Refresh Vulnerability Data')).not.toBeInTheDocument();
+        expect(screen.getByText('No published date')).toBeInTheDocument();
+        expect(screen.getByText('Not listed')).toBeInTheDocument();
+        expect(screen.getByText('No EPSS score')).toBeInTheDocument();
+        expect(screen.queryByText('Not refreshed')).not.toBeInTheDocument();
     });
 
-    test('EU KEV column shows "Requires Refresh Vulnerability Data" for vulnerabilities never refreshed', async () => {
+    test('EU KEV column shows "Not refreshed" for vulnerabilities never refreshed', async () => {
         const vulnsWithMissing: Vulnerability[] = [
             {
                 id: 'CVE-NO-KEV',
@@ -2529,7 +2533,7 @@ describe('Vulnerability Table', () => {
 
         // EU KEV column is visible by default
         await waitFor(() => {
-            expect(screen.getByText('Requires Refresh Vulnerability Data')).toBeInTheDocument();
+            expect(screen.getByText('Not refreshed')).toBeInTheDocument();
         });
     });
 
@@ -2565,9 +2569,9 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnsWithMissing} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         await waitFor(() => {
-            expect(screen.getByText('—')).toBeInTheDocument();
+            expect(screen.getByText('Not listed')).toBeInTheDocument();
         });
-        expect(screen.queryByText('Requires Refresh Vulnerability Data')).not.toBeInTheDocument();
+        expect(screen.queryByText('Not refreshed')).not.toBeInTheDocument();
     });
 
     test('published date filter type change clears previous date values', async () => {

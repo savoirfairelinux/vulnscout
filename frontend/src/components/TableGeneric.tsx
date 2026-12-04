@@ -141,11 +141,13 @@ function TableGeneric<DataType> ({
     const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null)
     const tableId = useId()
     const headerLabelId = (columnId: string) => `${tableId}-${columnId}-label`
+    const rowDescriptionId = `${tableId}-row-description`
     const [hintColumnId, setHintColumnId] = useState<string | null>(null)
     const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map())
     const [tooltipInfo, setTooltipInfo] = useState<{ original: DataType; id: string; rect: DOMRect } | null>(null)
     const hideTooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const tooltipRequestId = useRef(0)
+    const hoveredRowId = useRef<string | null>(null)
 
     const fuse = useMemo(() => {
         return new Fuse(data as readonly DataType[], {
@@ -455,10 +457,10 @@ function TableGeneric<DataType> ({
         return () => document.removeEventListener('mousedown', closeHintOnOutsideClick);
     }, [hintColumnId])
 
-    async function showTooltip(e: React.MouseEvent<HTMLTableRowElement>, rowOriginal: DataType, rowId: string) {
+    async function showTooltip(rowElement: HTMLTableRowElement, rowOriginal: DataType, rowId: string) {
         if (hoverField === undefined) return
         if (hideTooltipTimer.current) clearTimeout(hideTooltipTimer.current)
-        const rect = e.currentTarget.getBoundingClientRect()
+        const rect = rowElement.getBoundingClientRect()
         const requestId = ++tooltipRequestId.current
         setTooltipInfo({ original: rowOriginal, id: rowId, rect })
         if (onHoverData) {
@@ -477,6 +479,27 @@ function TableGeneric<DataType> ({
         tooltipRequestId.current++
         hideTooltipTimer.current = setTimeout(() => setTooltipInfo(null), 100)
     }
+
+    // The row description shows on hover and on keyboard focus of the row itself,
+    // and stays while either one holds.
+    const rowDescriptionHandlers = (rowIndex: number, rowOriginal: DataType, rowId: string) => ({
+        onFocus: (e: React.FocusEvent<HTMLTableRowElement>) => {
+            setFocusedRowIndex(rowIndex)
+            if (e.target === e.currentTarget) showTooltip(e.currentTarget, rowOriginal, rowId)
+        },
+        onBlur: (e: React.FocusEvent<HTMLTableRowElement>) => {
+            if (e.target === e.currentTarget && hoveredRowId.current !== rowId) hideTooltip()
+        },
+        onMouseEnter: (e: React.MouseEvent<HTMLTableRowElement>) => {
+            hoveredRowId.current = rowId
+            showTooltip(e.currentTarget, rowOriginal, rowId)
+        },
+        onMouseLeave: (e: React.MouseEvent<HTMLTableRowElement>) => {
+            hoveredRowId.current = null
+            if (document.activeElement !== e.currentTarget) hideTooltip()
+        },
+        'aria-describedby': hoverField && tooltipInfo?.id === rowId ? rowDescriptionId : undefined,
+    })
 
     function ctrl_click (event: React.MouseEvent, row: Row<DataType>) {
         if (event.ctrlKey || event.metaKey) {
@@ -658,10 +681,8 @@ function TableGeneric<DataType> ({
                                         focusedRowIndex === virtualRow.index ? 'ring-2 ring-blue-600 ring-inset' : ''
                                     ].join(' ')}
                                     onClick={(e) => ctrl_click(e, row)}
-                                    onFocus={() => setFocusedRowIndex(virtualRow.index)}
+                                    {...rowDescriptionHandlers(virtualRow.index, row.original, row.id)}
                                     onKeyDown={(e) => handleKeyDown(e, virtualRow.index)}
-                                    onMouseEnter={(e) => showTooltip(e, row.original, row.id)}
-                                    onMouseLeave={hideTooltip}
                                     style={{
                                         transform: `translateY(${virtualRow.start}px)`, //this should always be a `style` as it changes on scroll
                                     }}
@@ -707,10 +728,8 @@ function TableGeneric<DataType> ({
                                     focusedRowIndex === rowIndex ? 'ring-2 ring-blue-400 ring-inset' : ''
                                 ].join(' ')}
                                 onClick={(e) => ctrl_click(e, row)}
-                                onFocus={() => setFocusedRowIndex(rowIndex)}
+                                {...rowDescriptionHandlers(rowIndex, row.original, row.id)}
                                 onKeyDown={(e) => handleKeyDown(e, rowIndex)}
-                                onMouseEnter={(e) => showTooltip(e, row.original, row.id)}
-                                onMouseLeave={hideTooltip}
                                 >
                                     {row.getVisibleCells().map(cell => {
                                         return (
@@ -820,6 +839,7 @@ function TableGeneric<DataType> ({
 
         {hoverField && tooltipInfo && createPortal(
             <div
+                id={rowDescriptionId}
                 role="tooltip"
                 className="fixed z-50 bg-gray-800 p-2 px-8 xl:px-32 2xl:px-64 text-center pointer-events-none text-white flex flex-col"
                 style={{
@@ -847,7 +867,7 @@ function TableGeneric<DataType> ({
                             : "No description was provided"
                     }
                 </div>
-                <p className="text-xs text-gray-400 mt-1 italic">Click the CVE to see more</p>
+                <p aria-hidden="true" className="text-xs text-gray-400 mt-1 italic">Click the CVE to see more</p>
             </div>,
             document.body
         )}

@@ -382,17 +382,23 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         title="Dependencies are only available for packages of active scans">Not in active scan</div>;
                     if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                         title="Its SBOM was imported before dependency support; import it again to record relationships">Not recorded</div>;
-                    const countText = counts ? `Deps: ${counts.in} / Req by: ${counts.out}` : 'Loading…';
                     const countTitle = "Deps: direct dependencies of this package. Req by: packages that directly depend on this package.";
-                    if (dependencyError || !counts || (counts.in === 0 && counts.out === 0)) {
+                    if (dependencyError || !counts) {
                         return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
-                            title={countTitle}>{dependencyError ? 'Unavailable' : countText}</div>;
+                            title={countTitle}>{dependencyError ? 'Unavailable' : 'Loading…'}</div>;
+                    }
+                    const countText = `Deps: ${counts.in} / Req by: ${counts.out}`;
+                    const spokenCounts = `${counts.in} ${counts.in === 1 ? 'dependency' : 'dependencies'}, required by ${counts.out} ${counts.out === 1 ? 'package' : 'packages'}`;
+                    if (counts.in === 0 && counts.out === 0) {
+                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300" title={countTitle}>
+                            <span aria-hidden="true">{countText}</span><span className="sr-only">{spokenCounts}</span>
+                        </div>;
                     }
                     return <button type="button"
                         className="flex flex-col items-center justify-center gap-1 w-full h-full p-4 text-center text-cyan-300 hover:bg-slate-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:-outline-offset-2"
                         onClick={() => setSelectedDependencyPackage(info.row.original.id)}
                         title={countTitle}
-                        aria-label={`Explore dependencies for ${info.row.original.name}`}>
+                        aria-label={`Explore dependencies for ${info.row.original.name}: ${spokenCounts}`}>
                         <span className="flex items-center gap-2"><FontAwesomeIcon icon={faDiagramProject} />Explore</span>
                         <span className="text-xs">{countText}</span>
                     </button>;
