@@ -71,7 +71,7 @@ function VariantEditor({
     };
 
     return (
-        <section aria-labelledby="ai-variant-heading" className={`${PANEL} space-y-3`}>
+        <div className={`${PANEL} space-y-3`}>
             <div className="flex flex-wrap items-center gap-3">
                 <h2 id="ai-variant-heading" className="text-xl font-bold text-white">{variantName}</h2>
                 <span className={BADGE_VARIANT}>Variant</span>
@@ -149,7 +149,7 @@ function VariantEditor({
                     )}
                 </div>
             ))}
-        </section>
+        </div>
     );
 }
 

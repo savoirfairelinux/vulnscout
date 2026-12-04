@@ -563,7 +563,10 @@ describe('AIContext page', () => {
             expect(screen.queryByRole('radio')).not.toBeInTheDocument();
             expect(screen.queryByRole('region', { name: 'Codebase references' })).not.toBeInTheDocument();
             expect(screen.queryByRole('region', { name: 'Codebase directory' })).not.toBeInTheDocument();
-            expect(screen.getByRole('region', { name: 'Attached host folders' })).toBeVisible();
+            expect(screen.getByRole('heading', { name: 'Attached host folders', level: 3 })).toBeVisible();
+            // The page has one landmark (main, owned by Explorer): no regions or sidebar navigation.
+            expect(screen.queryByRole('region')).not.toBeInTheDocument();
+            expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
             expect(requestsTo(backend, '/api/variants/v1/context/directory', 'GET')).toHaveLength(0);
             expect(screen.queryByRole('button', { name: 'Add path' })).not.toBeInTheDocument();
             expect(screen.queryByText('legacy.zip')).not.toBeInTheDocument();
@@ -702,7 +705,7 @@ describe('AIContext page', () => {
             const { setScope } = renderPage({ projectId: 'p1' });
             await openVariant1();
             const failSave = async () => {
-                await screen.findByRole('region', { name: 'Variant 1' });
+                await screen.findByRole('heading', { name: 'Variant 1', level: 2 });
                 fireEvent.change(await screen.findByLabelText('Environment'), { target: { value: 'Lab' } });
                 fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
                 expect(await screen.findByText('Invalid variant context')).toBeInTheDocument();
@@ -712,8 +715,8 @@ describe('AIContext page', () => {
             fireEvent.click(sidebarItem('Variant 2'));
             fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
             await waitFor(() => {
-                const editor = within(screen.getByRole('region', { name: 'Variant 2' }));
-                expect(editor.getByLabelText('Environment')).toHaveValue('');
+                expect(screen.getByRole('heading', { name: 'Variant 2', level: 2 })).toBeInTheDocument();
+                expect(screen.getByLabelText('Environment')).toHaveValue('');
             });
             expect(screen.queryByText('Invalid variant context')).not.toBeInTheDocument();
 
@@ -1670,7 +1673,7 @@ describe('AI threat-model drafts', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Variant 1' }));
         await waitFor(() => expect(requestsTo(backend, '/api/variants/v1/context/draft').length).toBeGreaterThan(0));
         fireEvent.click(sidebarItem('Variant 2'));
-        await screen.findByRole('region', { name: 'Variant 2' });
+        await screen.findByRole('heading', { name: 'Variant 2', level: 2 });
         await waitFor(() => expect(requestsTo(backend, '/api/variants/v2/context/draft').length).toBeGreaterThan(0));
         await act(async () => { gate.resolve(); await gate.promise; });
         expect(screen.queryByText(/Unsaved AI draft/)).not.toBeInTheDocument();

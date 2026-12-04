@@ -19,7 +19,7 @@ function ContextSidebar({ projectName, variants, inScopeIds, selected, onSelect 
     const hasLocked = variants.some(v => !inScopeIds.includes(v.id));
 
     return (
-        <nav aria-label="AI context items" className="w-64 shrink-0 self-start rounded-lg bg-slate-800 border border-slate-700 p-2">
+        <div className="w-64 shrink-0 self-start rounded-lg bg-slate-800 border border-slate-700 p-2">
             <p className="px-3 pt-1 pb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 truncate">{projectName}</p>
             <button
                 type="button"
@@ -63,7 +63,7 @@ function ContextSidebar({ projectName, variants, inScopeIds, selected, onSelect 
                     Locked variants are outside the current scope. Add them with the project/variant selector in the top bar.
                 </p>
             )}
-        </nav>
+        </div>
     );
 }
 

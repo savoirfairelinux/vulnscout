@@ -97,7 +97,7 @@ function HostFolders({ variantId, projectName, variantName, disabled }: Readonly
     const copyError = () => setError('Could not copy the command. Select and copy it manually.');
 
     return (
-        <section aria-labelledby={headingId} className="space-y-2">
+        <div className="space-y-2">
             <div className={`relative flex items-center gap-2 ${LABEL}`}>
                 <h3 id={headingId}>Attached host folders</h3>
                 <HelpPopover ariaLabel="Attached host folders help" role="tooltip" className="!static"
@@ -208,7 +208,7 @@ function HostFolders({ variantId, projectName, variantName, disabled }: Readonly
             <button type="button" className={BUTTON_SECONDARY} disabled={busy} onClick={() => void load()}>
                 Refresh folder status
             </button>
-        </section>
+        </div>
     );
 }
 
