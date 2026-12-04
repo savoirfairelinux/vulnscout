@@ -186,7 +186,6 @@ function Transfer({ projectId, onDataChanged }: Readonly<Props>) {
             <div className="w-full space-y-6">
                 {/* ======== Copy Custom Assessments ======== */}
                 <section
-                    aria-labelledby="transfer-heading-copy"
                     aria-disabled={!customProjectId}
                     className={!customProjectId ? "opacity-50" : ""}
                 >

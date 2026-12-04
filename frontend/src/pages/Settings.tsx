@@ -754,11 +754,11 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
   return (
     <div className="w-full">
       <div className="grid items-start gap-6 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
-        <aside className="overflow-hidden rounded-lg border border-slate-700 bg-slate-800 shadow-lg shadow-black/20 xl:sticky xl:top-4">
+        <div className="overflow-hidden rounded-lg border border-slate-700 bg-slate-800 shadow-lg shadow-black/20 xl:sticky xl:top-4">
           <div className="flex items-center justify-between border-b border-slate-700 px-4 py-3">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Settings</span>
           </div>
-          <nav aria-label="Settings navigation" className="p-2">
+          <nav aria-label="Settings" className="p-2">
             <button
               type="button"
               onClick={() => navigate(ROUTES.settings)}
@@ -926,9 +926,9 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               </InlineAddInput>
             </div>
           </nav>
-        </aside>
+        </div>
 
-        <main className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-6">
           {flash && (
             <MessageBanner
               type="success"
@@ -946,7 +946,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             </div>
           ) : (
           <>
-          <header className="border-b border-slate-700 pb-4">
+          <div className="border-b border-slate-700 pb-4">
             <p className="text-xs font-medium text-slate-400">
               {crumbs.map((crumb, index) => (
                 <span key={index}>
@@ -972,7 +972,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 </span>
               )}
             </h1>
-          </header>
+          </div>
 
         {/* ======== General Settings tab ======== */}
         {route.kind === "general" && (
@@ -1096,7 +1096,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         </div>
 
         {/* ======== NVD API Key ======== */}
-        <section aria-labelledby="settings-heading-nvd">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFolderOpen} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-nvd" className="text-xl font-bold text-white">NVD API Key</h2>
@@ -1189,7 +1189,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         <NativePackageSettings />
 
         {/* ======== Grype Scanner ======== */}
-        <section aria-labelledby="settings-heading-grype">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faBug} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-grype" className="text-xl font-bold text-white">Grype Scanner</h2>
@@ -1257,7 +1257,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
           </div>
         </section>
 
-        <section aria-labelledby="settings-heading-outdated-data" aria-busy={maintenanceBusy}>
+        <section aria-busy={maintenanceBusy}>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
             <h2 id="settings-heading-outdated-data" className="text-xl font-bold text-white">Data Maintenance</h2>
@@ -1295,7 +1295,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "project" && contextProject && (
         <>
         {/* ======== Variants overview ======== */}
-        <section aria-labelledby="settings-heading-project-variants">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFolder} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-project-variants" className="text-xl font-bold text-white">Variants</h2>
@@ -1360,7 +1360,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         </section>
 
         {/* ======== Danger Zone ======== */}
-        <section aria-labelledby="settings-heading-project-delete">
+        <section>
           <div className={dangerCardHeader}>
             <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
             <h2 id="settings-heading-project-delete" className="text-xl font-bold text-red-300">Danger Zone</h2>
@@ -1408,7 +1408,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "variant" && contextVariant && (
         <>
         {/* ======== Import SBOM ======== */}
-        <section aria-labelledby="settings-heading-import">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFileImport} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-import" className="text-xl font-bold text-white">Import SBOM</h2>
@@ -1490,7 +1490,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         )}
         </>
         )}
-        </main>
+        </div>
       </div>
 
 

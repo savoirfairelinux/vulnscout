@@ -249,6 +249,15 @@ describe("Settings scoped project and variant views", () => {
     expect(onLoadingMessage).toHaveBeenLastCalledWith(null);
   });
 
+  test("adds no landmarks beyond the Settings navigation", async () => {
+    renderSettings();
+    expect(await screen.findByRole("heading", { level: 1, name: "General Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Settings" })).toBeInTheDocument();
+    for (const role of ["main", "complementary", "banner", "region"]) {
+      expect(screen.queryByRole(role)).not.toBeInTheDocument();
+    }
+  });
+
   test("selecting a project in the tree shows its management view", async () => {
     renderSettings();
 

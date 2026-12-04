@@ -44,7 +44,7 @@ export default function NativePackageSettings() {
         }
     }
 
-    return <section aria-labelledby="settings-heading-native" className="rounded-lg border border-slate-700 bg-slate-800 p-6">
+    return <section className="rounded-lg border border-slate-700 bg-slate-800 p-6">
         <h2 id="settings-heading-native" className="text-xl font-bold text-white">Global native-package exclusions</h2>
         <p className="mt-2 text-sm text-zinc-400">Default scan filters for projects without saved selections. Saved project selections override these defaults. Changes apply the next time the scan wizard opens.</p>
         {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
