@@ -19,6 +19,13 @@ import { AGENT_WRITE_EVENT } from '../../src/types/agent';
 import type { AssessmentReview } from "../../src/handlers/assessmentReviews";
 
 
+/** The page-wide live region from index.html, which dialogs leave usable. */
+const mountAnnouncer = () => {
+    const announcer = Object.assign(document.createElement('div'), { id: 'status-announcer', className: 'sr-only' });
+    announcer.setAttribute('data-modal-companion', '');
+    return document.body.appendChild(announcer);
+};
+
 describe('Vulnerability Modal', () => {
 
     const vulnerability: Vulnerability = {
@@ -2361,6 +2368,30 @@ describe('Vulnerability Modal', () => {
         expect(screen.queryByText(/CVSS 3\./)).not.toBeInTheDocument();
     });
 
+    test('reads each CVSS gauge as one sentence', () => {
+        const cvss = (author: string, version: string, base_score: number | null) => ({
+            author, version, base_score, vector_string: '', exploitability_score: null, impact_score: null,
+        });
+        const vulnWithCvss = {
+            ...vulnerability,
+            severity: { ...vulnerability.severity, cvss: [cvss('nvd@nist.gov', '3.1', 9.8), cvss('vendor', '2.0', 4), cvss('redhat', '3.0', null), cvss('unknown', '2.0', 7.2)] },
+        } as unknown as Vulnerability;
+
+        render(<VulnModal vuln={vulnWithCvss} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+
+        for (const sentence of [
+            'CVSS 3.1: 9.8, critical, from nvd@nist.gov',
+            'CVSS 2.0: 4, medium, from vendor',
+            'CVSS 3.0: score unknown, from redhat',
+            'CVSS 2.0: 7.2, high',
+        ]) {
+            const summary = screen.getByText(sentence);
+            expect(summary).toHaveClass('sr-only');
+            expect(summary.nextElementSibling).toHaveAttribute('aria-hidden', 'true');
+        }
+        expect(screen.queryByRole('heading', { name: /^CVSS \d/ })).not.toBeInTheDocument();
+    });
+
     test('custom CVSS button visibility in editing mode', async () => {
         render(<VulnModal vuln={vulnerability} isEditing={true} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
@@ -4299,9 +4330,13 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         const patchVuln = jest.fn();
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
             appendCVSS={() => null} patchVuln={patchVuln} />);
-        await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
-        expect(await screen.findByText(/Failed to load refreshed vulnerability details: Error: HTTP 503/)).toBeInTheDocument();
+        const announcer = mountAnnouncer();
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh from NVD, EPSS and ENISA EUVD' }));
+        expect(await screen.findByText(/Failed to load refreshed vulnerability details: Error: HTTP 503/, { selector: 'span' })).toBeInTheDocument();
         expect(screen.getByText('EPSS, ENISA EUVD Updated')).toBeInTheDocument();
+        expect(announcer.textContent).toBe('Refreshed from EPSS and ENISA EUVD. '
+            + 'Failed to load refreshed vulnerability details: Error: HTTP 503. Please try again later.');
+        announcer.remove();
         expect(screen.queryByText('Updated')).not.toBeInTheDocument();
         expect(patchVuln.mock.calls[0][1](vulnerability)).toEqual(expect.objectContaining({
             texts: vulnerability.texts, severity: vulnerability.severity, epss: updatedVulnPayload.epss,
@@ -4317,9 +4352,13 @@ describe('NVD & EPSS refresh button in VulnModal', () => {
         }));
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}}
             appendCVSS={() => null} patchVuln={jest.fn()} />);
+        const announcer = mountAnnouncer();
         await userEvent.setup().click(screen.getByTitle('Refresh from NVD, EPSS & ENISA EUVD'));
         expect(await screen.findByText('NVD returned no record.')).toBeInTheDocument();
-        expect(screen.getByText(/EPSS API unavailable/)).toBeInTheDocument();
+        expect(screen.getByText(/EPSS API unavailable/, { selector: 'span' })).toBeInTheDocument();
+        expect(announcer.textContent).toBe('Refreshed from ENISA EUVD. NVD returned no record. '
+            + 'EPSS API unavailable. Please try again later.');
+        announcer.remove();
         expect(screen.queryByText(/NVD API unavailable/)).not.toBeInTheDocument();
     });
 
@@ -4889,11 +4928,21 @@ describe('Refresh button', () => {
         render(<VulnModal vuln={ghsaVuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={patchVuln} />);
 
         const user = userEvent.setup();
-        await user.click(screen.getByTitle(/Refresh from GitHub Advisory Database/i));
+        const announcer = mountAnnouncer();
+        const spoken: string[] = [];
+        const observer = new MutationObserver(() => spoken.push(announcer.textContent ?? ''));
+        observer.observe(announcer, { childList: true, characterData: true, subtree: true });
+        await user.click(screen.getByRole('button', { name: 'Refresh from GitHub Advisory Database' }));
 
         await waitFor(() => {
-            expect(screen.getByText(/GitHub Advisory Database refresh failed/i)).toBeInTheDocument();
+            expect(screen.getByText(/GitHub Advisory Database refresh failed/i, { selector: 'span' })).toBeInTheDocument();
         });
+        await waitFor(() => expect(spoken).toEqual([
+            'Refreshing from GitHub Advisory Database',
+            'Nothing was refreshed. GitHub Advisory Database refresh failed. Please try again later.',
+        ]));
+        observer.disconnect();
+        announcer.remove();
         expect(patchVuln).not.toHaveBeenCalled();
     });
 });

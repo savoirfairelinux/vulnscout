@@ -36,6 +36,7 @@ import AgentActionButton from './AgentActionButton';
 import useAgentQueue from '../hooks/useAgentQueue';
 import { type AgentAction, type AgentActionState, type AgentContext } from "../types/agent";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
+import { announce } from "../helpers/announce";
 import { assessmentKey } from "../helpers/aiAssessment";
 import { assessmentReviewKey } from "../helpers/aiAssessmentReview";
 import VulnHistory from "./VulnHistory";
@@ -61,6 +62,32 @@ type Props = {
 
 // How long the inline "Copied" confirmation stays next to a copy button.
 const COPIED_FEEDBACK_MS = 2000;
+
+const REFRESH_SOURCE_NAMES: Record<string, string> = { GHSA: "GitHub Advisory Database" };
+
+const joinList = (items: string[]): string =>
+    items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/** What a screen reader hears when a refresh from the vulnerability dialog finishes. */
+const refreshResultMessage = (refreshed: string[], notes: string[], failure: string | null): string => [
+    refreshed.length > 0
+        ? `Refreshed from ${joinList(refreshed.map(source => REFRESH_SOURCE_NAMES[source] ?? source))}.`
+        : "Nothing was refreshed.",
+    ...notes.map(note => `${note}.`),
+    failure,
+].filter(Boolean).join(" ");
+
+/** One sentence per CVSS gauge, read instead of its separate visual parts. */
+const cvssSummary = (cvss: CVSS, variantName?: string): string => {
+    const score = typeof cvss.base_score === "number" && cvss.base_score >= 0 && cvss.base_score <= 10 ? cvss.base_score : null;
+    const rating = score === null ? null
+        : score === 0 ? "none" : score < 4 ? "low" : score < 7 ? "medium" : score < 9 ? "high" : "critical";
+    return [
+        `CVSS ${cvss.version}: ${score === null ? "score unknown" : `${score}, ${rating}`}`,
+        cvss.author && cvss.author.toLowerCase() !== "unknown" ? `from ${cvss.author}` : null,
+        variantName ? `variant ${variantName}` : null,
+    ].filter(Boolean).join(", ");
+};
 
 const hasAssessmentText = (value: string | null | undefined): boolean => Boolean(value?.trim());
 
@@ -697,10 +724,23 @@ type PendingAiEditTransition =
     const isGhsaVuln = vuln.id.toUpperCase().startsWith('GHSA-');
 
     const handleRefresh = useCallback(async () => {
+        const isGhsa = vuln.id.toUpperCase().startsWith('GHSA-');
         setRefreshing(true);
         setRefreshError(null);
         setRefreshedList([]);
         setRefreshOmissions([]);
+        announce(isGhsa ? "Refreshing from GitHub Advisory Database" : "Refreshing from NVD, EPSS and ENISA EUVD");
+        const refreshed: string[] = [];
+        let notes: string[] = [];
+        let failure: string | null = null;
+        const markRefreshed = (source: string) => {
+            refreshed.push(source);
+            setRefreshedList(prev => [...prev, source]);
+        };
+        const fail = (message: string) => {
+            failure = message;
+            setRefreshError(message);
+        };
         const reloadMetadata = async (): Promise<Partial<Vulnerability>> => {
             const details = comparisonScope || includeOutdated
                 ? await Vulnerabilities.getDetails(vuln.id, variantId, projectId, undefined, comparisonScope, includeOutdated)
@@ -730,14 +770,14 @@ type PendingAiEditTransition =
             values.filter((value): value is string => Boolean(value)).sort().pop();
         try {
             const results = await refreshIndividual(vuln.id, projectId, variantId);
-            if (vuln.id.toUpperCase().startsWith('GHSA-')) {
+            if (isGhsa) {
                 const result = results.ghsa;
                 if (result) {
                     const metadata = await reloadMetadata();
                     patchVuln(vuln.id, latest => ({ ...latest, ...metadataForRow(latest, metadata) }));
-                    setRefreshedList(['GHSA']);
+                    markRefreshed('GHSA');
                 } else {
-                    setRefreshError("GitHub Advisory Database refresh failed. Please try again later.");
+                    fail("GitHub Advisory Database refresh failed. Please try again later.");
                 }
             } else {
                 const errors: string[] = [];
@@ -747,6 +787,7 @@ type PendingAiEditTransition =
                 if (results.epssOmission) omissions.push(results.epssOmission === "no_record"
                     ? "EPSS returned no record" : "EPSS requires a CVE identifier");
                 setRefreshOmissions(omissions);
+                notes = omissions;
                 const nvdValue = results.nvd;
                 const nvdUpdated = nvdValue?.kind === "success";
                 if (!nvdUpdated && !results.nvdOmission) {
@@ -776,7 +817,7 @@ type PendingAiEditTransition =
                     if (nvdUpdated) {
                         try {
                             merged = await reloadMetadata();
-                            setRefreshedList(prev => [...prev, "NVD"]);
+                            markRefreshed("NVD");
                         } catch (error) {
                             errors.push(`Failed to load refreshed vulnerability details: ${String(error)}`);
                         }
@@ -789,7 +830,7 @@ type PendingAiEditTransition =
                             data_fetched_at: latest(merged.data_fetched_at, results.epss!.data_fetched_at),
                             data_updated_at: latest(merged.data_updated_at, results.epss!.data_updated_at),
                         };
-                        setRefreshedList(prev => [...prev, "EPSS"]);
+                        markRefreshed("EPSS");
                     }
 
                     if (euvdValue) {
@@ -800,7 +841,7 @@ type PendingAiEditTransition =
                             data_fetched_at: latest(merged.data_fetched_at, euvdValue.data_fetched_at),
                             data_updated_at: latest(merged.data_updated_at, euvdValue.data_updated_at),
                         };
-                        setRefreshedList(prev => [...prev, "ENISA EUVD"]);
+                        markRefreshed("ENISA EUVD");
                     }
 
                     patchVuln(vuln.id, current => ({
@@ -815,14 +856,15 @@ type PendingAiEditTransition =
                 }
 
                 if (errors.length > 0) {
-                    setRefreshError(errors.join(". ") + ". Please try again later.");
+                    fail(errors.join(". ") + ". Please try again later.");
                 }
             }
         } catch (error) {
-            setRefreshError(String(error) + " Please try again later.");
+            fail(String(error) + " Please try again later.");
         } finally {
             setRefreshing(false);
             setHistoryVersion(version => version + 1);
+            announce(refreshResultMessage(refreshed, notes, failure));
         }
     }, [vuln, patchVuln, variantId, projectId, comparisonScope, includeOutdated]);
 
@@ -1753,6 +1795,7 @@ type PendingAiEditTransition =
                         onClick={handleRefresh}
                         disabled={refreshing}
                         title={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD, EPSS & ENISA EUVD"}
+                        aria-label={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD, EPSS and ENISA EUVD"}
                         type="button"
                         className={`rounded-lg border bg-transparent px-3 py-2 text-sm font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
                             allRefreshed
@@ -1971,7 +2014,9 @@ type PendingAiEditTransition =
                                         )}
                                         className="bg-gray-800 p-2 rounded-xl min-w-[216px]"
                                     >
-                                        <h3 className="text-center font-bold">CVSS {cvss.version}</h3>
+                                        <p className="sr-only">{cvssSummary(cvss, cvss.variant_id ? availableVariants.find(v => v.id === cvss.variant_id)?.name ?? cvss.variant_id : undefined)}</p>
+                                        <div aria-hidden="true">
+                                        <p className="text-center font-bold">CVSS {cvss.version}</p>
                                         {cvss.variant_id && (
                                             <div className="flex justify-center mb-1">
                                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">
@@ -1980,6 +2025,7 @@ type PendingAiEditTransition =
                                             </div>
                                         )}
                                         <CvssGauge data={cvss} />
+                                        </div>
                                     </div>
                                     ))}
                                 </div>
