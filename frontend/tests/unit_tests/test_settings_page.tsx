@@ -258,6 +258,18 @@ describe("Settings scoped project and variant views", () => {
     }
   });
 
+  test("moving between Settings pages focuses the new page's heading once it has loaded", async () => {
+    renderSettings();
+    const general = await screen.findByRole("heading", { level: 1, name: "General Settings" });
+    expect(general).not.toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Transfer Assessments" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Transfer Assessments" })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Apollo/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /Apollo/ })).toHaveFocus());
+  });
+
   test("selecting a project in the tree shows its management view", async () => {
     renderSettings();
 

@@ -584,6 +584,17 @@ function Explorer({ onReady }: Readonly<Props>) {
     }
 
     const tab: RouteKey = tabForPath(location.pathname);
+
+    // Like a page load, moving to another page puts focus on its main landmark ("Settings, main"),
+    // unless the user is working in a dialog or the agent panel. Settings handles its own sub-pages.
+    const focusedTab = useRef(tab);
+    useEffect(() => {
+        if (focusedTab.current === tab) return;
+        focusedTab.current = tab;
+        const active = document.activeElement;
+        if (active instanceof Element && active.closest('[role="dialog"], [data-modal-companion]')) return;
+        mainContent.current?.focus({ preventScroll: true });
+    }, [tab]);
     const activeAgentView = tab === 'vulnerabilities' ? vulnerabilityAgentView : tab === 'review' ? reviewAgentView : tab === 'packages' ? packagesAgentView : tab === 'metrics' ? metricsAgentView : tab === 'scans' ? scansAgentView : tab === 'exports' ? exportsAgentView : tab === 'settings' ? settingsAgentView : tab === 'ai' ? aiAgentView : undefined;
     const openAgentVulnerabilityId = activeAgentView?.openVulnerabilityId;
     const agentOverlay = compactAgent;

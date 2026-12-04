@@ -702,6 +702,23 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
     }
   }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Moving between Settings pages puts focus on the new page's heading, once it has loaded,
+  // so the next Tab continues in that page instead of the sidebar.
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusedPathRef = useRef(location.pathname);
+  const headingFocusPendingRef = useRef(false);
+  useEffect(() => {
+    if (focusedPathRef.current !== location.pathname) {
+      focusedPathRef.current = location.pathname;
+      const active = document.activeElement;
+      headingFocusPendingRef.current = !(active instanceof Element && active.closest('[role="dialog"], [data-modal-companion]'));
+    }
+    if (headingFocusPendingRef.current && pageHeadingRef.current) {
+      headingFocusPendingRef.current = false;
+      pageHeadingRef.current.focus({ preventScroll: true });
+    }
+  });
+
   // ---- Styles ----
   const inputClass =
     "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400";
@@ -964,7 +981,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 </span>
               ))}
             </p>
-            <h1 className="mt-1 flex items-center gap-3 text-2xl font-bold text-white">
+            <h1 ref={pageHeadingRef} tabIndex={-1} className="mt-1 flex items-center gap-3 text-2xl font-bold text-white focus:outline-none">
               {pageTitle}
               {pageTag && (
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pageTag.className}`}>

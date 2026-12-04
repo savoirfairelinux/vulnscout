@@ -878,6 +878,25 @@ describe('Explorer saved-scope validation', () => {
         announcer.remove();
     });
 
+    test('moves focus to the main landmark when the user goes to another page', async () => {
+        mockGetFrontendScope.mockReturnValue(null);
+        mockProjectsList.mockResolvedValue([{ id: 'project-1', name: 'Project 1' }]);
+        mockVariantsListAll.mockResolvedValue([{ id: 'variant-1', name: 'Variant 1', project_id: 'project-1' }]);
+        const onReady = jest.fn();
+        render(<MemoryRouter initialEntries={['/scans']}><Explorer onReady={onReady} /></MemoryRouter>);
+        await waitFor(() => expect(onReady).toHaveBeenCalled());
+
+        const scans = screen.getByRole('link', { name: 'scans' });
+        scans.focus();
+        fireEvent.click(scans);
+        expect(scans).toHaveFocus();
+
+        const settings = screen.getByRole('link', { name: 'settings' });
+        settings.focus();
+        fireEvent.click(settings);
+        expect(screen.getByRole('main', { name: 'Settings' })).toHaveFocus();
+    });
+
     test('shows a retryable setup error when projects cannot be loaded', async () => {
         mockGetFrontendScope.mockReturnValue(null);
         mockProjectsList
