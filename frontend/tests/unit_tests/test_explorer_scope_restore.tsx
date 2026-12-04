@@ -855,6 +855,29 @@ describe('Explorer saved-scope validation', () => {
         expect(screen.getByRole('button', { name: 'filter vulnerabilities' })).toBeInTheDocument();
     });
 
+    test('reports ready once after the first load and announces only later loads', async () => {
+        mockGetFrontendScope.mockReturnValue(null);
+        mockProjectsList.mockResolvedValue([{ id: 'project-1', name: 'Project 1' }]);
+        mockVariantsListAll.mockResolvedValue([{ id: 'variant-1', name: 'Variant 1', project_id: 'project-1' }]);
+        const announcer = document.createElement('div');
+        announcer.id = 'status-announcer';
+        document.body.appendChild(announcer);
+        const onReady = jest.fn();
+
+        render(<MemoryRouter initialEntries={['/scans']}><Explorer onReady={onReady} /></MemoryRouter>);
+
+        // The startup loading screen covers the first load, so it is not announced.
+        expect(announcer).toBeEmptyDOMElement();
+        await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+
+        fireEvent.click(screen.getByRole('button', { name: 'scan complete' }));
+        expect(announcer).toHaveTextContent('Loading data...');
+        await waitFor(() => expect(announcer).toBeEmptyDOMElement());
+        expect(mockVulnerabilitiesList).toHaveBeenCalledTimes(2);
+        expect(onReady).toHaveBeenCalledTimes(1);
+        announcer.remove();
+    });
+
     test('shows a retryable setup error when projects cannot be loaded', async () => {
         mockGetFrontendScope.mockReturnValue(null);
         mockProjectsList

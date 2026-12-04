@@ -23,4 +23,13 @@ describe('Loading Page', () => {
         expect(title).toBeInTheDocument();
         expect(subtitle).toBeInTheDocument();
     })
+
+    test('exposes only its heading and current step to screen readers', () => {
+        render(<Loading details="Starting..." />);
+
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/running/i);
+        expect(screen.getByText('Starting...')).toBeInTheDocument();
+        expect(screen.queryByRole('main')).not.toBeInTheDocument();
+        expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    })
 });

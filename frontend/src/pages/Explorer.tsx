@@ -37,6 +37,7 @@ import type { AppConfig } from "../handlers/config";
 import type { FrontendScope } from "../handlers/config";
 import Projects from '../handlers/project';
 import Variants from '../handlers/variant';
+import { announce } from '../helpers/announce';
 
 const tabLabels: Record<string, string> = {
         metrics: 'Dashboard',
@@ -71,7 +72,12 @@ type LoadOptions = {
     selection?: { installScope?: () => void };
 };
 
-function Explorer() {
+type Props = {
+    // Called once, when the first data load has finished and the app is ready to show.
+    onReady?: () => void;
+};
+
+function Explorer({ onReady }: Readonly<Props>) {
     const [selectorKey, setSelectorKey] = useState(0);
     const [listedPackages, setListedPackages] = useState<Package[]>([]);
     const [dataRevision, setDataRevision] = useState(0);
@@ -273,6 +279,25 @@ function Explorer() {
     }, []);
 
     useEffect(() => () => loadController.current?.abort(), []);
+
+    // The app stays behind the startup loading screen until its first load finishes; only later loads
+    // (scope changes, scans) are announced.
+    const initialLoadDone = useRef(false);
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
+    useEffect(() => {
+        if (isLoadingData) return;
+        if (!initialLoadDone.current) {
+            initialLoadDone.current = true;
+            onReadyRef.current?.();
+            return;
+        }
+        announce('');
+    }, [isLoadingData]);
+
+    useEffect(() => {
+        if (isLoadingData && initialLoadDone.current) announce(loadingMessage);
+    }, [isLoadingData, loadingMessage]);
 
     // On mount: fetch default project/variant from config, then load data
     useEffect(() => {
@@ -765,7 +790,7 @@ function Explorer() {
             </ModalShell>
 
             <div className="flex flex-1 min-h-0">
-            <main ref={mainContent} id="main-content" aria-label={tabLabels[tab] ?? 'Content'} className="relative flex-1 min-w-0 flex flex-col overflow-hidden">
+            <main ref={mainContent} id="main-content" tabIndex={-1} aria-label={tabLabels[tab] ?? 'Content'} className="relative flex-1 min-w-0 flex flex-col overflow-hidden outline-none">
             <div className="px-8 pt-4">
                 <MessageBanner
                     type={bannerType}
@@ -776,7 +801,7 @@ function Explorer() {
             </div>
 
             {isLoadingData && (
-                <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40" role="status" aria-live="polite">
+                <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40">
                     <div className="flex flex-col items-center gap-3 text-white">
                         <div className="w-10 h-10 border-4 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
                         <span className="text-sm font-semibold">{loadingMessage}</span>
