@@ -20,7 +20,7 @@ type InlineAddInputProps = {
     className?: string;
 };
 
-const inputClass = 'min-w-0 flex-1 rounded px-2 py-1 text-xs bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400';
+const inputClass = 'min-w-0 flex-1 rounded px-2 py-1 text-xs bg-slate-900/60 border border-slate-600 text-white focus:border-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300';
 const submitClass = 'flex h-7 w-7 shrink-0 items-center justify-center rounded bg-cyan-800 text-white hover:bg-cyan-700 disabled:opacity-40 disabled:cursor-not-allowed';
 
 export default function InlineAddInput({

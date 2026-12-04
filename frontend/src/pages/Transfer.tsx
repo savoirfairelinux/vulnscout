@@ -172,10 +172,10 @@ function Transfer({ projectId, onDataChanged }: Readonly<Props>) {
 
     // ---- Styles ----
     const inputClass =
-        "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400";
+        "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:border-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
     const selectClass = inputClass;
     const btnPrimary =
-        "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
+        "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
     const cardHeader =
         "bg-gradient-to-r from-slate-700 to-slate-800 px-4 py-2.5 flex items-center gap-2 rounded-t-lg border-b border-slate-600/60";
     const cardBody =

@@ -61,7 +61,7 @@ export default function NativePackageSettings() {
                 <p id="global-native-help" className="mt-1 text-xs text-zinc-400">Exceptions to native exclusion. Enter one package name per line, or separate names with commas. Names must end in -native. This list is retained when exclusion is disabled.</p>
                 <textarea id="global-native-exceptions" aria-describedby="global-native-help" rows={5} value={names} disabled={busy}
                     onChange={event => { setNames(event.target.value); setSaved(false); }}
-                    className="mt-2 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none" />
+                    className="mt-2 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white focus:border-cyan-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300" />
             </div>
             <button type="submit" disabled={busy} className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">{busy ? "Saving..." : "Save native-package defaults"}</button>
             {saved && <p role="status" className="text-sm text-green-400">Global native-package defaults saved.</p>}
