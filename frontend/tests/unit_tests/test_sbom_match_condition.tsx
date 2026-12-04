@@ -71,7 +71,7 @@ describe('SBOM match condition', () => {
         expect(body.condition).toBe('cvss >= 7 and pending');
         expect(body.items[0].data).toMatchObject({ cvss: 9.8, cvss_min: 9.8, pending: true, new: true });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show Vulnerabilities' }));
+        fireEvent.click(screen.getByRole('button', { name: /^Show vulnerabilities for / }));
         expect(onShowVulns).toHaveBeenCalledWith('alpha@1.0', 'cvss >= 7 and pending', undefined);
 
         fireEvent.change(screen.getByLabelText('Match condition'), { target: { value: 'cvss > 11' } });
@@ -84,10 +84,10 @@ describe('SBOM match condition', () => {
 
         const searchInput = screen.getByPlaceholderText('Search by package name, version, ...');
         const searchButton = screen.getByRole('button', { name: 'Search packages' });
-        const searchHelp = screen.getByRole('button', { name: 'search syntax helper' });
+        const searchHelp = screen.getByRole('button', { name: 'Search syntax help' });
         const matchConditionInput = screen.getByLabelText('Match condition');
         const matchConditionButton = screen.getByRole('button', { name: 'Search match condition' });
-        const matchConditionHelp = screen.getByRole('button', { name: 'match condition help' });
+        const matchConditionHelp = screen.getByRole('button', { name: 'Match condition help' });
 
         expect(searchInput.nextElementSibling).toBe(searchButton);
         expect(searchButton.nextElementSibling).toContainElement(searchHelp);

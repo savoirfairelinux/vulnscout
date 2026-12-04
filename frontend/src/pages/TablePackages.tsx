@@ -358,10 +358,10 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     May include source code, patches, licenses, configuration files, and SPDX 2 binaries/outputs;
                     not necessarily a complete source inventory.
                 </p>,
-                HintAriaLabel: 'Recorded files helper',
+                HintAriaLabel: 'Recorded files help',
                 cell: info => {
                     const pkg = info.row.original;
-                    if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400">Not in active scan</div>;
+                    if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300">Not in active scan</div>;
                     if (pkg.source_file_count == null) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-500"
                         title="Reimport the original SPDX SBOMs to record file evidence">—</div>;
                     return <button type="button" onClick={() => setSelectedSourcePackage(pkg.id)}
@@ -378,23 +378,27 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 cell: info => {
                     const counts = info.row.original.dependencyCount;
                     // Dependency data covers active scans only.
-                    if (info.row.original.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                         title="Dependencies are only available for packages of active scans">Not in active scan</div>;
-                    if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
                         title="Its SBOM was imported before dependency support; import it again to record relationships">Not recorded</div>;
-                    const countText = counts ? `Deps: ${counts.in} / Req by: ${counts.out}` : 'Loading…';
                     const countTitle = "Deps: direct dependencies of this package. Req by: packages that directly depend on this package.";
-                    if (dependencyError || !counts || (counts.in === 0 && counts.out === 0)) {
-                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
-                            title={countTitle}>{dependencyError ? 'Unavailable' : countText}</div>;
+                    if (dependencyError || !counts) {
+                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300"
+                            title={countTitle}>{dependencyError ? 'Unavailable' : 'Loading…'}</div>;
+                    }
+                    const countText = `Deps: ${counts.in} / Req by: ${counts.out}`;
+                    const spokenCounts = `${counts.in} ${counts.in === 1 ? 'dependency' : 'dependencies'}, required by ${counts.out} ${counts.out === 1 ? 'package' : 'packages'}`;
+                    if (counts.in === 0 && counts.out === 0) {
+                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-300" title={countTitle}>
+                            <span aria-hidden="true">{countText}</span><span className="sr-only">{spokenCounts}</span>
+                        </div>;
                     }
                     return <button type="button"
                         className="flex flex-col items-center justify-center gap-1 w-full h-full p-4 text-center text-cyan-300 hover:bg-slate-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:-outline-offset-2"
-                        // Keep virtualized row focus management from taking focus off this action.
-                        onFocus={event => event.stopPropagation()}
                         onClick={() => setSelectedDependencyPackage(info.row.original.id)}
                         title={countTitle}
-                        aria-label={`Explore dependencies for ${info.row.original.name}`}>
+                        aria-label={`Explore dependencies for ${info.row.original.name}: ${spokenCounts}`}>
                         <span className="flex items-center gap-2"><FontAwesomeIcon icon={faDiagramProject} />Explore</span>
                         <span className="text-xs">{countText}</span>
                     </button>;
@@ -432,7 +436,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>CPE identifiers are used to match packages with vulnerability records.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package CPE helper',
+                HintAriaLabel: 'Package CPE help',
                 cell: info => {
                     const cpeList = info.getValue();
                     if (!cpeList || cpeList.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
@@ -459,7 +463,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>PURLs identify packages across package managers and ecosystems.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package PURL helper',
+                HintAriaLabel: 'Package PURL help',
                 cell: info => {
                     const purls = info.getValue();
                     if (!purls || purls.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
@@ -486,7 +490,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>Supplier information comes from the SBOM package metadata.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Supplier helper',
+                HintAriaLabel: 'Package Supplier help',
                 cell: info => {
                     const supplier = info.getValue();
                     if (!supplier) return (
@@ -556,7 +560,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>Use this information to trace where package information originated.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Sources helper',
+                HintAriaLabel: 'Package Sources help',
                 cell: info => (
                     <div className="flex items-center justify-center h-full text-center">
                         {info.getValue()?.map(formatSourceName).join(', ')}
@@ -593,10 +597,12 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                         <p>It then redirects you to the Vulnerabilities tab to display the matching vulnerabilities.</p>
                     </div>
                 </>,
-                HintAriaLabel: 'Package Actions helper',
+                HintAriaLabel: 'Package Actions help',
                 cell: info => (
                     <div className="flex items-center justify-center h-full">
                         <button
+                            type="button"
+                            aria-label={`Show vulnerabilities for ${info.row.original.name} ${info.row.original.version}`.trim()}
                             className="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg"
                             onClick={() => {
                                 const { id, inventoryVariantIds } = info.getValue();
@@ -652,6 +658,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
     }, [filteredPackages, showDependencyColumn, dependencyCounts, compilerPackages]);
 
     return (<>
+        <h1 className="sr-only">SBOM</h1>
         {selectedSourcePackage && <Suspense fallback={<div role="status">Loading recorded files...</div>}>
             <SourceFileModal variantId={variantId} projectId={projectId} variantIds={variantIds}
                 compareVariantId={compareVariantId} operation={operation} dataRevision={dataRevision}
@@ -691,7 +698,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="relative">
                 <button
                     ref={searchHelperButtonRef}
-                    aria-label="search syntax helper"
+                    aria-label="Search syntax help"
                     title="View search syntax"
                     type="button"
                     className="text-white hover:text-blue-300 transition-colors"
@@ -733,7 +740,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="relative">
                 <button
                     ref={matchConditionHelperButtonRef}
-                    aria-label="match condition help"
+                    aria-label="Match condition help"
                     aria-expanded={showMatchConditionHelper}
                     aria-controls="match-condition-help"
                     title="View match condition help"
@@ -806,10 +813,10 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             <div className="ml-auto flex items-center gap-2 relative">
                 <button
                     ref={shortcutButtonRef}
-                    aria-label="shortcut helper"
+                    aria-label="Keyboard shortcuts help"
                     title="View keyboard shortcuts"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                     onClick={() => setShowShortcutHelper(!showShortcutHelper)}
                 >
                     <FontAwesomeIcon icon={faCircleQuestion} />
@@ -820,7 +827,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                 >
                     <FontAwesomeIcon icon={faBook} />
                 </a>
@@ -851,7 +858,8 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
         </div>
 
         <div ref={tableRef}>
-            <TableGeneric persistenceKey={preferenceKey} fuseKeys={fuseKeys} forAllValues={(pkg) => [pkg.name]} search={search} columns={columns} data={tableRows} estimateRowHeight={57} onFilteredDataChange={updateAgentPackages} />
+            <TableGeneric
+                caption="Packages" persistenceKey={preferenceKey} fuseKeys={fuseKeys} forAllValues={(pkg) => [pkg.name]} search={search} columns={columns} data={tableRows} estimateRowHeight={57} onFilteredDataChange={updateAgentPackages} />
         </div>
     </>);
 }

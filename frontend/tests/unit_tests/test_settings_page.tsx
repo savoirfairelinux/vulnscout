@@ -249,6 +249,27 @@ describe("Settings scoped project and variant views", () => {
     expect(onLoadingMessage).toHaveBeenLastCalledWith(null);
   });
 
+  test("adds no landmarks beyond the Settings navigation", async () => {
+    renderSettings();
+    expect(await screen.findByRole("heading", { level: 1, name: "General Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Settings" })).toBeInTheDocument();
+    for (const role of ["main", "complementary", "banner", "region"]) {
+      expect(screen.queryByRole(role)).not.toBeInTheDocument();
+    }
+  });
+
+  test("moving between Settings pages focuses the new page's heading once it has loaded", async () => {
+    renderSettings();
+    const general = await screen.findByRole("heading", { level: 1, name: "General Settings" });
+    expect(general).not.toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Transfer Assessments" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Transfer Assessments" })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Apollo/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /Apollo/ })).toHaveFocus());
+  });
+
   test("selecting a project in the tree shows its management view", async () => {
     renderSettings();
 
@@ -1071,7 +1092,7 @@ describe("Settings scoped project and variant views", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /Analyze empty scans/ }));
     expect(await screen.findByRole("list", { name: "Empty scans deletion plan" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "Empty scans deletion plan" })).not.toBeInTheDocument());
   });
 

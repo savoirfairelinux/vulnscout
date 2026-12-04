@@ -125,7 +125,7 @@ function TimeEstimateEditor ({onSaveTimeEstimation, clearFields: shouldClearFiel
         )}
 
         <div className="flex items-center gap-2">
-            <h3 className="font-bold">Estimated efforts to fix</h3><button type='button' className='hover:text-blue-400' onClick={() => setEstimateHelp(!estimateHelp)}>
+            <h3 className="font-bold">Estimated efforts to fix</h3><button type='button' aria-label='Estimated efforts help' aria-expanded={estimateHelp} className='inline-flex min-h-[24px] min-w-[24px] items-center justify-center hover:text-blue-400' onClick={() => setEstimateHelp(!estimateHelp)}>
                 <FontAwesomeIcon icon={faCircleQuestion} size='lg' className='pr-2' data-testid='estimated-effort-helper-button' />
             </button>
         </div>
@@ -210,7 +210,7 @@ function TimeEstimateEditor ({onSaveTimeEstimation, clearFields: shouldClearFiel
             <button
                 onClick={saveEstimation}
                 type="button"
-                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center"
+                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
             >Save estimation</button>
         )}
 

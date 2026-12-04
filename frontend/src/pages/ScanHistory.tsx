@@ -72,9 +72,9 @@ type ChangeTone = 'total' | 'added' | 'removed' | 'upgraded' | 'neutral';
 const CHANGE_TEXT_CLASSES: Record<ChangeTone, string> = {
     total: 'text-cyan-600 dark:text-cyan-400',
     added: 'text-green-600 dark:text-green-400',
-    removed: 'text-red-600 dark:text-red-400',
+    removed: 'text-red-600 dark:text-red-300',
     upgraded: 'text-yellow-600 dark:text-yellow-400',
-    neutral: 'text-neutral-500 dark:text-neutral-400',
+    neutral: 'text-neutral-500 dark:text-neutral-300',
 };
 
 // Big highlighted number + muted label, used in the "Current result" summary.
@@ -1758,7 +1758,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
         </div>
     ) : (
         <div className="mt-1.5 flex items-center gap-2 group/desc min-w-0 flex-1">
-            <span className="text-sm text-neutral-400 dark:text-neutral-400 italic flex-1 min-w-0 break-words">
+            <span className="text-sm text-neutral-500 dark:text-neutral-300 italic flex-1 min-w-0 break-words">
                 {scan.description ?? ''}
             </span>
             <button
@@ -1830,8 +1830,8 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                         </button>
                     </div>
 
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                    <h2 className="flex items-center gap-2 mb-1 flex-wrap">
+                        <time className="text-sm font-semibold text-gray-500 dark:text-neutral-300">
                             {formatDate(steps[0].timestamp)}
                         </time>
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
@@ -1851,18 +1851,18 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                 </span>
                             );
                         })}
-                    </div>
+                    </h2>
 
                     <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
                         {latest.project_name
-                            ? <><span className="text-neutral-500 dark:text-neutral-400">{latest.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{latest.variant_name ?? latest.variant_id}</span></>
+                            ? <><span className="text-neutral-500 dark:text-neutral-300">{latest.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{latest.variant_name ?? latest.variant_id}</span></>
                             : <span>{latest.variant_name ?? latest.variant_id}</span>
                         }
                     </p>
 
                     <div className="mt-3 flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h4>
+                            <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h3>
                             <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
                                 <BigStat count={latest.global_package_count ?? 0} label="packages" />
                                 <BigStat count={latest.global_vuln_count ?? 0} label="unique vulnerabilities" />
@@ -1877,9 +1877,9 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
 
                     <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
                         <div className="mb-2 flex items-center justify-between gap-3">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
+                            <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
                                 Changes since previous scan
-                            </h4>
+                            </h3>
                             <button type="button" onClick={() => setOpenRunDiffSteps(steps)} className={primaryScanActionClass}>
                                 View Scan Diff
                             </button>
@@ -1904,7 +1904,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                     </div>
                     <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
                         <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">Scan note</h4>
+                            <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">Scan note</h3>
                             {editingDescId !== noteEditorId && (
                                 <button
                                     type="button"
@@ -2035,7 +2035,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                 onClick={() => setShowScc(v => !v)}
                 className={[
                     "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showScc ? "bg-sky-600 text-white" : "bg-sky-900/60 text-sky-400 line-through",
+                    showScc ? "bg-sky-700 text-white" : "bg-sky-900/60 text-sky-400 line-through",
                 ].join(' ')}
                 title={showScc ? "sbom-cve-check scans visible" : "sbom-cve-check scans hidden"}
             >
@@ -2051,7 +2051,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                 >
                     <FontAwesomeIcon icon={faBook} />
                 </a>
@@ -2305,8 +2305,8 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                     </button>
                                 </div>
                                 {/* Row 1: timestamp + scan type badge */}
-                                <div className="flex items-center gap-2 mb-1">
-                                    <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
+                                <h2 className="flex items-center gap-2 mb-1">
+                                    <time className="text-sm font-semibold text-gray-500 dark:text-neutral-300">
                                         {formatDate(scan.timestamp)}
                                     </time>
                                     {(scan.scan_type || 'sbom') === 'tool' && scan.scan_source === 'osv' ? (
@@ -2366,12 +2366,12 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                         ))}
                                         </>
                                     )}
-                                </div>
+                                </h2>
 
                                 {/* Project / Variant */}
                                 <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
                                     {scan.project_name
-                                        ? <><span className="text-neutral-500 dark:text-neutral-400">{scan.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{scan.variant_name ?? scan.variant_id}</span></>
+                                        ? <><span className="text-neutral-500 dark:text-neutral-300">{scan.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{scan.variant_name ?? scan.variant_id}</span></>
                                         : <span>{scan.variant_name ?? scan.variant_id}</span>
                                     }
                                 </p>
@@ -2379,7 +2379,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                 {/* ===== Current result (top) ===== */}
                                 <div className="mt-3 flex items-start justify-between gap-3">
                                     <div className="min-w-0">
-                                        <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h4>
+                                        <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h3>
                                         <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
                                             <BigStat count={scan.global_package_count ?? scan.package_count ?? 0} label="packages" />
                                             <BigStat count={scan.global_vuln_count ?? scan.vuln_count ?? 0} label="unique vulnerabilities" />
@@ -2400,9 +2400,9 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                                 {!(scan.is_first && (scan.scan_type || 'sbom') !== 'tool') && (
                                 <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
                                     <div className="flex items-center justify-between mb-2">
-                                        <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
+                                        <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
                                             Changes since previous scan
-                                        </h4>
+                                        </h3>
                                         <button onClick={() => { setOpenDiffId(scan.id); setOpenDiffType(scan.scan_type || 'sbom'); }} className={primaryScanActionClass}>
                                             View Scan Diff
                                         </button>

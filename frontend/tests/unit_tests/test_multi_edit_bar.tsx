@@ -111,7 +111,7 @@ describe('MultiEditBar', () => {
         expect(queryByText('Change estimated time')).toBeNull();
     });
 
-    test('toggle buttons expose aria-pressed reflecting the open panel', async () => {
+    test('toggle buttons expose aria-expanded and focus the opened panel', async () => {
         const props = { ...mockProps, selectedVulns: ['vuln-1'] };
         const { getByText } = render(<MultiEditBar {...props} />);
 
@@ -119,23 +119,42 @@ describe('MultiEditBar', () => {
         const timeButton = getByText('Change time estimate').closest('button') as HTMLButtonElement;
 
         // No panel open initially
-        expect(statusButton).toHaveAttribute('aria-pressed', 'false');
-        expect(timeButton).toHaveAttribute('aria-pressed', 'false');
+        expect(statusButton).toHaveAttribute('aria-expanded', 'false');
+        expect(timeButton).toHaveAttribute('aria-expanded', 'false');
 
-        // Opening the status panel sets aria-pressed only on the status button
+        // Opening the status panel sets aria-expanded only on the status button
         await act(async () => { statusButton.click(); });
-        expect(statusButton).toHaveAttribute('aria-pressed', 'true');
-        expect(timeButton).toHaveAttribute('aria-pressed', 'false');
+        expect(statusButton).toHaveAttribute('aria-expanded', 'true');
+        expect(timeButton).toHaveAttribute('aria-expanded', 'false');
+        const statusPanel = document.getElementById(statusButton.getAttribute('aria-controls') as string);
+        expect(statusPanel).not.toBeNull();
+        expect(statusPanel).toContainElement(document.activeElement as HTMLElement);
 
-        // Opening the time panel moves aria-pressed to the time button
+        // Opening the time panel moves aria-expanded to the time button
         await act(async () => { timeButton.click(); });
-        expect(statusButton).toHaveAttribute('aria-pressed', 'false');
-        expect(timeButton).toHaveAttribute('aria-pressed', 'true');
+        expect(statusButton).toHaveAttribute('aria-expanded', 'false');
+        expect(timeButton).toHaveAttribute('aria-expanded', 'true');
 
-        // Clicking the open button again closes the panel and clears aria-pressed
+        // Clicking the open button again closes the panel and clears aria-expanded
         await act(async () => { timeButton.click(); });
-        expect(statusButton).toHaveAttribute('aria-pressed', 'false');
-        expect(timeButton).toHaveAttribute('aria-pressed', 'false');
+        expect(statusButton).toHaveAttribute('aria-expanded', 'false');
+        expect(timeButton).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('announces selection changes but not the initial count', () => {
+        const announcer = document.createElement('div');
+        announcer.id = 'status-announcer';
+        document.body.appendChild(announcer);
+        try {
+            const { rerender } = render(<MultiEditBar {...mockProps} selectedVulns={['vuln-1']} />);
+            expect(announcer.textContent).toBe('');
+            rerender(<MultiEditBar {...mockProps} selectedVulns={['vuln-1', 'vuln-2']} />);
+            expect(announcer.textContent).toBe('2 vulnerabilities selected');
+            rerender(<MultiEditBar {...mockProps} selectedVulns={['vuln-2']} />);
+            expect(announcer.textContent).toBe('1 vulnerability selected');
+        } finally {
+            announcer.remove();
+        }
     });
 
     test('renders with selection', () => {

@@ -1,11 +1,12 @@
 import { createPortal } from 'react-dom'
 import { getCoreRowModel, getSortedRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, flexRender, Row, RowData, RowSelectionState, OnChangeFn, SortingState, PaginationState } from '@tanstack/react-table'
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowUpShortWide, faArrowDownWideShort, faSort, faCircleQuestion } from "@fortawesome/free-solid-svg-icons";
-import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect } from "react";
+import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect, useId } from "react";
 import Fuse from 'fuse.js';
 import { useLocalStorageState } from '../handlers/localStorage';
+import { announce } from '../helpers/announce';
 
 declare module '@tanstack/react-table' {
     interface ColumnDefBase<TData extends RowData, TValue = unknown> {
@@ -41,6 +42,27 @@ function bodyCellClassName(columnId: string, shadows: PinnedShadows): string {
     return `${padding} border border-slate-500 ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
 }
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+const ROVING_ATTR = 'data-roving-tabindex';
+
+// Rows use a roving tab stop: only the active row, and the controls inside it, are in the Tab order.
+// Controls in other rows stay clickable but are skipped by Tab, so the table is one stop on the way
+// to pagination instead of one or more stops per row.
+function syncRowTabStops(row: HTMLElement, active: boolean) {
+    row.querySelectorAll<HTMLElement>(FOCUSABLE).forEach(element => {
+        const saved = element.getAttribute(ROVING_ATTR);
+        if (active) {
+            if (saved === null) return;
+            if (saved === '') element.removeAttribute('tabindex');
+            else element.setAttribute('tabindex', saved);
+            element.removeAttribute(ROVING_ATTR);
+        } else if (saved === null) {
+            element.setAttribute(ROVING_ATTR, element.getAttribute('tabindex') ?? '');
+            element.setAttribute('tabindex', '-1');
+        }
+    });
+}
+
 function horizontalChrome(element: Element): number {
     const style = window.getComputedStyle(element);
     return ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
@@ -61,6 +83,8 @@ type Props<DataType> = {
     selected?: RowSelectionState;
     updateSelected?: OnChangeFn<RowSelectionState>;
     hasPagination?: boolean;
+    /** Accessible name of the table, also used in result announcements (e.g. "Vulnerabilities"). */
+    caption?: string;
     clampPageOnFilter?: boolean;
     onFilteredDataChange?: (filteredData: DataType[]) => void;
     onFocusedRowChange?: (rowIndex: number | null) => void;
@@ -81,7 +105,7 @@ function getColumnHint(columnDef: unknown): ReactNode | undefined {
 }
 
 function getColumnHintAriaLabel(columnDef: unknown, columnId: string): string {
-    return (columnDef as { HintAriaLabel?: string }).HintAriaLabel ?? `Show hint for ${columnId}`;
+    return (columnDef as { HintAriaLabel?: string }).HintAriaLabel ?? `${columnId} help`;
 }
 
 function TableGeneric<DataType> ({
@@ -96,6 +120,7 @@ function TableGeneric<DataType> ({
     selected = undefined,
     updateSelected = () => {},
     hasPagination = true,
+    caption,
     clampPageOnFilter = false,
     onFilteredDataChange,
     onFocusedRowChange,
@@ -114,11 +139,15 @@ function TableGeneric<DataType> ({
         []
     )
     const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null)
+    const tableId = useId()
+    const headerLabelId = (columnId: string) => `${tableId}-${columnId}-label`
+    const rowDescriptionId = `${tableId}-row-description`
     const [hintColumnId, setHintColumnId] = useState<string | null>(null)
     const rowRefs = useRef<Map<number, HTMLTableRowElement>>(new Map())
     const [tooltipInfo, setTooltipInfo] = useState<{ original: DataType; id: string; rect: DOMRect } | null>(null)
     const hideTooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const tooltipRequestId = useRef(0)
+    const hoveredRowId = useRef<string | null>(null)
 
     const fuse = useMemo(() => {
         return new Fuse(data as readonly DataType[], {
@@ -272,7 +301,37 @@ function TableGeneric<DataType> ({
         }
     }, [sortedOriginals, onFilteredDataChange]);
 
+    const resultCount = filteredData.length
+    const firstShown = resultCount === 0 ? 0 : pageIndex * itemsPerPage + 1
+    const lastShown = Math.min((pageIndex + 1) * itemsPerPage, resultCount)
+    const announcedState = useRef<string | null>(null)
+    useEffect(() => {
+        if (!hasPagination) return
+        const sort = sorting[0]
+        const state = JSON.stringify([firstShown, lastShown, resultCount, sort?.id, sort?.desc])
+        const previous = announcedState.current
+        announcedState.current = state
+        // Nothing is announced for the initial render, only for changes the user makes afterwards.
+        if (previous === null || previous === state) return
+        const timer = setTimeout(() => {
+            const range = firstShown === lastShown ? `${firstShown}` : `${firstShown}–${lastShown}`
+            const results = `${caption ?? 'Results'}: ${resultCount === 0 ? 'none found' : `${range} of ${resultCount.toLocaleString()}`}`
+            const [, , , previousSortId, previousSortDesc] = JSON.parse(previous)
+            const sortChanged = sort !== undefined && (sort.id !== previousSortId || sort.desc !== previousSortDesc)
+            const sortLabel = sortChanged ? document.getElementById(headerLabelId(sort.id))?.textContent?.trim() : undefined
+            const sortedBy = sortLabel ? `Sorted by ${sortLabel}, ${sort.desc ? 'descending' : 'ascending'}. ` : ''
+            announce(`${sortedBy}${results}`)
+        }, 400)
+        return () => clearTimeout(timer)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hasPagination, firstShown, lastShown, resultCount, sorting, caption])
+
     const { rows } = table.getRowModel()
+    const activeRowIndex = rows.length === 0 ? null : Math.min(focusedRowIndex ?? 0, rows.length - 1)
+    const activeRowIndexRef = useRef(activeRowIndex)
+    activeRowIndexRef.current = activeRowIndex
+    // Set when arrow keys move to a row that must be focused once the virtualizer renders it.
+    const pendingRowFocus = useRef<number | null>(null)
     //The virtualizer needs to know the scrollable container element
     const tableContainerRef = useRef<HTMLDivElement>(null)
 
@@ -340,6 +399,19 @@ function TableGeneric<DataType> ({
             : undefined,
         overscan: 5,
         enabled: useVirtualization,
+        // Keep the active row, and the row that still holds focus while keyboard navigation scrolls to the
+        // next one, rendered while scrolled away, so focus is never dropped to the page.
+        rangeExtractor: range => {
+            const indexes = defaultRangeExtractor(range)
+            const focusedRow = document.activeElement?.closest<HTMLElement>('tr[data-index]')
+            const focused = focusedRow && tableContainerRef.current?.contains(focusedRow) ? Number(focusedRow.dataset.index) : null
+            const kept = [activeRowIndexRef.current, focused].filter((index): index is number => index !== null && !indexes.includes(index))
+            return kept.length ? [...new Set([...indexes, ...kept])].sort((a, b) => a - b) : indexes
+        },
+    })
+
+    useLayoutEffect(() => {
+        rowRefs.current.forEach((row, index) => syncRowTabStops(row, index === activeRowIndex))
     })
 
     // Reset focused row when data changes
@@ -350,11 +422,13 @@ function TableGeneric<DataType> ({
         }
     }, [filteredData, onFocusedRowChange])
 
-    // Focus row after scrolling in virtualized mode to make sure the rows are rendered before focus is applied
+    // Focus row after scrolling in virtualized mode to make sure the rows are rendered before focus is applied.
+    // Only rows reached with the keyboard are focused here, so a click on a control inside a row keeps focus.
     useEffect(() => {
-        if (focusedRowIndex !== null && useVirtualization) {
+        if (focusedRowIndex !== null && useVirtualization && pendingRowFocus.current === focusedRowIndex) {
             // Use setTimeout to ensure the row is rendered after scroll
             const timer = setTimeout(() => {
+                pendingRowFocus.current = null
                 const rowElement = rowRefs.current.get(focusedRowIndex)
                 if (rowElement && document.activeElement !== rowElement) {
                     rowElement.focus({ preventScroll: true })
@@ -383,10 +457,10 @@ function TableGeneric<DataType> ({
         return () => document.removeEventListener('mousedown', closeHintOnOutsideClick);
     }, [hintColumnId])
 
-    async function showTooltip(e: React.MouseEvent<HTMLTableRowElement>, rowOriginal: DataType, rowId: string) {
+    async function showTooltip(rowElement: HTMLTableRowElement, rowOriginal: DataType, rowId: string) {
         if (hoverField === undefined) return
         if (hideTooltipTimer.current) clearTimeout(hideTooltipTimer.current)
-        const rect = e.currentTarget.getBoundingClientRect()
+        const rect = rowElement.getBoundingClientRect()
         const requestId = ++tooltipRequestId.current
         setTooltipInfo({ original: rowOriginal, id: rowId, rect })
         if (onHoverData) {
@@ -406,13 +480,36 @@ function TableGeneric<DataType> ({
         hideTooltipTimer.current = setTimeout(() => setTooltipInfo(null), 100)
     }
 
+    // The row description shows on hover and on keyboard focus of the row itself,
+    // and stays while either one holds.
+    const rowDescriptionHandlers = (rowIndex: number, rowOriginal: DataType, rowId: string) => ({
+        onFocus: (e: React.FocusEvent<HTMLTableRowElement>) => {
+            setFocusedRowIndex(rowIndex)
+            if (e.target === e.currentTarget) showTooltip(e.currentTarget, rowOriginal, rowId)
+        },
+        onBlur: (e: React.FocusEvent<HTMLTableRowElement>) => {
+            if (e.target === e.currentTarget && hoveredRowId.current !== rowId) hideTooltip()
+        },
+        onMouseEnter: (e: React.MouseEvent<HTMLTableRowElement>) => {
+            hoveredRowId.current = rowId
+            showTooltip(e.currentTarget, rowOriginal, rowId)
+        },
+        onMouseLeave: (e: React.MouseEvent<HTMLTableRowElement>) => {
+            hoveredRowId.current = null
+            if (document.activeElement !== e.currentTarget) hideTooltip()
+        },
+        'aria-describedby': hoverField && tooltipInfo?.id === rowId ? rowDescriptionId : undefined,
+    })
+
     function ctrl_click (event: React.MouseEvent, row: Row<DataType>) {
         if (event.ctrlKey || event.metaKey) {
             row.getToggleSelectedHandler()(event)
         }
     }
 
-    const handleKeyDown = useCallback((event: React.KeyboardEvent, rowIndex: number) => {
+    const handleKeyDown = useCallback((event: React.KeyboardEvent, focusedIndex: number) => {
+        // Repeated keys can arrive before the previous target row has taken focus; continue from that target.
+        const rowIndex = pendingRowFocus.current ?? focusedIndex
         const focusRow = (targetIndex: number) => {
             setFocusedRowIndex(targetIndex)
             if (onFocusedRowChange) {
@@ -420,6 +517,7 @@ function TableGeneric<DataType> ({
             }
             if (useVirtualization) {
                 // Scroll to the target row in virtualized mode
+                pendingRowFocus.current = targetIndex
                 rowVirtualizer.scrollToIndex(targetIndex, { align: 'center' })
             } else {
                 // Directly focus in non-virtualized mode
@@ -483,16 +581,23 @@ function TableGeneric<DataType> ({
         <>
         <div className="flex flex-col" style={{ height: tableHeight === 'auto' ? 'auto' : tableHeight }}>
             <div className={`relative ${tableHeight === 'auto' ? 'overflow-x-auto' : 'overflow-auto'}`} ref={tableContainerRef}>
-                <table className="rounded-md border-collapse border border-slate-500 w-full text-white grid" style={{ minWidth: tableMinWidth }}>
-                    <thead className="grid sticky top-0 z-20">
+                <span id={`${tableId}-sort-by`} hidden>Sort by</span>
+                {/* Explicit roles: the grid and flex layout below can drop native table semantics in some browsers. */}
+                <table role="table" className="rounded-md border-collapse border border-slate-500 w-full text-white grid" style={{ minWidth: tableMinWidth }}>
+                    {caption && <caption className="sr-only">{caption}</caption>}
+                    <thead role="rowgroup" className="grid sticky top-0 z-20">
                         {table.getHeaderGroups().map(headerGroup => (
-                            <tr key={headerGroup.id} className="bg-slate-700 flex w-full">
+                            <tr key={headerGroup.id} role="row" className="bg-slate-700 flex w-full">
                             {headerGroup.headers.map(header => {
                                 const hintText = getColumnHint(header.column.columnDef);
                                 const hintAriaLabel = getColumnHintAriaLabel(header.column.columnDef, header.column.id);
                                 return (
                                 <th
                                     key={header.id}
+                                    role="columnheader"
+                                    // Named by its label alone, so help and sort controls are not repeated for every cell.
+                                    aria-labelledby={headerLabelId(header.column.id)}
+                                    aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : undefined}
                                     className={[
                                         `p-4 border border-slate-600 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`,
                                         header.column.getCanSort() ? 'cursor-pointer select-none' : ''
@@ -507,19 +612,24 @@ function TableGeneric<DataType> ({
                                         }}
                                         className="relative mx-auto flex w-max items-center justify-center gap-1 whitespace-nowrap"
                                     >
-                                        {header.isPlaceholder
-                                            ? null
-                                            : flexRender(
-                                                header.column.columnDef.header,
-                                                header.getContext()
-                                            )}
+                                        {(() => {
+                                            const label = <span id={headerLabelId(header.column.id)}>
+                                                {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                                            </span>
+                                            if (!header.column.getCanSort()) return label
+                                            // The click bubbles to the header cell, which sorts for mouse users too.
+                                            return <button type="button" aria-labelledby={`${tableId}-sort-by ${headerLabelId(header.column.id)}`} className="flex items-center gap-1 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300">
+                                                {label}
+                                                <FontAwesomeIcon aria-hidden="true" icon={header.column.getIsSorted() === 'asc' ? faArrowUpShortWide : header.column.getIsSorted() === 'desc' ? faArrowDownWideShort : faSort} />
+                                            </button>
+                                        })()}
                                         {hintText && (
                                             <button
                                                 type="button"
                                                 aria-label={hintAriaLabel}
                                                 title="Show column hint"
                                                 data-column-hint
-                                                className="text-sky-300 hover:text-sky-100 transition-colors"
+                                                className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-sky-300 hover:text-sky-100 transition-colors"
                                                 onClick={(event) => {
                                                     event.stopPropagation();
                                                     setHintColumnId(current => current === header.column.id ? null : header.column.id);
@@ -528,15 +638,6 @@ function TableGeneric<DataType> ({
                                                 <FontAwesomeIcon icon={faCircleQuestion} />
                                             </button>
                                         )}
-                                        {header.column.getCanSort()
-                                            ? (header.column.getIsSorted() === false
-                                                ? <FontAwesomeIcon icon={faSort} />
-                                                : (header.column.getIsSorted() === 'asc'
-                                                    ? <FontAwesomeIcon icon={faArrowUpShortWide} />
-                                                    : <FontAwesomeIcon icon={faArrowDownWideShort} />
-                                                )
-                                            )
-                                            : null}
                                         {hintText && hintColumnId === header.column.id && (
                                             <div
                                                 role="tooltip"
@@ -554,13 +655,14 @@ function TableGeneric<DataType> ({
                             </tr>
                         ))}
                     </thead>
-                    <tbody className={`relative grid ${useVirtualization ? '' : 'auto-rows-auto'}`} style={useVirtualization ? {height: `${rowVirtualizer.getTotalSize()}px`} : {}}>
+                    <tbody role="rowgroup" className={`relative grid ${useVirtualization ? '' : 'auto-rows-auto'}`} style={useVirtualization ? {height: `${rowVirtualizer.getTotalSize()}px`} : {}}>
 
                         {useVirtualization ? (
                             rowVirtualizer.getVirtualItems().map(virtualRow => {
                                 const row: Row<DataType> = rows[virtualRow.index]
                                 return [
                                     <tr
+                                    role="row"
                                     data-index={virtualRow.index} //needed for dynamic row height measurement
                                     ref={node => {
                                         rowVirtualizer.measureElement(node)
@@ -571,7 +673,7 @@ function TableGeneric<DataType> ({
                                         }
                                     }} //measure dynamic row height
                                     key={row.id}
-                                    tabIndex={0}
+                                    tabIndex={virtualRow.index === activeRowIndex ? 0 : -1}
                                     className={[
                                         "flex absolute w-full row-with-hover-effect",
                                         row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',
@@ -579,10 +681,8 @@ function TableGeneric<DataType> ({
                                         focusedRowIndex === virtualRow.index ? 'ring-2 ring-blue-600 ring-inset' : ''
                                     ].join(' ')}
                                     onClick={(e) => ctrl_click(e, row)}
-                                    onFocus={() => setFocusedRowIndex(virtualRow.index)}
+                                    {...rowDescriptionHandlers(virtualRow.index, row.original, row.id)}
                                     onKeyDown={(e) => handleKeyDown(e, virtualRow.index)}
-                                    onMouseEnter={(e) => showTooltip(e, row.original, row.id)}
-                                    onMouseLeave={hideTooltip}
                                     style={{
                                         transform: `translateY(${virtualRow.start}px)`, //this should always be a `style` as it changes on scroll
                                     }}
@@ -591,6 +691,7 @@ function TableGeneric<DataType> ({
                                             return (
                                             <td
                                                 key={cell.id}
+                                                role="cell"
                                                 className={bodyCellClassName(cell.column.id, pinnedShadows)}
                                                 style={{
                                                     width: columnWidth(cell.column),
@@ -610,6 +711,8 @@ function TableGeneric<DataType> ({
                             rows.map((row, rowIndex) => [
                                 <tr
                                 key={row.id}
+                                role="row"
+                                data-index={rowIndex}
                                 ref={node => {
                                     if (node) {
                                         rowRefs.current.set(rowIndex, node)
@@ -617,7 +720,7 @@ function TableGeneric<DataType> ({
                                         rowRefs.current.delete(rowIndex)
                                     }
                                 }}
-                                tabIndex={0}
+                                tabIndex={rowIndex === activeRowIndex ? 0 : -1}
                                 className={[
                                     "flex w-full row-with-hover-effect",
                                     row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',
@@ -625,15 +728,14 @@ function TableGeneric<DataType> ({
                                     focusedRowIndex === rowIndex ? 'ring-2 ring-blue-400 ring-inset' : ''
                                 ].join(' ')}
                                 onClick={(e) => ctrl_click(e, row)}
-                                onFocus={() => setFocusedRowIndex(rowIndex)}
+                                {...rowDescriptionHandlers(rowIndex, row.original, row.id)}
                                 onKeyDown={(e) => handleKeyDown(e, rowIndex)}
-                                onMouseEnter={(e) => showTooltip(e, row.original, row.id)}
-                                onMouseLeave={hideTooltip}
                                 >
                                     {row.getVisibleCells().map(cell => {
                                         return (
                                         <td
                                             key={cell.id}
+                                            role="cell"
                                             className={bodyCellClassName(cell.column.id, pinnedShadows)}
                                             style={{
                                                 width: columnWidth(cell.column),
@@ -657,8 +759,7 @@ function TableGeneric<DataType> ({
             <div className="rounded-b-md flex justify-between items-center py-4 px-4 text-white bg-slate-800 border-t border-slate-600 text-sm">
             <div className="flex items-center gap-2">
                 <span>
-                {filteredData.length === 0 ? 0 : pageIndex * itemsPerPage + 1}-
-                {Math.min((pageIndex + 1) * itemsPerPage, filteredData.length)} / {filteredData.length}
+                {firstShown}-{lastShown} / {resultCount}
                 </span>
                 <span>- Results per page:</span>
                 <select
@@ -667,6 +768,7 @@ function TableGeneric<DataType> ({
                     setPagination({ pageIndex: 0, pageSize: Number(e.target.value) })
                     updateSelected({})
                 }}
+                aria-label="Results per page"
                 className="bg-slate-700 text-white border border-slate-500 rounded px-2 py-1"
                 >
                 {paginationSizes.map(size => (
@@ -677,8 +779,9 @@ function TableGeneric<DataType> ({
                 </select>
             </div>
 
-            <div className="flex flex-wrap justify-end items-center gap-2">
+            <div role="group" aria-label="Pagination" className="flex flex-wrap justify-end items-center gap-2">
                 <button
+                type="button"
                 className="px-2 py-1 bg-slate-600 rounded disabled:opacity-50"
                 disabled={pageIndex === 0}
                 onClick={() => setPagination(prev => ({ ...prev, pageIndex: 0 }))}
@@ -686,6 +789,7 @@ function TableGeneric<DataType> ({
                 First
                 </button>
                 <button
+                type="button"
                 className="px-2 py-1 bg-slate-600 rounded disabled:opacity-50"
                 disabled={pageIndex === 0}
                 onClick={() => setPagination(prev => ({ ...prev, pageIndex: Math.max(prev.pageIndex - 1, 0) }))}
@@ -694,10 +798,13 @@ function TableGeneric<DataType> ({
                 </button>
                 {getPageNumbers(pageIndex, pageCount).map((p, i) =>
                 typeof p === 'string' ? (
-                    <span key={i} className="px-2">...</span>
+                    <span key={i} aria-hidden="true" className="px-2">...</span>
                 ) : (
                     <button
                     key={i}
+                    type="button"
+                    aria-label={`Page ${p + 1}`}
+                    aria-current={p === pageIndex ? 'page' : undefined}
                     className={[
                         'px-2 py-1 rounded',
                         p === pageIndex ? 'bg-blue-600' : 'bg-slate-600'
@@ -709,6 +816,7 @@ function TableGeneric<DataType> ({
                 )
                 )}
                 <button
+                type="button"
                 className="px-2 py-1 bg-slate-600 rounded disabled:opacity-50"
                 disabled={pageIndex + 1 >= pageCount}
                 onClick={() => setPagination(prev => ({ ...prev, pageIndex: prev.pageIndex + 1 }))}
@@ -716,6 +824,7 @@ function TableGeneric<DataType> ({
                 Next
                 </button>
                 <button
+                type="button"
                 className="px-2 py-1 bg-slate-600 rounded disabled:opacity-50"
                 disabled={pageIndex + 1 >= pageCount}
                 onClick={() => setPagination(prev => ({ ...prev, pageIndex: pageCount - 1 }))}
@@ -730,6 +839,7 @@ function TableGeneric<DataType> ({
 
         {hoverField && tooltipInfo && createPortal(
             <div
+                id={rowDescriptionId}
                 role="tooltip"
                 className="fixed z-50 bg-gray-800 p-2 px-8 xl:px-32 2xl:px-64 text-center pointer-events-none text-white flex flex-col"
                 style={{
@@ -757,7 +867,7 @@ function TableGeneric<DataType> ({
                             : "No description was provided"
                     }
                 </div>
-                <p className="text-xs text-gray-400 mt-1 italic">Click the CVE to see more</p>
+                <p aria-hidden="true" className="text-xs text-gray-400 mt-1 italic">Click the CVE to see more</p>
             </div>,
             document.body
         )}

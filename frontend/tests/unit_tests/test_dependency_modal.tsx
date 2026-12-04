@@ -116,7 +116,7 @@ test('opens at the SBOM package and explores paths, reverse relationships and th
     await user.click(dialog.getByRole('button', { name: 'All packages' }));
     expect(dialog.getByRole('tree')).toBeVisible();
     expect(mockListDependencies).toHaveBeenCalledTimes(1);
-    await user.click(dialog.getByRole('button', { name: 'Close modal' }));
+    await user.click(dialog.getByRole('button', { name: 'Close dialog' }));
     expect(close).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(close).toHaveBeenCalledTimes(2);

@@ -59,7 +59,9 @@ describe('Exports Page', () => {
         render(<Exports />);
 
         expect(await screen.findByRole('heading', { name: 'Export' })).toBeInTheDocument();
-        expect(screen.getByRole('region', { name: 'Generate export' })).toBeInTheDocument();
+        // The wizard sits directly in the page: a heading, not an extra region landmark.
+        expect(screen.getByRole('heading', { name: 'Generate export', level: 2 })).toBeInTheDocument();
+        expect(screen.queryByRole('region')).not.toBeInTheDocument();
         expect(screen.getByText(/Settings > Custom reports & assets/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /upload a custom report or asset/i })).not.toBeInTheDocument();
     });
@@ -69,30 +71,37 @@ describe('Exports Page', () => {
         render(<Exports projectId="project-1" variantId="variant-1" variantIds={['variant-1']} />);
 
         expect(await screen.findByText(/choose the variants to export/i)).toHaveTextContent('Demo Project');
-        const alpha = screen.getByRole('checkbox', { name: 'alpha' });
-        const beta = screen.getByRole('checkbox', { name: 'beta' });
+        expect(screen.getByText('Scope').closest('li')).toHaveAttribute('aria-current', 'step');
+        const variantGroup = screen.getByRole('group', { name: 'Variants (2 of 2 selected)' });
+        const alpha = within(variantGroup).getByRole('checkbox', { name: 'alpha' });
+        const beta = within(variantGroup).getByRole('checkbox', { name: 'beta' });
         expect(alpha).toBeChecked();
         expect(beta).toBeChecked();
         fireEvent.click(beta);
 
         fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(screen.getByText('Export type').closest('li')).toHaveAttribute('aria-current', 'step');
         expect(screen.queryByRole('radio', { name: /^Vulnerability history/i })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('radio', { name: /^Reports/i }));
+        const reports = within(screen.getByRole('radiogroup', { name: 'What do you want to export?' }))
+            .getByRole('radio', { name: 'Reports' });
+        expect(reports).toHaveAccessibleDescription(/^Built-in and custom reports/);
+        fireEvent.click(reports);
         expect(screen.getByRole('heading', { name: 'Output layout' })).toBeInTheDocument();
+        expect(within(screen.getByRole('radiogroup', { name: 'Output layout' })).getAllByRole('radio')).toHaveLength(2);
         fireEvent.click(screen.getByRole('radio', { name: /one report per variant and template/i }));
         expect(screen.getByRole('radio', { name: /one combined report per template/i })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
+        expect(screen.getByRole('button', { name: 'All reports' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.queryByRole('checkbox', { name: /logo\.png/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('checkbox', { name: /lolcat\.jpg/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Custom assets' })).not.toBeInTheDocument();
-        const summary = screen.getByRole('group', { name: 'summary.adoc' });
+        const summary = screen.getByRole('group', { name: 'summary.adoc formats' });
         const adoc = within(summary).getByRole('checkbox', { name: /^adoc$/i });
         const pdf = within(summary).getByRole('checkbox', { name: /^pdf$/i });
         expect(adoc).toBeDisabled();
         expect(pdf).toBeDisabled();
-        const includeSummary = within(summary).getByRole('checkbox', { name: 'Include' });
-        expect(within(summary).queryByRole('checkbox', { name: 'summary.adoc' })).not.toBeInTheDocument();
+        const includeSummary = screen.getByRole('checkbox', { name: 'summary.adoc' });
         fireEvent.click(includeSummary);
         expect(adoc).toBeEnabled();
         expect(pdf).toBeEnabled();
@@ -154,7 +163,7 @@ describe('Exports Page', () => {
         expect(screen.getByRole('checkbox', { name: 'alpha' }).closest('label')).toHaveClass(
             'border-cyan-500', 'bg-cyan-950/40',
         );
-        const region = screen.getByRole('region', { name: 'Generate export' });
+        const region = screen.getByTestId('modal-backdrop').firstElementChild;
         expect(region).not.toHaveClass('[&_.text-sm]:!text-lg');
         expect(region).toHaveClass('border-neutral-700', 'bg-neutral-900');
         expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
@@ -188,24 +197,24 @@ describe('Exports Page', () => {
         expect(screen.getByRole('heading', { name: 'Select SBOM files' })).toBeInTheDocument();
         expect(screen.queryByRole('radio', { name: /One combined report per template/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('checkbox', { name: /summary\.adoc/i })).not.toBeInTheDocument();
-        const spdx = screen.getByRole('group', { name: 'SPDX 2.3' });
+        const spdx = screen.getByRole('group', { name: 'SPDX 2.3 formats' });
         const spdxJson = within(spdx).getByRole('checkbox', { name: /json/i });
         const spdxXml = within(spdx).getByRole('checkbox', { name: /xml/i });
         expect(spdxJson).toBeDisabled();
         expect(spdxXml).toBeDisabled();
-        fireEvent.click(within(spdx).getByRole('checkbox', { name: 'Include' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'SPDX 2.3' }));
         expect(spdxJson).toBeEnabled();
         expect(spdxXml).toBeEnabled();
         fireEvent.click(spdxXml);
         expect(spdxXml).toBeChecked();
-        fireEvent.click(within(spdx).getByRole('checkbox', { name: 'Include' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'SPDX 2.3' }));
         expect(spdxXml).toBeDisabled();
         expect(spdxXml).not.toBeChecked();
-        fireEvent.click(within(spdx).getByRole('checkbox', { name: 'Include' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'SPDX 2.3' }));
         fireEvent.click(spdxXml);
 
-        const cycloneDx = screen.getByRole('group', { name: 'CycloneDX 1.6' });
-        fireEvent.click(within(cycloneDx).getByRole('checkbox', { name: 'Include' }));
+        const cycloneDx = screen.getByRole('group', { name: 'CycloneDX 1.6 formats' });
+        fireEvent.click(screen.getByRole('checkbox', { name: 'CycloneDX 1.6' }));
         const cycloneDxJson = within(cycloneDx).getByRole('checkbox', { name: /json/i });
         expect(cycloneDxJson).toBeChecked();
         expect(cycloneDxJson).toBeDisabled();
@@ -266,11 +275,11 @@ describe('Exports Page', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Built-in reports' }));
         fireEvent.click(screen.getByRole('button', { name: 'Select visible' }));
         expect(screen.getByText('2 selected')).toBeInTheDocument();
-        expect(within(screen.getByRole('group', { name: 'summary.adoc' })).getByRole('checkbox', { name: 'Include' })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'summary.adoc' })).toBeChecked();
 
         fireEvent.click(screen.getByRole('button', { name: 'Clear visible' }));
         expect(screen.getByText('0 selected')).toBeInTheDocument();
-        expect(within(screen.getByRole('group', { name: 'summary.adoc' })).getByRole('checkbox', { name: 'Include' })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'summary.adoc' })).not.toBeChecked();
     });
 
     test('requires a navbar project selection', async () => {

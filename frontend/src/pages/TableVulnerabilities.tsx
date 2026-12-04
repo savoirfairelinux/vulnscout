@@ -4,7 +4,7 @@ import type { Assessment } from "../handlers/assessments";
 import Assessments from "../handlers/assessments";
 import type { RefreshProgressView } from "../handlers/operationStore";
 import { createColumnHelper, SortingFn, RowSelectionState, Row, Table } from '@tanstack/react-table'
-import { useMemo, useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, useSyncExternalStore, useId } from "react";
 import SeverityTag from "../components/SeverityTag";
 import { SEVERITY_ORDER, getStatusSortIndex, getTopStatusSummaryLabel, getVulnerabilityStatusSummary } from "../handlers/vulnerabilities";
 import TableGeneric from "../components/TableGeneric";
@@ -128,6 +128,27 @@ const descriptionSearchTerms = (rawSearch: string): string[] => {
     return [...new Set(terms)];
 };
 
+// Escape closes a filter panel and returns focus to the button that opened it.
+/** An empty cell: a visible dash, spoken as what is missing. */
+function MissingValue({ label, className = 'text-gray-300' }: Readonly<{ label: string; className?: string }>) {
+    return (
+        <div className={`flex items-center justify-center h-full text-center ${className}`}>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{label}</span>
+        </div>
+    );
+}
+
+const NOT_REFRESHED = <div className="flex items-center justify-center h-full text-center text-gray-300">Not refreshed</div>;
+
+function closeOnEscape(event: React.KeyboardEvent, open: boolean, setOpen: (open: boolean) => void, buttonRef: React.RefObject<HTMLButtonElement>) {
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    buttonRef.current?.focus();
+}
+
 type PublishedDateFilterProps = {
     filterType: string;
     dateValue: string;
@@ -150,6 +171,8 @@ function PublishedDateFilter({
 }: Readonly<PublishedDateFilterProps>) {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const panelId = useId();
 
     // Disabled only while NVD is actively syncing, or when there is no
     // published-date data at all (neither from NVD nor any other scan).
@@ -157,7 +180,7 @@ function PublishedDateFilter({
     const isDisabled = (nvdProgress?.in_progress ?? false) || (!nvdReady && !hasAnyPublishedDate);
     const hasActiveFilter = filterType !== '' && (dateValue || daysValue || (dateFrom && dateTo));
 
-    useDismissablePopover(isOpen, dropdownRef, () => setIsOpen(false));
+    useDismissablePopover(isOpen, dropdownRef, () => setIsOpen(false), { closeOnEscape: false });
 
     const clearFilters = () => {
         setFilterType('');
@@ -168,8 +191,12 @@ function PublishedDateFilter({
     };
 
     return (
-        <div ref={dropdownRef} className="ml-4 relative inline-block text-left">
+        <div ref={dropdownRef} className="ml-4 relative inline-block text-left" onKeyDown={event => closeOnEscape(event, isOpen, setIsOpen, buttonRef)}>
             <button
+                ref={buttonRef}
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? panelId : undefined}
                 onClick={() => !isDisabled && setIsOpen(!isOpen)}
                 disabled={isDisabled}
                 className={`py-1 px-2 rounded flex items-center gap-1 ${
@@ -184,12 +211,12 @@ function PublishedDateFilter({
                     : 'Filter by published date'}
             >
                 Published Date
-                {hasActiveFilter && <span className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>}
+                {hasActiveFilter && <span aria-hidden="true" className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>}
                 <FontAwesomeIcon icon={faCaretDown} />
             </button>
 
             {isOpen && (
-                <div className="absolute mt-1 w-72 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50">
+                <div id={panelId} className="absolute mt-1 w-72 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50">
                     <div className="p-3 space-y-3">
                         <div>
                             <label htmlFor="published-date-filter-type" className="block text-sm font-semibold mb-1">Filter Type:</label>
@@ -741,6 +768,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <div className="flex items-center justify-center h-full">
                     <input
                         type="checkbox"
+                        aria-label={`Select ${row.original.id}`}
                         title={row.getIsSelected() ? "Unselect" : "Select"}
                         checked={row.getIsSelected()}
                         disabled={!row.getCanSelect()}
@@ -755,6 +783,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                         ref={el => {
                             if (el) el.indeterminate = table.getIsSomePageRowsSelected();
                         }}
+                        aria-label="Select all vulnerabilities on this page"
                         title={table.getIsAllPageRowsSelected() ? "Unselect all" : "Select all"}
                         checked={table.getIsAllPageRowsSelected()}
                         onChange={table.getToggleAllPageRowsSelectedHandler()}
@@ -769,8 +798,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 id: 'id',
                 header: () => <div className="flex items-center justify-center">ID</div>,
                 cell: info => (
-                    <div
-                        className="flex items-center justify-center w-full h-full text-center cursor-pointer hover:bg-slate-700 hover:text-blue-300 transition-colors p-4"
+                    <button
+                        type="button"
+                        className="flex items-center justify-center w-full h-full text-center cursor-pointer hover:bg-slate-700 hover:text-blue-300 transition-colors p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:-outline-offset-2"
                         onClick={() => {
                             const vuln = info.row.original;
                             const index = searchFilteredData.findIndex(v => v.id === vuln.id);
@@ -779,10 +809,10 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                             setModalVulnSnapshot([...searchFilteredData]); // Capture snapshot at modal open time
                             setIsEditing(false);
                         }}
-                        title="Click to view details"
+                        title="View details"
                     >
                         {info.getValue()}
-                    </div>
+                    </button>
                 ),
                 sortDescFirst: true,
                 size: 170
@@ -835,7 +865,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>Refresh EPSS data to populate this score.</p>
                 </div>
             </>,
-            HintAriaLabel: 'EPSS Score helper',
+            HintAriaLabel: 'EPSS Score help',
             cell: info => {
                 const epss = info.getValue();
                 const fetching = epssProgress?.in_progress && (!epss.score || epss.score === 0);
@@ -845,7 +875,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                         <span className="text-xs text-gray-500 italic">fetching…</span>
                     ) : epss.score !== undefined && epss.score !== 0 ? (
                         <>{(epss.score * 100).toFixed(2)}%</>
-                    ) : null}
+                    ) : <MissingValue label="No EPSS score" />}
                 </div>
                 );
             },
@@ -878,7 +908,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>Values come from CVSS records, such as Network, Adjacent, Local, or Physical.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Attack Vector helper',
+            HintAriaLabel: 'Attack Vector help',
             cell: info => <div className="flex items-center justify-center h-full text-center">
                 {[...(new Set(info.getValue().cvss.map(cvss => cvss.attack_vector).filter(av => av != undefined)))]?.join(', ')}
             </div>,
@@ -901,13 +931,13 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>Filtering matches vulnerabilities when any selected status is present in the summary.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Status summary helper',
+            HintAriaLabel: 'Status summary help',
             cell: info => {
                 const summary = getVulnerabilityStatusSummary(info.row.original);
                 const label = getTopStatusSummaryLabel(summary);
                 return (
                     <div className="flex items-center justify-center h-full text-center" title={label}>
-                        <code>{label}</code>
+                        <span>{label}</span>
                     </div>
                 );
             },
@@ -924,7 +954,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>The value reflects the likely effort estimate for the current vulnerability.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Estimated Effort helper',
+            HintAriaLabel: 'Estimated Effort help',
             cell: info => <div className="flex items-center justify-center h-full text-center">{info.getValue().formatHumanShort()}</div>,
             enableSorting: true,
             sortingFn: (rowA, rowB) => rowA.original.effort.likely.total_seconds - rowB.original.effort.likely.total_seconds,
@@ -940,11 +970,11 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>Vulnerabilities without an assessment display “No assessment”.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Last Assessed helper',
+            HintAriaLabel: 'Last Assessed help',
             cell: info => {
                 const assessments = info.getValue();
                 if (!assessments || assessments.length === 0) {
-                    return <div className="flex items-center justify-center h-full text-center text-gray-400">No assessment</div>;
+                    return <div className="flex items-center justify-center h-full text-center text-gray-300">No assessment</div>;
                 }
 
                 // Find the most recent update time across all assessments
@@ -1001,10 +1031,10 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 <div className="space-y-1 text-gray-100">
                     <p>Shows when the vulnerability was first published.</p>
                     <p>The NVD refresh provides this date for CVEs, and the GitHub Security Advisory refresh provides it for GHSA identifiers.</p>
-                    <p>Select vulnerabilities and refresh their data when a date is unavailable.</p>
+                    <p>Not refreshed means neither refresh has run yet: select the vulnerabilities and use Refresh Vulnerability Data.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Published Date helper',
+            HintAriaLabel: 'Published Date help',
             cell: info => {
                 const published = info.getValue();
                 const fetching = nvdProgress?.in_progress && !published;
@@ -1015,11 +1045,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     // A published date is provided by the NVD refresh (CVEs) or the
                     // GitHub Security Advisory refresh (GHSA ids). Show "-" only when
                     // such a refresh has already run and still returned no date;
-                    // otherwise prompt the user to refresh the vulnerability data.
+                    // otherwise say the data has not been refreshed yet.
                     const refreshed = Boolean(info.row.original.nvd_fetched_at || info.row.original.ghsa_fetched_at);
-                    return refreshed
-                        ? <div className="flex items-center justify-center h-full text-center text-gray-400">—</div>
-                        : <div className="flex items-center justify-center h-full text-center text-gray-400">Requires Refresh Vulnerability Data</div>;
+                    return refreshed ? <MissingValue label="No published date" /> : NOT_REFRESHED;
                 }
                 const publishedDate = new Date(published);
                 const formattedDate = publishedDate.toLocaleDateString(undefined, {
@@ -1051,11 +1079,11 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>This date is recorded by VulnScout and is not the vulnerability publication date.</p>
                 </div>
             </>,
-            HintAriaLabel: 'First Scan Date helper',
+            HintAriaLabel: 'First Scan Date help',
             cell: info => {
                 const scanDate = info.getValue();
                 if (!scanDate) {
-                    return <div className="flex items-center justify-center h-full text-center text-gray-400">Unknown</div>;
+                    return <div className="flex items-center justify-center h-full text-center text-gray-300">Unknown</div>;
                 }
                 const date = new Date(scanDate);
                 const formattedDate = date.toLocaleDateString(undefined, {
@@ -1091,10 +1119,10 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>A value of “Never” means no external vulnerability data has been fetched yet.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Last Fetched helper',
+            HintAriaLabel: 'Last Fetched help',
             cell: info => {
                 const val = info.getValue();
-                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-400">Never</div>;
+                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-300">Never</div>;
                 const date = new Date(val);
                 const formattedDate = date.toLocaleDateString(undefined, {
                     year: 'numeric',
@@ -1125,10 +1153,10 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>A value of “Never” means the record has not received an external data update.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Last Updated helper',
+            HintAriaLabel: 'Last Updated help',
             cell: info => {
                 const val = info.getValue();
-                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-400">Never</div>;
+                if (!val) return <div className="flex items-center justify-center h-full text-center text-gray-300">Never</div>;
                 const date = new Date(val);
                 const formattedDate = date.toLocaleDateString(undefined, {
                     year: 'numeric',
@@ -1176,7 +1204,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <p>Use this information to trace the origin of the vulnerability data.</p>
                 </div>
             </>,
-            HintAriaLabel: 'Vulnerability Sources helper',
+            HintAriaLabel: 'Vulnerability Sources help',
             cell: info => (
                 <div className="flex items-center justify-center h-full text-center">
                     {info.renderValue()
@@ -1189,12 +1217,13 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             columnHelper.accessor('euvd', {
             id: 'euvd',
             header: () => <div className="flex items-center justify-center">EU KEV</div>,
+            HintAriaLabel: 'EU KEV help',
             HintText: <>
                 <h3 className="font-bold text-white mb-2">EU KEV</h3>
                 <div className="space-y-1 text-gray-100">
                     <p>Marks vulnerabilities in the consolidated EU Known Exploited Vulnerabilities list.</p>
                     <p>The list combines the CISA KEV and ENISA EU KEV catalogues.</p>
-                    <p>Refresh ENISA EUVD data to populate this priority-triage signal.</p>
+                    <p>Not refreshed means the ENISA EUVD refresh has not run yet: select the vulnerabilities and use Refresh Vulnerability Data.</p>
                 </div>
             </>,
             cell: info => {
@@ -1214,11 +1243,9 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 }
                 // The EU KEV signal comes from the ENISA EUVD refresh. Show "-" only
                 // when that refresh has already run and the vulnerability was not on
-                // the KEV list; otherwise prompt the user to refresh the data.
+                // the KEV list; otherwise say the data has not been refreshed yet.
                 const refreshed = Boolean(info.row.original.euvd_fetched_at);
-                return refreshed
-                    ? <div className="flex items-center justify-center h-full text-center text-gray-500">—</div>
-                    : <div className="flex items-center justify-center h-full text-center text-gray-400">Requires Refresh Vulnerability Data</div>;
+                return refreshed ? <MissingValue label="Not listed" className="text-gray-500" /> : NOT_REFRESHED;
             },
             sortingFn: (rowA, rowB) => {
                 const a = rowA.original.euvd?.known_exploited ? 1 : 0;
@@ -1233,6 +1260,8 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                 cell: info => (
                     <div className="flex items-center justify-center h-full">
                     <button
+                        type="button"
+                        aria-label={`Edit ${info.row.original.id}`}
                         className="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg"
                         onClick={() => {
                           const vuln = info.getValue();
@@ -1572,11 +1601,14 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
 
     useDismissablePopover(showShortcutHelper, [shortcutButtonRef, shortcutDropdownRef], () => setShowShortcutHelper(false));
     useDismissablePopover(showSearchHelper, [searchHelperButtonRef, searchHelperDropdownRef], () => setShowSearchHelper(false));
-    useDismissablePopover(showMoreFilters, moreFiltersRef, () => setShowMoreFilters(false));
+    useDismissablePopover(showMoreFilters, moreFiltersRef, () => setShowMoreFilters(false), { closeOnEscape: false });
+    const moreFiltersButtonRef = useRef<HTMLButtonElement>(null);
+    const moreFiltersPanelId = useId();
 
 
 
     return (<div className="flex h-full min-h-0 flex-col">
+        <h1 className="sr-only">Vulnerabilities</h1>
         {bannerVisible && (
             <MessageBanner
                 type={bannerType}
@@ -1617,7 +1649,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             <div className="relative">
                 <button
                     ref={searchHelperButtonRef}
-                    aria-label="search syntax helper"
+                    aria-label="Search syntax help"
                     title="View search syntax"
                     type="button"
                     className="text-white hover:text-blue-300 transition-colors"
@@ -1713,8 +1745,12 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             />
 
             {/* More Filters dropdown — EPSS Range, Attack Vector, First Scan Date */}
-            <div ref={moreFiltersRef} className="ml-1 relative inline-block text-left">
+            <div ref={moreFiltersRef} className="ml-1 relative inline-block text-left" onKeyDown={event => closeOnEscape(event, showMoreFilters, setShowMoreFilters, moreFiltersButtonRef)}>
                 <button
+                    ref={moreFiltersButtonRef}
+                    type="button"
+                    aria-expanded={showMoreFilters}
+                    aria-controls={showMoreFilters ? moreFiltersPanelId : undefined}
                     onClick={() => setShowMoreFilters(!showMoreFilters)}
                     className={`py-1 px-2 rounded flex items-center gap-1 ${
                         showMoreFilters ? 'bg-sky-950' : 'bg-sky-900 hover:bg-sky-950'
@@ -1724,13 +1760,13 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <FontAwesomeIcon icon={faFilter} />
                     More
                     {(showCustomEpssFilter || selectedAttackVectors.length > 0 || selectedFirstScanDates.length > 0 || aiSuggestionFilter !== 'any') && (
-                        <span className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>
+                        <span aria-hidden="true" className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>
                     )}
                     <FontAwesomeIcon icon={faCaretDown} />
                 </button>
 
                 {showMoreFilters && (
-                    <div className="absolute mt-1 w-80 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50 max-h-[70vh] overflow-y-auto">
+                    <div id={moreFiltersPanelId} className="absolute mt-1 w-80 bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50 max-h-[70vh] overflow-y-auto">
                         <div className="p-3 space-y-4">
 
                             {/* EPSS Range Filter */}
@@ -1857,10 +1893,10 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             <div className="ml-auto flex items-center gap-2 relative">
                 <button
                     ref={shortcutButtonRef}
-                    aria-label="shortcut helper"
+                    aria-label="Keyboard shortcuts help"
                     title="View keyboard shortcuts"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                     onClick={() => setShowShortcutHelper(!showShortcutHelper)}
                 >
                     <FontAwesomeIcon icon={faCircleQuestion} />
@@ -1871,7 +1907,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                 >
                     <FontAwesomeIcon icon={faBook} />
                 </a>
@@ -1919,6 +1955,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
 
         <div className="min-h-[300px] flex-1">
         <TableGeneric
+                caption="Vulnerabilities"
             persistenceKey={preferenceKey}
             fuseKeys={fuseKeys}
             forAllValues={(vuln) => (showingOutdated

@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId } from "react";
+import useDismissablePopover from "../hooks/useDismissablePopover";
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCaretDown } from '@fortawesome/free-solid-svg-icons';
 
@@ -27,6 +28,8 @@ function FilterOption({ label, options, selected, setSelected, parentRef, Custom
     const [maxHeight, setMaxHeight] = useState<string>('500px'); 
     const [optionSearch, setOptionSearch] = useState('');
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const panelId = useId();
     const selectedSet = useMemo(() => new Set(selected), [selected]);
     const isActive = selected.length > 0 || showCustomFilterComponent;
 
@@ -59,23 +62,15 @@ function FilterOption({ label, options, selected, setSelected, parentRef, Custom
         setShowCustomFilterComponent?.(false);
     };
 
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (
-                dropdownRef.current &&
-                !dropdownRef.current.contains(event.target as Node)
-            ) {
-                setIsOpen(false);
-            }
-        };
-
-        if (isOpen) {
-            document.addEventListener("mousedown", handleClickOutside);
-        }
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, [isOpen]);
+    useDismissablePopover(isOpen, dropdownRef, () => setIsOpen(false), { closeOnEscape: false });
+    // Escape closes the panel and returns focus to the button that opened it.
+    const handleKeyDown = (event: React.KeyboardEvent) => {
+        if (event.key !== 'Escape' || !isOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+        buttonRef.current?.focus();
+    };
 
     useEffect(() => {
         if (parentRef?.current) {
@@ -90,8 +85,12 @@ function FilterOption({ label, options, selected, setSelected, parentRef, Custom
     }, [isOpen]);
 
     return (
-        <div ref={dropdownRef} className="ml-4 relative inline-block text-left">
+        <div ref={dropdownRef} className="ml-4 relative inline-block text-left" onKeyDown={handleKeyDown}>
             <button
+                ref={buttonRef}
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? panelId : undefined}
                 onClick={() => setIsOpen(!isOpen)}
                 className={`py-1 px-2 rounded flex items-center gap-1 border ${
                     isOpen ? 'bg-sky-950' : 'bg-sky-900'
@@ -104,7 +103,8 @@ function FilterOption({ label, options, selected, setSelected, parentRef, Custom
             </button>
 
             {isOpen && (
-                <div 
+                <div
+                    id={panelId}
                     className={`absolute mt-1 ${searchable ? 'w-72' : 'w-48'} bg-sky-900 text-white border border-sky-800 rounded-md shadow-lg z-50`}
                     style={{ maxHeight, overflowY: 'auto' }} // <-- dynamic max-height
                 >

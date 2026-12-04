@@ -64,7 +64,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: 'Show hint for value' }));
+    await user.click(screen.getByRole('button', { name: 'value help' }));
 
     expect(screen.getByRole('tooltip')).toHaveTextContent('The numeric value reported for this row.');
     expect(screen.getAllByRole('cell')[0]).toHaveTextContent('0');
@@ -98,6 +98,33 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     });
   });
 
+  test('shows the row description on keyboard focus and links it to the row', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    render(
+      <TableGeneric
+        columns={columns}
+        data={DATA.slice(0, 3)}
+        tableHeight="auto"
+        hoverField="descriptions"
+        hasPagination={false}
+      />
+    );
+
+    const rows = screen.getAllByRole('row').slice(1);
+    rows[0].focus();
+    await waitFor(() => expect(rows[0]).toHaveAccessibleDescription(/Description of row0.*Description 0 A/));
+    expect(rows[1]).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    await waitFor(() => expect(rows[1]).toHaveFocus());
+    await waitFor(() => expect(rows[1]).toHaveAccessibleDescription(/Description of row1/));
+    expect(rows[0]).not.toHaveAttribute('aria-describedby');
+
+    rows[1].blur();
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(rows[1]).not.toHaveAttribute('aria-describedby');
+  });
+
   test('pagination: page number buttons, next/prev/first/last, and ellipsis generation (lines 130-153, 339-346, 360-376, 146)', async () => {
     render(
       <TableGeneric
@@ -125,9 +152,9 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     await user.click(nextBtn); // move to page index 2
     await user.click(nextBtn); // move to page index 3 (now page 6 button should be visible)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^6$/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 6' })).toBeInTheDocument();
     });
-    const page6Btn = screen.getByRole('button', { name: /^6$/ });
+    const page6Btn = screen.getByRole('button', { name: 'Page 6' });
     await user.click(page6Btn);
     await waitFor(() => {
       expect(screen.getByText(/251-300 \/ 600/)).toBeInTheDocument();
@@ -164,7 +191,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
       <TableGeneric columns={columns} data={DATA.slice(0, count)} tableHeight="auto" clampPageOnFilter />
     );
     const { rerender } = render(table(150));
-    await userEvent.setup().click(screen.getByRole('button', { name: '3' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Page 3' }));
 
     rerender(table(110));
     expect(screen.getByText('101-110 / 110')).toBeInTheDocument();
@@ -204,6 +231,7 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     );
 
     const user = userEvent.setup();
+    expect(screen.getByRole('combobox', { name: 'Results per page' })).toBeInTheDocument();
 
     // Move to page 3 (index 2) to later verify reset
     const nextBtn = await screen.findByRole('button', { name: /next/i });
@@ -752,5 +780,59 @@ describe('TableGeneric filteredData stability (blink regression)', () => {
       expect(screen.queryByRole('cell', { name: /^vulnA$/ })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole('cell', { name: /^vulnB$/ })).not.toBeInTheDocument();
+  });
+
+  test('is a single Tab stop: only the active row and its controls are in the Tab order', async () => {
+    const actionColumns = [...columns, {
+      id: 'actions', header: 'Actions',
+      cell: (info: any) => <button type="button">Open {info.row.original.id}</button>,
+    }];
+    Element.prototype.scrollIntoView = jest.fn();
+    render(<TableGeneric columns={actionColumns} data={makeData(3)} tableHeight="auto" hasPagination={false} />);
+    const [first, second, third] = screen.getAllByRole('row').slice(1);
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(second).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Open row0' })).not.toHaveAttribute('tabindex');
+    expect(screen.getByRole('button', { name: 'Open row1' })).toHaveAttribute('tabindex', '-1');
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    await waitFor(() => expect(second).toHaveFocus());
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Open row1' })).not.toHaveAttribute('tabindex');
+    expect(screen.getByRole('button', { name: 'Open row0' })).toHaveAttribute('tabindex', '-1');
+
+    // Clicking a control in another row makes that row active without taking focus from the control.
+    const openThird = screen.getByRole('button', { name: 'Open row2' });
+    openThird.focus();
+    await waitFor(() => expect(third).toHaveAttribute('tabindex', '0'));
+    expect(openThird).toHaveFocus();
+    expect(openThird).not.toHaveAttribute('tabindex');
+  });
+
+  test('names the table and headers, sorts from the keyboard and announces results', async () => {
+    const announcer = document.createElement('div');
+    announcer.id = 'status-announcer';
+    document.body.appendChild(announcer);
+    const hinted = [{ ...columns[0], HintText: 'About IDs', HintAriaLabel: 'ID help' }, columns[1]];
+    render(<TableGeneric caption="Rows" columns={hinted} data={makeData(120)} tableHeight="auto" />);
+
+    expect(screen.getByRole('table', { name: 'Rows' })).toBeInTheDocument();
+    // The help button does not become part of the column name.
+    const idHeader = screen.getByRole('columnheader', { name: 'ID' });
+    expect(screen.getByRole('button', { name: 'ID help' })).toBeInTheDocument();
+
+    const sortById = screen.getByRole('button', { name: 'Sort by ID' });
+    expect(idHeader).not.toHaveAttribute('aria-sort');
+    sortById.focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(idHeader).toHaveAttribute('aria-sort', 'ascending');
+    await waitFor(() => expect(announcer).toHaveTextContent('Sorted by ID, ascending. Rows: 1–50 of 120'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(announcer).toHaveTextContent('Rows: 51–100 of 120'));
+    announcer.remove();
   });
 });

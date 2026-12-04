@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 // @ts-expect-error TS6133
 import React from 'react';
@@ -37,6 +37,16 @@ describe('NavigationBar', () => {
         renderAt('/');
 
         expect(screen.getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', path);
+    });
+
+    test('keeps only page links in the "Main" navigation and names the home link by its text', () => {
+        renderAt('/');
+
+        const nav = screen.getByRole('navigation', { name: 'Main' });
+        expect(within(nav).getAllByRole('link').map(link => link.textContent))
+            .toEqual(['SBOM', 'Vulnerabilities', 'Scans', 'Refresh', 'Review', 'AI', 'Export']);
+        expect(within(nav).queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'VulnScout' })).toHaveAttribute('aria-current', 'page');
     });
 
     test('the settings link has an accessible name and its own route path', () => {
