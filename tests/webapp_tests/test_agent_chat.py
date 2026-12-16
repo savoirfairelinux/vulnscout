@@ -561,13 +561,13 @@ def test_connect_select_restart_send(client, monkeypatch):
         asyncio.run(agent._reply(restarted, "Hello", agent._mcp_path(), "model", "{}"))
 
 
-@pytest.mark.parametrize("base_url,saved_url,session_url", [
-    ("", "", "https://api.anthropic.com"),
-    ("https://api.anthropic.com/v1/", "https://api.anthropic.com", "https://api.anthropic.com"),
-    ("https://proxy.example.com/anthropic", "https://proxy.example.com/anthropic",
-     "https://proxy.example.com/anthropic"),
+@pytest.mark.parametrize("base_url,listed_url,session_url", [
+    ("", "https://api.anthropic.com/v1", "https://api.anthropic.com"),
+    ("https://api.anthropic.com/v1/", "https://api.anthropic.com/v1", "https://api.anthropic.com"),
+    # Existing gateways expose model discovery at <configured URL>/models.
+    ("https://gateway.example/anthropic", "https://gateway.example/anthropic", "https://gateway.example/anthropic"),
 ])
-def test_anthropic_session_uses_the_runtime_base_url(client, monkeypatch, base_url, saved_url, session_url):
+def test_anthropic_session_uses_the_runtime_base_url(client, monkeypatch, base_url, listed_url, session_url):
     from src.routes import agent
 
     listed = []
@@ -581,9 +581,13 @@ def test_anthropic_session_uses_the_runtime_base_url(client, monkeypatch, base_u
         "provider": "anthropic", "api_key": "key", "base_url": base_url,
     })
     assert response.status_code == 200
-    assert listed == [f"{session_url}/v1"]
-    connection = agent._connection()
-    assert connection.credentials.provider.base_url == saved_url
+    assert listed == [listed_url]
+    for key in agent.AGENT_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    connection = agent.Conversation()
+    assert agent._load_env_credentials(connection) is None
+    assert listed == [listed_url, listed_url]
+    assert connection.credentials.provider.base_url == base_url.rstrip("/")
     captured, _ = _assess_sdk(monkeypatch)
     asyncio.run(agent._reply(connection, "Hello", agent._mcp_path(), "claude-sonnet-5-5", "{}"))
     assert captured["model"] == "claude-sonnet-5-5"

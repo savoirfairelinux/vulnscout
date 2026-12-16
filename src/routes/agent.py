@@ -45,7 +45,7 @@ MAX_PROMPT_VARIANTS = 50
 INVALID_PROVIDER_URL = "Invalid provider URL."
 BUSY_AGENT_ERROR = "The agent is already responding."
 ENV_PROVIDER_CHOICES = ("openai", "azure", "anthropic", "local")
-DEFAULT_PROVIDER_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
+DEFAULT_PROVIDER_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com/v1"}
 AGENT_ENV_KEYS = ("AI_PROVIDER", "AI_AUTH_CREDENTIALS", "AI_MODEL", "AI_BASE_URL",
                   "AI_CONTEXT_TIER", "AI_REASONING_EFFORT")
 REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -305,9 +305,6 @@ def _provider_url(kind, base_url):
                 raise ValueError("Local providers must use an HTTP loopback or container gateway URL.")
         elif url.scheme != "https":
             raise ValueError("Hosted provider URLs must use HTTPS.")
-    if kind == "anthropic" and base_url.endswith("/v1"):
-        # The Copilot runtime appends /v1 itself; earlier releases told users to include it.
-        base_url = base_url.removesuffix("/v1")
     return base_url
 
 
@@ -492,10 +489,7 @@ def _provider_base_url(connection):
 def _provider_models(connection):
     if connection.model:
         return [{"id": connection.model, "name": connection.model}]
-    base_url = _provider_base_url(connection)
-    if connection.kind == "anthropic":
-        base_url += "/v1"
-    return _parse_provider_models(_fetch_provider_models(connection, base_url))
+    return _parse_provider_models(_fetch_provider_models(connection, _provider_base_url(connection)))
 
 
 def _provider_options(connection, model):
@@ -507,7 +501,11 @@ def _provider_options(connection, model):
     if connection.api_key:
         options["api_key"] = connection.api_key
     # The Copilot runtime rejects BYOK providers without a base URL.
-    if base_url := _provider_base_url(connection):
+    base_url = _provider_base_url(connection)
+    if connection.kind == "anthropic":
+        # Model discovery uses <base>/models, but the runtime appends /v1 to Anthropic URLs itself.
+        base_url = base_url.removesuffix("/v1")
+    if base_url:
         options["base_url"] = base_url
     return options
 
