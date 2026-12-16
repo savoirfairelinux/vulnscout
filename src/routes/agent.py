@@ -45,6 +45,7 @@ MAX_PROMPT_VARIANTS = 50
 INVALID_PROVIDER_URL = "Invalid provider URL."
 BUSY_AGENT_ERROR = "The agent is already responding."
 ENV_PROVIDER_CHOICES = ("openai", "azure", "anthropic", "local")
+DEFAULT_PROVIDER_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
 AGENT_ENV_KEYS = ("AI_PROVIDER", "AI_AUTH_CREDENTIALS", "AI_MODEL", "AI_BASE_URL",
                   "AI_CONTEXT_TIER", "AI_REASONING_EFFORT")
 REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -304,6 +305,9 @@ def _provider_url(kind, base_url):
                 raise ValueError("Local providers must use an HTTP loopback or container gateway URL.")
         elif url.scheme != "https":
             raise ValueError("Hosted provider URLs must use HTTPS.")
+    if kind == "anthropic" and base_url.endswith("/v1"):
+        # The Copilot runtime appends /v1 itself; earlier releases told users to include it.
+        base_url = base_url.removesuffix("/v1")
     return base_url
 
 
@@ -481,26 +485,30 @@ def _parse_provider_models(payload):
     return [{"id": model_id, "name": models[model_id]} for model_id in sorted(models)]
 
 
+def _provider_base_url(connection):
+    return connection.base_url or DEFAULT_PROVIDER_URLS.get(connection.kind, "")
+
+
 def _provider_models(connection):
     if connection.model:
         return [{"id": connection.model, "name": connection.model}]
-    base_url = connection.base_url or {
-        "openai": "https://api.openai.com/v1",
-        "anthropic": "https://api.anthropic.com/v1",
-    }.get(connection.kind, "")
+    base_url = _provider_base_url(connection)
+    if connection.kind == "anthropic":
+        base_url += "/v1"
     return _parse_provider_models(_fetch_provider_models(connection, base_url))
 
 
 def _provider_options(connection, model):
     options = {
         "type": "openai" if connection.kind == "local" else connection.kind,
-        "model_id": "claude-sonnet-4.5" if connection.kind == "anthropic" else "gpt-4o",
+        "model_id": model if connection.kind == "anthropic" else "gpt-4o",
         "wire_model": model,
     }
     if connection.api_key:
         options["api_key"] = connection.api_key
-    if connection.base_url:
-        options["base_url"] = connection.base_url
+    # The Copilot runtime rejects BYOK providers without a base URL.
+    if base_url := _provider_base_url(connection):
+        options["base_url"] = base_url
     return options
 
 

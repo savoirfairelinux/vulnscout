@@ -556,9 +556,40 @@ def test_connect_select_restart_send(client, monkeypatch):
     assert reply == "Assessed"
     assert captured["model"] == "gpt-4o"
     assert captured["provider"] == {"type": "openai", "model_id": "gpt-4o", "wire_model": "gpt-4o",
-                                    "api_key": "key"}
+                                    "api_key": "key", "base_url": "https://api.openai.com/v1"}
     with pytest.raises(agent.UnavailableModelError, match="this provider"):
         asyncio.run(agent._reply(restarted, "Hello", agent._mcp_path(), "model", "{}"))
+
+
+@pytest.mark.parametrize("base_url,saved_url,session_url", [
+    ("", "", "https://api.anthropic.com"),
+    ("https://api.anthropic.com/v1/", "https://api.anthropic.com", "https://api.anthropic.com"),
+    ("https://proxy.example.com/anthropic", "https://proxy.example.com/anthropic",
+     "https://proxy.example.com/anthropic"),
+])
+def test_anthropic_session_uses_the_runtime_base_url(client, monkeypatch, base_url, saved_url, session_url):
+    from src.routes import agent
+
+    listed = []
+
+    def fetch(connection, url):
+        listed.append(url)
+        return json.dumps({"data": [{"id": "claude-sonnet-5-5"}]})
+
+    monkeypatch.setattr(agent, "_fetch_provider_models", fetch)
+    response = client.post("/api/agent/provider", json={
+        "provider": "anthropic", "api_key": "key", "base_url": base_url,
+    })
+    assert response.status_code == 200
+    assert listed == [f"{session_url}/v1"]
+    connection = agent._connection()
+    assert connection.credentials.provider.base_url == saved_url
+    captured, _ = _assess_sdk(monkeypatch)
+    asyncio.run(agent._reply(connection, "Hello", agent._mcp_path(), "claude-sonnet-5-5", "{}"))
+    assert captured["model"] == "claude-sonnet-5-5"
+    assert captured["provider"] == {"type": "anthropic", "model_id": "claude-sonnet-5-5",
+                                    "wire_model": "claude-sonnet-5-5", "api_key": "key",
+                                    "base_url": session_url}
 
 
 @pytest.mark.parametrize("provider", ["github", "openai", "local"])
