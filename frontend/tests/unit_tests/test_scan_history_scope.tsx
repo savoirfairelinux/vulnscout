@@ -567,11 +567,28 @@ describe('ScanHistory selected variant scope', () => {
         render(<ScanHistory projectId="project" variantIds={['v1']} />);
 
         const scanCard = (await screen.findByText('Import SBOM')).closest('.group\\/card') as HTMLElement;
-        const assessmentRow = within(scanCard).getByText('Assessments:').parentElement?.parentElement;
+        const assessmentRow = within(scanCard).getByText('Assessments').parentElement;
         expect(assessmentRow).toHaveTextContent('0 detected');
         expect(assessmentRow).toHaveTextContent('0 new');
         expect(assessmentRow).toHaveTextContent('2 no longer present');
         expect(assessmentRow).toHaveTextContent('0 still present');
+    });
+
+    test('lists only changed lines and says so when a scan found nothing new', async () => {
+        mockList.mockResolvedValue([
+            {...scan('sbom-scan', 'v1'), is_first: false, packages_added: 2, packages_unchanged: 5},
+            {
+                ...scan('quiet-tool', 'v1'), scan_type: 'tool', scan_source: 'osv', is_first: false,
+                newly_detected_vulns: 0, newly_detected_findings: 0, newly_detected_assessments: 0,
+            },
+        ]);
+        render(<ScanHistory projectId="project" variantIds={['v1']} />);
+
+        const sbomCard = (await screen.findByText('Import SBOM')).closest('.group\\/card') as HTMLElement;
+        expect(within(sbomCard).getByText('Packages').parentElement).toHaveTextContent('2 new');
+        expect(within(sbomCard).queryByText('Vulnerability matches')).not.toBeInTheDocument();
+        const toolCard = screen.getByText('OSV Scan').closest('.group\\/card') as HTMLElement;
+        expect(within(toolCard).getByText('No new findings discovered.')).toBeInTheDocument();
     });
 
     test('renders tool scan and detail error branches', async () => {
@@ -733,19 +750,20 @@ describe('ScanHistory selected variant scope', () => {
             expect(await screen.findByText(/Scan run · 2 scanners/)).toBeInTheDocument();
             expect(screen.getAllByText(/Scan run · /)).toHaveLength(1);
             const runCard = screen.getByText(/Scan run · 2 scanners/).closest('.group\\/card') as HTMLElement;
-            expect(within(runCard).getByText('Grype', {exact: true})).toBeInTheDocument();
-            expect(within(runCard).getByText('NVD CPE', {exact: true})).toBeInTheDocument();
+            expect(within(runCard).getByText('Grype Scan')).toBeInTheDocument();
+            expect(within(runCard).getByText('NVD CPE Scan')).toBeInTheDocument();
             const actionButtons = within(runCard).getAllByRole('button').filter(button =>
                 ['View Scan Result', 'View Scan Diff'].includes(button.textContent?.trim() ?? '')
             );
             expect(actionButtons).toHaveLength(2);
-            actionButtons.forEach(button => {
-                expect(button).toHaveClass('bg-cyan-700', 'min-h-10', 'min-w-36');
-            });
+            actionButtons.forEach(button => expect(button).toHaveClass('h-9'));
+            expect(within(runCard).getByRole('button', {name: 'View Scan Result'})).toHaveClass('bg-cyan-800');
             expect(within(runCard).getByText('Changes since previous scan').parentElement)
                 .toContainElement(within(runCard).getByRole('button', {name: 'View Scan Diff'}));
             expect(screen.getByText('OSV Scan')).toBeInTheDocument();
-            expect(screen.queryByText('Grype Scan')).not.toBeInTheDocument();
+            // Grouped steps are only shown inside the run card, never as their own cards.
+            expect(screen.getAllByText('Grype Scan')).toHaveLength(1);
+            expect(screen.getAllByText('NVD CPE Scan')).toHaveLength(1);
             ['99', '21', '17', '22', '18', '23', '19'].forEach(count =>
                 expect(screen.getByText(count)).toBeInTheDocument());
             fireEvent.click(within(runCard).getByRole('button', {name: 'View Scan Diff'}));

@@ -218,7 +218,7 @@ describe('Packages Table', () => {
         // ACT - use getAllByRole and pick the name column (first match)
         const name_cols = await screen.getAllByRole('cell', {name: /aaabbbccc/});
         const version_col = await screen.getByRole('cell', {name: /^1\.0\.0$/});
-        const vuln_count_col = await screen.getByRole('cell', {name: /^8$/});
+        const vuln_count_col = await screen.getByRole('cell', {name: /^8 By severity:/});
         const source_col = await screen.getByRole('cell', {name: /^hardcoded$/});
 
         // ASSERT
@@ -270,7 +270,7 @@ describe('Packages Table', () => {
             ]};
         render(<TablePackages packages={[hashOnly, conflicting]} />);
         const hashRow = within(screen.getByRole('row', { name: /hash-only/ }));
-        expect(hashRow.getAllByRole('cell', { name: '—' })).toHaveLength(2);
+        expect(hashRow.getAllByRole('cell', { name: '—' })).toHaveLength(3);
         expect(hashRow.queryByText('Unknown')).toBeNull();
         const conflictRow = within(screen.getByRole('row', { name: /conflicting/i }));
         expect(conflictRow.getAllByRole('cell', { name: 'Conflicting metadata' })).toHaveLength(2);
@@ -688,18 +688,13 @@ describe('Packages Table', () => {
 
             const dependencyButton = await screen.findByRole('button', { name: 'Explore dependencies for aaabbbccc' });
             expect(dependencyButton.getAttribute('type')).toBe('button');
-            expect(dependencyButton.textContent).toContain('Explore');
-            expect(dependencyButton.textContent).toContain('Deps: 1 / Req by: 0');
+            expect(dependencyButton.textContent).toBe('Explore');
             expect(dependencyButton.getAttribute('title')).toBe(
-                'Deps: direct dependencies of this package. Req by: packages that directly depend on this package.');
-            for (const className of ['w-full', 'h-full', 'p-4', 'text-cyan-300',
-                'hover:underline', 'focus-visible:outline-2', 'focus-visible:outline-cyan-300']) {
-                expect(dependencyButton.classList.contains(className)).toBe(true);
-            }
+                'Deps: 1 / Req by: 0. Deps: direct dependencies of this package. '
+                + 'Req by: packages that directly depend on this package.');
             expect(dependencyButton.parentElement?.tagName).toBe('TD');
-            expect(dependencyButton.parentElement?.className).not.toContain('p-4');
             expect(screen.queryByRole('button', { name: 'Explore dependencies for dddeeefff' })).toBeNull();
-            expect(screen.getByText('Deps: 0 / Req by: 0').closest('button')).toBeNull();
+            expect(screen.getByTitle(/^Deps: 0 \/ Req by: 0\./).closest('button')).toBeNull();
 
             const user = userEvent.setup();
             dependencyButton.focus();
@@ -723,7 +718,7 @@ describe('Packages Table', () => {
             renderDependencyTable(2);
             const user = userEvent.setup();
             const reverseButton = await screen.findByRole('button', { name: 'Explore dependencies for xxxyyyzzz' });
-            expect(reverseButton.textContent).toContain('Deps: 0 / Req by: 1');
+            expect(reverseButton.getAttribute('title')).toMatch(/^Deps: 0 \/ Req by: 1\./);
             for (const key of ['{Enter}', ' ']) {
                 reverseButton.focus();
                 await new Promise(resolve => setTimeout(resolve, 75));
@@ -752,7 +747,7 @@ describe('Packages Table', () => {
             fail(new Error('Offline'));
             await waitFor(() => expect(screen.getAllByText('Unavailable')).toHaveLength(packages.length));
             expect(screen.queryByRole('button', { name: /Explore dependencies for/ })).toBeNull();
-            expect(screen.queryByText('Deps: 0 / Req by: 0')).toBeNull();
+            expect(screen.queryByTitle(/^Deps: 0 \/ Req by: 0\./)).toBeNull();
         } finally {
             fetch.mockRestore();
         }
@@ -797,7 +792,7 @@ describe('Packages Table', () => {
             expect(compilerButton.parentElement?.classList.contains('p-4')).toBe(false);
             expect(screen.queryByRole('columnheader', { name: 'Dependency' })).toBeNull();
             const missing = screen.getByText(packages[1].name).closest('tr')!;
-            expect(within(missing).getByTitle('No compiler flags or defines recorded for the selected scope').textContent).toBe('-');
+            expect(within(missing).getByTitle('No compiler flags or defines recorded for the selected scope').textContent).toBe('—');
             const detailRequests = () => fetch.mock.calls.filter(([input]) => {
                 const url = new URL(String(input));
                 return url.pathname === '/api/package-compiler-metadata' && url.searchParams.get('summary') !== '1';
@@ -869,7 +864,7 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
             expect(screen.queryByTitle('No compiler flags or defines recorded for the selected scope')).toBeNull();
             await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-            expect((await screen.findByTitle('No compiler flags or defines recorded for the selected scope')).textContent).toBe('-');
+            expect((await screen.findByTitle('No compiler flags or defines recorded for the selected scope')).textContent).toBe('—');
         } finally {
             fetch.mockRestore();
         }
@@ -914,7 +909,7 @@ describe('Packages Table', () => {
             expect(compilerButton.parentElement?.classList.contains('p-4')).toBe(false);
             expect(screen.queryByRole('columnheader', { name: 'Dependency' })).toBeNull();
             const missing = screen.getByText(packages[1].name).closest('tr')!;
-            expect(within(missing).getByTitle('No compiler flags or defines recorded for the selected scope').textContent).toBe('-');
+            expect(within(missing).getByTitle('No compiler flags or defines recorded for the selected scope').textContent).toBe('—');
             const detailRequests = () => fetch.mock.calls.filter(([input]) => {
                 const url = new URL(String(input));
                 return url.pathname === '/api/package-compiler-metadata' && url.searchParams.get('summary') !== '1';
@@ -986,7 +981,7 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
             expect(screen.queryByTitle('No compiler flags or defines recorded for the selected scope')).toBeNull();
             await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-            expect((await screen.findByTitle('No compiler flags or defines recorded for the selected scope')).textContent).toBe('-');
+            expect((await screen.findByTitle('No compiler flags or defines recorded for the selected scope')).textContent).toBe('—');
         } finally {
             fetch.mockRestore();
         }
@@ -1004,7 +999,7 @@ describe('Packages Table', () => {
         })) as unknown as typeof fetch;
         try {
             render(<TablePackages preferenceScopeKey="dependency-sort" variantId="v1" packages={packages} />);
-            expect(await screen.findByText('Deps: 2 / Req by: 3')).toBeTruthy();
+            expect(await screen.findByTitle(/^Deps: 2 \/ Req by: 3\./)).toBeTruthy();
 
             await userEvent.setup().click(screen.getByRole('columnheader', { name: 'Dependency' }));
             await waitFor(() => {
@@ -1025,10 +1020,10 @@ describe('Packages Table', () => {
         })) as unknown as typeof fetch;
         try {
             const view = render(<TablePackages preferenceScopeKey="dependency-states" variantId="v1" packages={packages} />);
-            expect(await screen.findByText('Deps: 1 / Req by: 0')).toBeTruthy();
+            expect(await screen.findByTitle(/^Deps: 1 \/ Req by: 0\./)).toBeTruthy();
             expect(screen.getByTitle('Its SBOM was imported before dependency support; import it again to record relationships')).toBeTruthy();
             expect(screen.queryByRole('button', { name: 'Explore dependencies for aaabbbccc' })).toBeNull();
-            expect(screen.getAllByText('Deps: 0 / Req by: 0')).toHaveLength(packages.length - 2);
+            expect(screen.getAllByTitle(/^Deps: 0 \/ Req by: 0\./)).toHaveLength(packages.length - 2);
             view.unmount();
 
             const outdatedPackage: Package = { ...packages[1], id: 'xxxyyyzzz@1.0.0', version: '1.0.0', outdated: true };
@@ -1197,7 +1192,7 @@ describe('Packages Table', () => {
 
     test('ArrowDown and ArrowUp navigate focused table row', async () => {
         const { container } = render(<TablePackages packages={packages} />);
-        await waitFor(() => expect(screen.getAllByText('Deps: 0 / Req by: 0')).toHaveLength(packages.length));
+        await waitFor(() => expect(screen.getAllByTitle(/^Deps: 0 \/ Req by: 0\./)).toHaveLength(packages.length));
 
         const user = userEvent.setup();
         const rows = container.querySelectorAll('tr.row-with-hover-effect');
@@ -1223,7 +1218,7 @@ describe('Packages Table', () => {
 
     test('Home and End navigate to first and last focused table row', async () => {
         const { container } = render(<TablePackages packages={packages} />);
-        await waitFor(() => expect(screen.getAllByText('Deps: 0 / Req by: 0')).toHaveLength(packages.length));
+        await waitFor(() => expect(screen.getAllByTitle(/^Deps: 0 \/ Req by: 0\./)).toHaveLength(packages.length));
 
         const user = userEvent.setup();
         const rows = container.querySelectorAll('tr.row-with-hover-effect');
@@ -1267,8 +1262,7 @@ describe('Packages Table', () => {
 
         render(<TablePackages packages={packagesWithVariants} />);
 
-        expect(await screen.findByText('variant-A')).toBeTruthy();
-        expect(screen.getByText('variant-B')).toBeTruthy();
+        expect(await screen.findByText('variant-A, variant-B')).toBeTruthy();
     });
 
     test('CPE values have title attribute for hover tooltip', async () => {

@@ -76,7 +76,14 @@ describe('SBOM match condition', () => {
 
         fireEvent.change(screen.getByLabelText('Match condition'), { target: { value: 'cvss > 11' } });
         fireEvent.keyDown(screen.getByLabelText('Match condition'), { key: 'Enter' });
-        await waitFor(() => expect(screen.getByText('0-0 / 0')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '0–0 of 0 packages')).toBeInTheDocument());
+    });
+
+    test('summarizes each package vulnerabilities by severity', () => {
+        render(<TablePackages packages={packages} vulnerabilities={vulnerabilities} />);
+
+        expect(screen.getByRole('img', { name: 'By severity: 1 critical' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'By severity: 1 low' })).toBeInTheDocument();
     });
 
     test('keeps search and match-condition help beside their respective inputs', () => {
@@ -90,13 +97,13 @@ describe('SBOM match condition', () => {
         const matchConditionHelp = screen.getByRole('button', { name: 'match condition help' });
 
         expect(searchInput.nextElementSibling).toBe(searchButton);
-        expect(searchButton.nextElementSibling).toContainElement(searchHelp);
+        expect(searchInput.parentElement?.nextElementSibling).toContainElement(searchHelp);
         expect(matchConditionInput.nextElementSibling).toBe(matchConditionButton);
-        expect(matchConditionButton.nextElementSibling).toContainElement(matchConditionHelp);
-        expect(searchButton.querySelector('[data-icon="magnifying-glass"]')).toBeInTheDocument();
-        expect(matchConditionButton.querySelector('[data-icon="magnifying-glass"]')).toBeInTheDocument();
-        expect(searchHelp.querySelector('[data-icon="circle-question"]')).toBeInTheDocument();
-        expect(matchConditionHelp.querySelector('[data-icon="circle-info"]')).toBeInTheDocument();
+        expect(matchConditionInput.parentElement?.nextElementSibling).toContainElement(matchConditionHelp);
+        expect(searchButton.querySelector('svg')).toBeInTheDocument();
+        expect(matchConditionButton).toHaveTextContent('ƒ');
+        expect(searchHelp.querySelector('svg')).toBeInTheDocument();
+        expect(matchConditionHelp.querySelector('svg')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
 
         fireEvent.click(searchHelp);

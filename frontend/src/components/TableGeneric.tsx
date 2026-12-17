@@ -3,7 +3,8 @@ import { getCoreRowModel, getSortedRowModel, getFilteredRowModel, getPaginationR
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowUpShortWide, faArrowDownWideShort, faSort, faCircleQuestion } from "@fortawesome/free-solid-svg-icons";
-import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect } from "react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp } from 'lucide-react';
+import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect, useId } from "react";
 import Fuse from 'fuse.js';
 import { useLocalStorageState } from '../handlers/localStorage';
 
@@ -36,10 +37,19 @@ function columnLayoutClassName(columnId: string, pinnedBackground: string, shado
     return 'flex-auto';
 }
 
-function bodyCellClassName(columnId: string, shadows: PinnedShadows): string {
+function bodyCellClassName(columnId: string, shadows: PinnedShadows, refreshed = false): string {
+    if (refreshed) {
+        const padding = refreshedUnpaddedCellColumnIds.has(columnId) ? 'p-0' : 'px-4 py-[14px]';
+        return `${padding} flex items-center text-left ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
+    }
     const padding = unpaddedCellColumnIds.has(columnId) ? 'p-0' : 'p-4';
     return `${padding} border border-slate-500 ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
 }
+
+// The refreshed look keeps only whole-cell actions unpadded; links and buttons sit inside padded cells.
+const refreshedUnpaddedCellColumnIds = new Set(['id', 'compiler_flags']);
+const refreshedFocusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800';
+const refreshedPagerButton = `inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${refreshedFocusRing}`;
 
 function horizontalChrome(element: Element): number {
     const style = window.getComputedStyle(element);
@@ -73,6 +83,10 @@ type Props<DataType> = {
      * specific field, e.g. a vulnerability's SBOM-affected packages.
      */
     forAllValues?: (item: DataType) => string[];
+    /** "refreshed" follows the new style guide (left-aligned, no grid lines, numbered pager); "classic" keeps the current look. */
+    appearance?: 'classic' | 'refreshed';
+    /** Refreshed look only: plural noun used in the footer range ("1–25 of 412 packages"). */
+    rowNoun?: string;
 };
 /* tslint:enable:no-explicit-any */
 
@@ -101,8 +115,12 @@ function TableGeneric<DataType> ({
     onFocusedRowChange,
     onHoverData,
     forAllValues,
-    persistenceKey
+    persistenceKey,
+    appearance = 'classic',
+    rowNoun = 'rows'
 }: Readonly<Props<DataType>>) {
+    const refreshed = appearance === 'refreshed'
+    const pageSizeSelectId = useId()
     const [pagination, setPagination] = useLocalStorageState<PaginationState>(
         persistenceKey ? `${persistenceKey}.pagination` : null,
         { pageIndex: 0, pageSize: 50 }
@@ -481,23 +499,33 @@ function TableGeneric<DataType> ({
 
     return (
         <>
-        <div className="flex flex-col" style={{ height: tableHeight === 'auto' ? 'auto' : tableHeight }}>
-            <div className={`relative ${tableHeight === 'auto' ? 'overflow-x-auto' : 'overflow-auto'}`} ref={tableContainerRef}>
-                <table className="rounded-md border-collapse border border-slate-500 w-full text-white grid" style={{ minWidth: tableMinWidth }}>
+        <div
+            className={refreshed ? "flex flex-col overflow-hidden rounded-[14px] border border-white/[0.06] bg-[#2a2a2e]" : "flex flex-col"}
+            // The refreshed frame shrinks to its rows so the rounded border hugs short tables.
+            style={refreshed
+                ? (tableHeight === 'auto' ? {} : { maxHeight: tableHeight })
+                : { height: tableHeight === 'auto' ? 'auto' : tableHeight }}
+        >
+            <div className={`relative ${refreshed ? 'min-h-0 ' : ''}${tableHeight === 'auto' ? 'overflow-x-auto' : 'overflow-auto'}`} ref={tableContainerRef}>
+                <table className={refreshed ? "w-full text-[14px] text-neutral-100 grid" : "rounded-md border-collapse border border-slate-500 w-full text-white grid"} style={{ minWidth: tableMinWidth }}>
                     <thead className="grid sticky top-0 z-20">
                         {table.getHeaderGroups().map(headerGroup => (
                             <tr key={headerGroup.id} className="bg-slate-700 flex w-full">
                             {headerGroup.headers.map(header => {
                                 const hintText = getColumnHint(header.column.columnDef);
                                 const hintAriaLabel = getColumnHintAriaLabel(header.column.columnDef, header.column.id);
+                                const sortDirection = header.column.getIsSorted();
                                 return (
                                 <th
                                     key={header.id}
                                     className={[
-                                        `p-4 border border-slate-600 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`,
+                                        refreshed
+                                            ? `px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.07em] text-neutral-200 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`
+                                            : `p-4 border border-slate-600 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`,
                                         header.column.getCanSort() ? 'cursor-pointer select-none' : ''
                                     ].join(' ')}
                                     style={{width: columnWidth(header.column), minWidth: columnWidth(header.column)}}
+                                    aria-sort={refreshed && sortDirection ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
                                     onClick={header.column.getToggleSortingHandler()}
                                 >
                                     <div
@@ -505,7 +533,9 @@ function TableGeneric<DataType> ({
                                             if (element) headerContentRefs.current.set(header.column.id, element)
                                             else headerContentRefs.current.delete(header.column.id)
                                         }}
-                                        className="relative mx-auto flex w-max items-center justify-center gap-1 whitespace-nowrap"
+                                        className={refreshed
+                                            ? "relative flex w-max items-center gap-1.5 whitespace-nowrap"
+                                            : "relative mx-auto flex w-max items-center justify-center gap-1 whitespace-nowrap"}
                                     >
                                         {header.isPlaceholder
                                             ? null
@@ -519,16 +549,26 @@ function TableGeneric<DataType> ({
                                                 aria-label={hintAriaLabel}
                                                 title="Show column hint"
                                                 data-column-hint
-                                                className="text-sky-300 hover:text-sky-100 transition-colors"
+                                                className={refreshed
+                                                    ? `rounded text-neutral-400 hover:text-neutral-100 transition-colors ${refreshedFocusRing}`
+                                                    : "text-sky-300 hover:text-sky-100 transition-colors"}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
                                                     setHintColumnId(current => current === header.column.id ? null : header.column.id);
                                                 }}
                                             >
-                                                <FontAwesomeIcon icon={faCircleQuestion} />
+                                                {refreshed
+                                                    ? <CircleHelp aria-hidden="true" size={13} strokeWidth={2} />
+                                                    : <FontAwesomeIcon icon={faCircleQuestion} />}
                                             </button>
                                         )}
-                                        {header.column.getCanSort()
+                                        {refreshed
+                                            ? (header.column.getCanSort() && sortDirection
+                                                ? (sortDirection === 'asc'
+                                                    ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2.5} className="text-cyan-400" />
+                                                    : <ArrowDown aria-hidden="true" size={13} strokeWidth={2.5} className="text-cyan-400" />)
+                                                : null)
+                                        : header.column.getCanSort()
                                             ? (header.column.getIsSorted() === false
                                                 ? <FontAwesomeIcon icon={faSort} />
                                                 : (header.column.getIsSorted() === 'asc'
@@ -541,7 +581,9 @@ function TableGeneric<DataType> ({
                                             <div
                                                 role="tooltip"
                                                 data-column-hint
-                                                className="absolute top-full mt-1 right-0 bg-sky-900 border border-sky-700 rounded-lg shadow-lg p-3 z-50 w-[360px] whitespace-normal text-sm text-left"
+                                                className={refreshed
+                                                    ? `absolute top-full mt-2 ${rightPinnedColumnIds.has(header.column.id) ? 'right-0' : 'left-0'} z-50 w-[360px] whitespace-normal rounded-[10px] border border-white/10 bg-zinc-800 p-3 text-left text-[13px] font-normal normal-case tracking-normal text-neutral-100 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)]`
+                                                    : "absolute top-full mt-1 right-0 bg-sky-900 border border-sky-700 rounded-lg shadow-lg p-3 z-50 w-[360px] whitespace-normal text-sm text-left"}
                                                 onClick={(event) => event.stopPropagation()}
                                             >
                                                 {hintText}
@@ -572,7 +614,12 @@ function TableGeneric<DataType> ({
                                     }} //measure dynamic row height
                                     key={row.id}
                                     tabIndex={0}
-                                    className={[
+                                    className={refreshed ? [
+                                        "flex absolute w-full row-with-hover-effect border-b border-white/[0.06] outline-none",
+                                        row.getIsSelected() ? 'selected bg-cyan-950' : 'bg-[#2a2a2e]',
+                                        "hover:bg-[#323237]",
+                                        focusedRowIndex === virtualRow.index ? 'ring-2 ring-sfl-light ring-inset' : ''
+                                    ].join(' ') : [
                                         "flex absolute w-full row-with-hover-effect",
                                         row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',
                                         "hover:bg-slate-800",
@@ -591,7 +638,7 @@ function TableGeneric<DataType> ({
                                             return (
                                             <td
                                                 key={cell.id}
-                                                className={bodyCellClassName(cell.column.id, pinnedShadows)}
+                                                className={bodyCellClassName(cell.column.id, pinnedShadows, refreshed)}
                                                 style={{
                                                     width: columnWidth(cell.column),
                                                     minWidth: columnWidth(cell.column),
@@ -618,7 +665,12 @@ function TableGeneric<DataType> ({
                                     }
                                 }}
                                 tabIndex={0}
-                                className={[
+                                className={refreshed ? [
+                                    "flex w-full row-with-hover-effect border-b border-white/[0.06] outline-none",
+                                    row.getIsSelected() ? 'selected bg-cyan-950' : 'bg-[#2a2a2e]',
+                                    "hover:bg-[#323237]",
+                                    focusedRowIndex === rowIndex ? 'ring-2 ring-sfl-light ring-inset' : ''
+                                ].join(' ') : [
                                     "flex w-full row-with-hover-effect",
                                     row.getIsSelected() ? 'selected bg-gray-700' : 'bg-slate-600',
                                     "hover:bg-slate-800",
@@ -634,7 +686,7 @@ function TableGeneric<DataType> ({
                                         return (
                                         <td
                                             key={cell.id}
-                                            className={bodyCellClassName(cell.column.id, pinnedShadows)}
+                                            className={bodyCellClassName(cell.column.id, pinnedShadows, refreshed)}
                                             style={{
                                                 width: columnWidth(cell.column),
                                                 minWidth: columnWidth(cell.column),
@@ -653,7 +705,72 @@ function TableGeneric<DataType> ({
                 </table>
             </div>
 
-        {hasPagination &&
+        {hasPagination && refreshed &&
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] bg-slate-800 px-4 py-2.5 text-[13px] text-neutral-300">
+                <div className="flex items-center gap-3">
+                    <label htmlFor={pageSizeSelectId}>Rows per page</label>
+                    <select
+                        id={pageSizeSelectId}
+                        value={itemsPerPage}
+                        onChange={(e) => {
+                            setPagination({ pageIndex: 0, pageSize: Number(e.target.value) })
+                            updateSelected({})
+                        }}
+                        className={`h-8 rounded-lg border border-white/15 bg-slate-800 px-2 text-neutral-100 ${refreshedFocusRing}`}
+                    >
+                        {paginationSizes.map(size => (
+                            <option key={size} value={size}>
+                                {size === filteredData.length ? `${size} (All)` : size}
+                            </option>
+                        ))}
+                    </select>
+                    <span aria-hidden="true" className="text-neutral-500">·</span>
+                    <span>
+                        {filteredData.length === 0 ? 0 : pageIndex * itemsPerPage + 1}–{Math.min((pageIndex + 1) * itemsPerPage, filteredData.length)}
+                        {' of '}<strong className="font-semibold text-neutral-100">{filteredData.length}</strong> {rowNoun}
+                    </span>
+                </div>
+                <nav aria-label="Pagination" className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        aria-label="Previous page"
+                        title="Previous page"
+                        className={`${refreshedPagerButton} text-neutral-300 hover:bg-white/10`}
+                        disabled={pageIndex === 0}
+                        onClick={() => setPagination(prev => ({ ...prev, pageIndex: Math.max(prev.pageIndex - 1, 0) }))}
+                    >
+                        <ChevronLeft aria-hidden="true" size={16} />
+                    </button>
+                    {getPageNumbers(pageIndex, pageCount).map((p, i) =>
+                        typeof p === 'string' ? (
+                            <span key={i} aria-hidden="true" className="px-1 text-neutral-400">…</span>
+                        ) : (
+                            <button
+                                key={i}
+                                type="button"
+                                aria-label={`Page ${p + 1}`}
+                                aria-current={p === pageIndex ? 'page' : undefined}
+                                className={`${refreshedPagerButton} ${p === pageIndex ? 'bg-cyan-800 text-white' : 'text-neutral-200 hover:bg-white/10'}`}
+                                onClick={() => setPagination(prev => ({ ...prev, pageIndex: p }))}
+                            >
+                                {p + 1}
+                            </button>
+                        )
+                    )}
+                    <button
+                        type="button"
+                        aria-label="Next page"
+                        title="Next page"
+                        className={`${refreshedPagerButton} text-neutral-300 hover:bg-white/10`}
+                        disabled={pageIndex + 1 >= pageCount}
+                        onClick={() => setPagination(prev => ({ ...prev, pageIndex: prev.pageIndex + 1 }))}
+                    >
+                        <ChevronRight aria-hidden="true" size={16} />
+                    </button>
+                </nav>
+            </div>
+        }
+        {hasPagination && !refreshed &&
             <div className="rounded-b-md flex justify-between items-center py-4 px-4 text-white bg-slate-800 border-t border-slate-600 text-sm">
             <div className="flex items-center gap-2">
                 <span>

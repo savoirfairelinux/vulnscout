@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faEyeSlash, faLayerGroup } from '@fortawesome/free-solid-svg-icons';
+import { AlertTriangle, ChevronLeft, ChevronRight, Filter, Loader2, RefreshCw, X } from 'lucide-react';
 import RefreshRuns, { incompleteSources } from '../handlers/refreshRuns';
 import type { RefreshChange, RefreshCoverage, RefreshFilters, RefreshRun, RefreshRunList, RefreshRunMetadata } from '../handlers/refreshRuns';
 import { describeChange, fieldLabel, formatHistoryValue, sourceLabel } from '../handlers/vulnerabilityHistory';
@@ -13,6 +13,9 @@ import RefreshControls from '../components/RefreshControls';
 import RefreshHistoryExport from '../components/RefreshHistoryExport';
 import ModalShell, { ModalActions, ModalButton } from '../components/ModalShell';
 import Vulnerabilities, { type Vulnerability } from '../handlers/vulnerabilities';
+import { Badge, HistoryCard, Overline, StatBlock, StatRow, TimelineItem, ToolbarToggle } from '../components/HistoryWidgets';
+import type { BadgeTone } from '../components/HistoryWidgets';
+import { outlineButtonClass, primaryButtonClass } from '../helpers/overviewStyles';
 
 type Props = {
     projectId?: string; variantId?: string; dataRevision?: number; comparisonScope?: boolean;
@@ -22,19 +25,28 @@ type Props = {
 const PAGE_SIZE = 25;
 const RUN_PAGE_SIZE = 20;
 const control = 'rounded-md border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-700 px-3 py-2 text-gray-800 dark:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-600 disabled:opacity-40';
-const primaryAction = 'inline-flex min-h-10 min-w-36 items-center justify-center rounded-md bg-cyan-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-500';
-const sourceStyles: Record<string, { marker: string; badge: string }> = {
-    nvd: { marker: 'bg-orange-400', badge: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' },
-    epss: { marker: 'bg-cyan-400', badge: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' },
-    ghsa: { marker: 'bg-purple-400', badge: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' },
-    euvd: { marker: 'bg-sky-400', badge: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300' },
+const REFRESH_TYPES: Record<string, { label: string; tone: BadgeTone }> = {
+    full: { label: 'Full refresh', tone: 'cyan' },
+    individual: { label: 'Individual refresh', tone: 'rose' },
+};
+const RUN_COVERAGE: Record<RefreshRunMetadata['status'], { label: string; tone: BadgeTone; dot: string; marker: string }> = {
+    running: { label: 'In progress', tone: 'cyan', dot: 'bg-cyan-400 animate-pulse', marker: 'bg-cyan-400 animate-pulse ring-4 ring-cyan-400/25' },
+    incomplete: { label: 'Partial coverage', tone: 'amber', dot: 'bg-amber-400', marker: 'bg-amber-500' },
+    complete: { label: 'Complete coverage', tone: 'green', dot: 'bg-emerald-400', marker: 'bg-cyan-400' },
 };
 
-function RunStat({ count, label }: Readonly<{ count?: number; label: string }>) {
-    return <div className="flex items-baseline gap-2">
-        <span className="text-2xl font-bold text-cyan-600 dark:text-cyan-400 tabular-nums">{count?.toLocaleString() ?? '—'}</span>{' '}
-        <span className="text-sm font-medium text-neutral-500 dark:text-neutral-300">{label}</span>
+function StateMessage({ icon, title, children, role }: Readonly<{ icon: ReactNode; title: string; children?: ReactNode; role: 'status' | 'alert' }>) {
+    return <div role={role} className="flex flex-col items-center justify-center gap-3 py-24 text-center">
+        <span aria-hidden="true" className="mb-2 flex h-14 w-14 items-center justify-center rounded-[14px] bg-cyan-950/60 text-cyan-300">{icon}</span>
+        <p className="text-[18px] font-semibold text-neutral-100">{title}</p>
+        {children}
     </div>;
+}
+
+function cardDate(iso: string): string {
+    const date = new Date(iso);
+    return `${date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} · ${
+        date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function formatDate(iso: string): string {
@@ -97,6 +109,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
     const [pageLoading, setPageLoading] = useState(false);
     const [section, setSection] = useState<'overview' | 'coverage' | 'changes'>('changes');
     const [showAllCoverage, setShowAllCoverage] = useState(false);
+    const [dismissedBanner, setDismissedBanner] = useState('');
 
     useEffect(() => { setListOffset(0); }, [projectId, variantId]);
     useEffect(() => {
@@ -185,102 +198,117 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
     const refreshControls = <RefreshControls vulnerabilities={vulnerabilities} projectId={projectId}
         variantId={comparisonScope ? undefined : variantId}
         getRefreshVulnerabilities={() => Vulnerabilities.list(variantId, projectId, baseVariantId, compareOperation, variantIds, multiOperation)}
-        onRefreshComplete={onRefreshComplete} toolbar={<>
-            <h1 className="text-lg font-bold">Refresh History</h1>
-            {!comparisonScope && <button type="button" aria-pressed={hideIndividual}
-                className={`py-1 px-2 rounded flex items-center gap-1 text-sm font-semibold transition-colors text-white ${hideIndividual ? 'bg-emerald-700' : 'bg-sky-900 hover:bg-sky-950'}`}
-                title={hideIndividual ? 'Individual refreshes hidden' : 'Individual refreshes visible'}
-                onClick={() => {
-                    setListOffset(0);
-                    setHideIndividual(value => !value);
-                }}>
-                <FontAwesomeIcon icon={faEyeSlash} />
-                Hide individual refreshes
-                {hideIndividual && <span className="ml-1 bg-emerald-900 px-1 rounded text-xs">✓</span>}
-            </button>}
-        </>} toolbarActions={!comparisonScope && <RefreshHistoryExport projectId={projectId} />} />;
+        onRefreshComplete={onRefreshComplete} appearance="refreshed" title="Refresh History"
+        toolbar={!comparisonScope && <ToolbarToggle pressed={hideIndividual}
+            title={hideIndividual ? 'Individual refreshes hidden' : 'Individual refreshes visible'}
+            icon={<Filter aria-hidden="true" size={15} strokeWidth={2} />}
+            onClick={() => {
+                setListOffset(0);
+                setHideIndividual(value => !value);
+            }}>Hide individual refreshes</ToolbarToggle>}
+        toolbarActions={!comparisonScope && <RefreshHistoryExport projectId={projectId} />} />;
 
-    if (comparisonScope) return <section className="w-full px-6 py-6 space-y-3 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
+    if (comparisonScope) return <section className="w-full px-6 py-6 space-y-4 text-neutral-200" aria-label="Refresh changes">
         {refreshControls}
         <p role="alert">Refresh results require one project or one variant. Select all variants of a project or a single variant, rather than a variant comparison. No broader scope has been loaded.</p>
     </section>;
 
-    return <section className="w-full px-6 py-6 space-y-5 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
+    const latestRun = listOffset === 0 ? runList?.runs[0] : undefined;
+    const showCoverageBanner = latestRun?.status === 'incomplete' && dismissedBanner !== latestRun.run_id;
+    const pageRetry = (retry: () => void) => <button type="button" className={outlineButtonClass} onClick={retry}>Retry</button>;
+
+    return <section className="w-full px-6 py-6 space-y-4 text-neutral-200" aria-label="Refresh changes">
         {refreshControls}
+        {showCoverageBanner && <div className="flex items-center gap-3 rounded-[14px] bg-amber-800 px-4 py-3 text-[14px] font-medium text-white">
+            <AlertTriangle aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+            <p className="min-w-0 flex-1">The last refresh did not reach every target. Open the refresh result and select Coverage for details.</p>
+            <button type="button" aria-label="Dismiss" title="Dismiss"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/90 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-amber-800"
+                onClick={() => setDismissedBanner(latestRun.run_id)}>
+                <X aria-hidden="true" size={16} strokeWidth={2} />
+            </button>
+        </div>}
         <div className="space-y-2">
-            {listError && <div role="alert" className="flex items-center gap-3">
-                <p>{listError}</p>
-                {retryButton(retryList)}
+            {listError && <div role="alert" className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                <span aria-hidden="true" className="mb-2 flex h-14 w-14 items-center justify-center rounded-[14px] bg-cyan-950/60 text-cyan-300">
+                    <AlertTriangle size={26} strokeWidth={1.75} />
+                </span>
+                <p className="text-[18px] font-semibold text-neutral-100">{listError}</p>
+                {pageRetry(retryList)}
             </div>}
-            {!runList && !listError && <p role="status">Loading refresh runs…</p>}
-            {runList && <ul className="relative" aria-label="Refresh runs">
-                {runList.runs.map((item, index) => <li key={item.run_id} className="flex items-stretch">
-                    <div aria-hidden="true" className="flex-shrink-0 relative w-9 min-h-20">
-                        <div className="absolute left-1/2 border-l-2 border-cyan-700 dark:border-cyan-600"
-                            style={{ top: index === 0 ? '50%' : 0, bottom: index === runList.runs.length - 1 ? '50%' : 0 }} />
-                        <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 grid grid-cols-2 gap-px p-px rounded-sm ring-2 ring-gray-200 dark:ring-neutral-800 bg-neutral-300 dark:bg-neutral-900">
-                            {item.sources.length ? item.sources.map(name => <span key={name}
-                                className={`w-1.5 h-1.5 ${sourceStyles[name]?.marker ?? 'bg-neutral-400'}`} />)
-                                : <span className="w-3 h-3 bg-neutral-400" />}
-                        </span>
-                    </div>
-                    <div className="flex-1 min-w-0 py-2 pl-3">
-                        <article aria-label={`Refresh run ${formatDate(item.started_at)} · ${item.sources.map(sourceLabel).join(', ')}`}
-                            className={`relative p-4 bg-white dark:bg-neutral-700 rounded-lg shadow-sm border ${runId === item.run_id ? 'border-cyan-600 ring-1 ring-cyan-600' : 'border-gray-100 dark:border-neutral-600'}`}>
-                            <div className="flex flex-wrap items-center gap-2 mb-1">
-                                <time dateTime={item.started_at} className="text-sm font-semibold text-gray-500 dark:text-neutral-400">{formatDate(item.started_at)}</time>
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
-                                    <FontAwesomeIcon icon={faLayerGroup} className="mr-1" />
-                                    {item.refresh_type === 'individual' ? 'Individual refresh' :
-                                        item.refresh_type === 'full' ? 'Full refresh' : 'Refresh type unknown'}
+            {!runList && !listError && <p role="status" className="flex items-center justify-center gap-2 py-16 text-[14px] text-neutral-300">
+                <Loader2 aria-hidden="true" size={18} className="animate-spin text-cyan-300" />Loading refresh runs…
+            </p>}
+            {runList && <ul aria-label="Refresh runs">
+                {runList.runs.map((item, index) => {
+                    const coverage = RUN_COVERAGE[item.status] ?? RUN_COVERAGE.complete;
+                    const type = REFRESH_TYPES[item.refresh_type ?? ''];
+                    const sourceNames = item.sources.map(sourceLabel).join(', ');
+                    const selected = runId === item.run_id;
+                    return <TimelineItem key={item.run_id} first={index === 0} last={index === runList.runs.length - 1}
+                        marker={<span className={`block h-4 w-4 rounded-full ring-4 ring-neutral-800 ${coverage.marker}`} />}>
+                        <HistoryCard selected={selected} label={`Refresh run ${formatDate(item.started_at)} · ${sourceNames}`}>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                                <h2 className="text-[15px] font-semibold text-neutral-50">
+                                    <time dateTime={item.started_at} title={formatDate(item.started_at)}>{cardDate(item.started_at)}</time>
+                                    <span className="sr-only"> · {sourceNames || 'No sources'}</span>
+                                </h2>
+                                <Badge tone={type?.tone ?? 'gray'}>{type?.label ?? 'Refresh type unknown'}</Badge>
+                                <span title={item.status === 'incomplete' ? coverageWarning(item) : undefined}>
+                                    <Badge tone={coverage.tone} dot={coverage.dot}>
+                                        {coverage.label}
+                                        {item.status === 'incomplete' && <span className="sr-only">: {coverageWarning(item)}</span>}
+                                    </Badge>
                                 </span>
-                                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${item.status === 'incomplete' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300'}`}>{coverageStatus(item.status)}</span>
-                                {item.sources.map(name => <span key={name}
-                                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${sourceStyles[name]?.badge ?? 'bg-gray-100 dark:bg-neutral-800'}`}>{sourceLabel(name)}</span>)}
-                            </div>
-                            <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <h3 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Refresh result</h3>
-                                    <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
-                                        <RunStat count={item.summary.refreshed_vulnerabilities} label="vulnerabilities refreshed" />
-                                        <RunStat count={item.summary.changed_vulnerabilities} label="vulnerabilities changed" />
-                                        <RunStat count={item.summary.total_changes} label="field changes" />
-                                    </div>
-                                </div>
-                                <button type="button" aria-pressed={runId === item.run_id} className={primaryAction}
+                                {item.sources.map(name => <span key={name} title={sourceLabel(name)}>
+                                    <Badge>{name.toUpperCase()}</Badge>
+                                </span>)}
+                                <button type="button" aria-pressed={selected} className={`${primaryButtonClass} ml-auto`}
                                     onClick={() => setParams(previous => {
                                         const next = new URLSearchParams(previous);
                                         next.set('run', item.run_id);
                                         return next;
                                     })}>View Refresh Result</button>
                             </div>
-                            <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600 text-sm">
-                                {item.summary.first_enrichments > 0 && <p className="text-green-600 dark:text-green-400">
-                                    <strong>{item.summary.first_enrichments.toLocaleString()}</strong> first enrichments · additions without a previous baseline
+                            <div className="mt-4 border-t border-white/10 pt-4">
+                                <Overline>Refresh result</Overline>
+                                <StatRow>
+                                    <StatBlock value={item.summary.refreshed_vulnerabilities} label="vulnerabilities refreshed" />
+                                    <StatBlock value={item.summary.changed_vulnerabilities} label="vulnerabilities changed" />
+                                    <StatBlock value={item.summary.total_changes} label="field changes" />
+                                </StatRow>
+                                {item.summary.first_enrichments > 0 && <p className="mt-3 text-[14px] text-neutral-300">
+                                    {item.summary.first_enrichments.toLocaleString()} values enriched for the first time: additions without a previous baseline.
                                 </p>}
                                 {item.status === 'running'
-                                    ? <p className="text-cyan-600 dark:text-cyan-400">Refresh in progress · only committed changes are counted.</p>
-                                    : item.status === 'incomplete'
-                                        ? <p className="text-amber-700 dark:text-amber-300">{coverageWarning(item)} Open the result’s Coverage tab for details.</p>
-                                        : <p className="text-neutral-500 dark:text-neutral-400">Refresh complete · view the result for coverage and before/after values.</p>}
+                                    && <p className="mt-3 text-[14px] text-cyan-300">Refresh in progress · only committed changes are counted.</p>}
                             </div>
-                        </article>
-                    </div>
-                </li>)}
+                        </HistoryCard>
+                    </TimelineItem>;
+                })}
             </ul>}
-            {runList && runList.total > RUN_PAGE_SIZE && <nav aria-label="Run pages" className="flex items-center gap-3">
-                <button type="button" className={control} disabled={listOffset === 0} onClick={() => setListOffset(value => Math.max(0, value - RUN_PAGE_SIZE))}>Previous runs</button>
-                <span>{listOffset + 1}–{Math.min(listOffset + RUN_PAGE_SIZE, runList.total)} of {runList.total} runs</span>
-                <button type="button" className={control} disabled={listOffset + RUN_PAGE_SIZE >= runList.total} onClick={() => setListOffset(value => value + RUN_PAGE_SIZE)}>Next runs</button>
+            {runList && runList.total > RUN_PAGE_SIZE && <nav aria-label="Run pages" className="flex items-center justify-center gap-3 pt-2">
+                <button type="button" className={outlineButtonClass} disabled={listOffset === 0} onClick={() => setListOffset(value => Math.max(0, value - RUN_PAGE_SIZE))}>
+                    <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />Previous runs
+                </button>
+                <span className="sr-only">{listOffset + 1}–{Math.min(listOffset + RUN_PAGE_SIZE, runList.total)} of {runList.total} runs</span>
+                <button type="button" className={outlineButtonClass} disabled={listOffset + RUN_PAGE_SIZE >= runList.total} onClick={() => setListOffset(value => value + RUN_PAGE_SIZE)}>
+                    <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />Next runs
+                </button>
             </nav>}
         </div>
         {!runId && <>
-            {loading && <p role="status">Loading refresh results…</p>}
-            {error && <div role="alert" className="flex items-center gap-3">
-                <p>{error}</p>
-                {retryButton(retryResult)}
-            </div>}
-            {!loading && !error && !run && <p role="status">No refresh has been recorded in this scope. Run Refresh Vulnerability Data to begin.</p>}
+            {loading && runList && <p role="status" className="flex items-center justify-center gap-2 py-4 text-[14px] text-neutral-300">
+                <Loader2 aria-hidden="true" size={18} className="animate-spin text-cyan-300" />Loading refresh results…
+            </p>}
+            {loading && !runList && <p role="status" className="sr-only">Loading refresh results…</p>}
+            {error && <StateMessage role="alert" icon={<AlertTriangle size={26} strokeWidth={1.75} />} title={error}>
+                {pageRetry(retryResult)}
+            </StateMessage>}
+            {!loading && !error && !run && <StateMessage role="status" icon={<RefreshCw size={26} strokeWidth={1.75} />}
+                title="No refresh has been recorded in this scope.">
+                <p className="text-[14px] text-neutral-400">Run Refresh Vulnerability Data to begin.</p>
+            </StateMessage>}
         </>}
         {runId && <ModalShell isOpen title="Refresh Result" size="fullscreen" onClose={closeResult}
             subtitle={run?.run_id === runId ? `${formatDate(run.started_at)} · ${run.sources.map(sourceLabel).join(', ')} · ${coverageStatus(run.status)}` : undefined}

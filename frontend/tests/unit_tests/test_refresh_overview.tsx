@@ -86,7 +86,7 @@ describe('Refresh overview', () => {
         expect(toolbar).toContainElement(screen.getByTestId('refresh-dropdown-toggle'));
         const historyExport = screen.getByRole('button', { name: 'Export vulnerability history' });
         expect(toolbar).toContainElement(historyExport);
-        expect(historyExport).toHaveClass('bg-green-700', 'hover:bg-green-600', 'border-green-500');
+        expect(historyExport).toHaveClass('border-white/20', 'text-white');
         expect(historyExport.parentElement).toHaveClass('ml-auto', 'flex', 'items-center', 'gap-2');
         const entries = screen.getByRole('list', { name: 'Refresh runs' });
         const entry = within(entries).getByRole('article');
@@ -94,10 +94,10 @@ describe('Refresh overview', () => {
         expect(within(entry).getByRole('button', { name: 'View Refresh Result' })).toHaveAttribute('aria-pressed', 'false');
         expect(entry).toHaveTextContent('NVD');
         expect(entry).toHaveTextContent('EPSS');
-        expect(entry).toHaveTextContent('complete');
+        expect(entry).toHaveTextContent('Complete coverage');
         expect(entry).toHaveTextContent('Full refresh');
-        expect(entry).toHaveTextContent('2 vulnerabilities refreshed');
-        expect(entry).toHaveTextContent('1 vulnerabilities changed');
+        expect(entry).toHaveTextContent(/(?<!\d)2\s*vulnerabilities refreshed/);
+        expect(entry).toHaveTextContent(/(?<!\d)1\s*vulnerabilities changed/);
         expect(entry.querySelector('time')).toHaveAttribute('dateTime', run.started_at);
         expect(latest).toHaveBeenCalledWith({ project_id: 'project-a', variant_id: 'variant-a' }, expect.any(AbortSignal));
         expect(list).toHaveBeenCalledWith(expect.objectContaining({ project_id: 'project-a', variant_id: 'variant-a' }), expect.any(AbortSignal));
@@ -134,9 +134,9 @@ describe('Refresh overview', () => {
         const entry = (await screen.findByText('Individual refresh')).closest('article')!;
         expect(entry).toHaveTextContent('Individual refresh');
         expect(entry).toHaveTextContent('ENISA EUVD / EU KEV');
-        expect(entry).toHaveTextContent('1 vulnerabilities refreshed');
-        expect(entry).toHaveTextContent('0 vulnerabilities changed');
-        expect(entry).toHaveTextContent('0 field changes');
+        expect(entry).toHaveTextContent(/(?<!\d)1\s*vulnerabilities refreshed/);
+        expect(entry).toHaveTextContent(/(?<!\d)0\s*vulnerabilities changed/);
+        expect(entry).toHaveTextContent(/(?<!\d)0\s*field changes/);
         await userEvent.click(screen.getByRole('button', { name: /Hide individual refreshes/ }));
         await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
             hide_individual: true, offset: 0, project_id: 'project-a', variant_id: 'variant-a',
@@ -251,7 +251,7 @@ describe('Refresh overview', () => {
         latest.mockResolvedValue(null);
         list.mockResolvedValue({ runs: [], total: 0, limit: 20, offset: 0 });
         const view = show();
-        expect(await screen.findByText('No refresh has been recorded in this scope. Run Refresh Vulnerability Data to begin.')).toBeInTheDocument();
+        expect(await screen.findByRole('status')).toHaveTextContent('No refresh has been recorded in this scope.Run Refresh Vulnerability Data to begin.');
         expect(screen.queryByText('No refresh runs in this scope.')).not.toBeInTheDocument();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(detail).not.toHaveBeenCalled();
@@ -426,6 +426,17 @@ describe('Refresh overview', () => {
         show();
         const card = await screen.findByRole('article');
         expect(within(card).getByText(message)).toBeInTheDocument();
+    });
+
+    test('warns once above the timeline when the latest run is incomplete and allows dismissing it', async () => {
+        list.mockResolvedValue({ runs: [{ ...run, status: 'incomplete', source_status: { nvd: 'incomplete', epss: 'complete' } }], total: 1, limit: 20, offset: 0 });
+        show();
+        const card = await screen.findByRole('article');
+        expect(within(card).getByRole('heading', { level: 2 })).toHaveTextContent('NVD, EPSS');
+        const message = 'The last refresh did not reach every target. Open the refresh result and select Coverage for details.';
+        expect(screen.getByText(message)).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
     });
 
     test.each([

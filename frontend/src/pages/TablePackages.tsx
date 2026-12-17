@@ -3,15 +3,17 @@ import { createColumnHelper, Row } from '@tanstack/react-table'
 import { lazy, Suspense, useMemo, useState, useRef, useEffect, useCallback } from "react";
 import TableGeneric from "../components/TableGeneric";
 import FilterOption from "../components/FilterOption";
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faC, faCircleQuestion, faCircleInfo, faBook, faDiagramProject } from '@fortawesome/free-solid-svg-icons';
+import { BookOpen, CircleHelp, Keyboard, Search } from 'lucide-react';
 import { useDocUrl } from '../helpers/useDocUrl';
 import { extractSupplierName } from '../helpers/pkgId';
 import { formatSourceName, getOriginalSourceName } from '../helpers/sourceNames';
 import type { Vulnerability } from '../handlers/vulnerabilities';
 import Vulnerabilities from '../handlers/vulnerabilities';
 import MessageBanner from '../components/MessageBanner';
-import ExplicitSearchInput from '../components/ExplicitSearchInput';
+import { PackagesSearchField, PackagesSeverityBar } from '../components/PackagesTableParts';
+import type { SeverityBreakdown } from '../components/PackagesTableParts';
+import { Badge } from '../components/HistoryWidgets';
+import { iconButtonClass } from '../helpers/overviewStyles';
 import { useLocalStorageState } from '../handlers/localStorage';
 import useDismissablePopover from '../hooks/useDismissablePopover';
 import PopoverSurface from '../components/PopoverSurface';
@@ -64,6 +66,17 @@ const sortVunerabilitiesFn = (rowA: Row<Package>, rowB: Row<Package>, ignore: st
 
 const fuseKeys = ['id', 'name', 'version', 'cpe', 'purl', 'versionMetadataSearch']
 const emptyVulnerabilities: Vulnerability[] = [];
+
+const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-800';
+const cellButtonClass = `inline-flex h-8 items-center justify-center whitespace-nowrap rounded-lg border px-3 text-[13px] font-medium transition-colors ${focusRing}`;
+const mutedCell = 'text-neutral-400';
+const dash = <span className="text-neutral-500">—</span>;
+
+const emptyBreakdown = (): SeverityBreakdown => ({ critical: 0, high: 0, medium: 0, low: 0, unknown: 0 });
+const severityKey = (severity: string | undefined): keyof SeverityBreakdown => {
+    const key = (severity ?? '').toLowerCase();
+    return key === 'critical' || key === 'high' || key === 'medium' || key === 'low' ? key : 'unknown';
+};
 
 function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onShowVulns, includeOutdated = false,
     preferenceScopeKey = 'unscoped', onAgentContextChange, variantId, projectId, variantIds,
@@ -238,6 +251,40 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             : counts.get(pkg.id) ?? 0;
     }, [matchingVulnerabilityIds, vulnerabilities, includeOutdated]);
 
+    // Same package-to-vulnerability links the package handler uses for its counts, split by severity.
+    const severityBreakdown = useMemo(() => {
+        const byId = new Map(vulnerabilities.map(vulnerability => [vulnerability.id, vulnerability]));
+        const perPackage = new Map<string, SeverityBreakdown>();
+        vulnerabilities.forEach(vulnerability => {
+            const key = severityKey(vulnerability.severity?.severity);
+            (includeOutdated ? vulnerability.packages : vulnerability.packages_current).forEach(packageId => {
+                const breakdown = perPackage.get(packageId) ?? emptyBreakdown();
+                breakdown[key] += 1;
+                perPackage.set(packageId, breakdown);
+            });
+        });
+        return (pkg: Package): SeverityBreakdown => {
+            let breakdown = emptyBreakdown();
+            if (pkg.inventoryVariantIds || pkg.outdated) {
+                (pkg.findingVulnerabilityIds ?? []).forEach(id => {
+                    const vulnerability = byId.get(id);
+                    if (vulnerability) breakdown[severityKey(vulnerability.severity?.severity)] += 1;
+                });
+            } else {
+                breakdown = { ...(perPackage.get(pkg.id) ?? breakdown) };
+            }
+            const total = addVulnCounts(pkg.vulnerabilities, []);
+            const known = Object.values(breakdown).reduce((sum, count) => sum + count, 0);
+            // Findings missing from the loaded vulnerability list are counted as unknown severity.
+            if (known < total) breakdown.unknown += total - known;
+            return breakdown;
+        };
+    }, [vulnerabilities, includeOutdated]);
+    const maxVulnerabilityCount = useMemo(
+        () => packages.reduce((max, pkg) => Math.max(max, addVulnCounts(pkg.vulnerabilities, [])), 0),
+        [packages]
+    );
+
     const sbom_docs_list = useMemo(() => packages.reduce((acc: string[], pkg) => {
         for (const doc of pkg.sbom_documents) {
             if (doc !== '' && !acc.includes(doc))
@@ -312,47 +359,45 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
         return [
             columnHelper.accessor('name', {
                 id: 'name',
-                header: () => <div className="flex items-center justify-center">Name</div>,
+                header: 'Name',
                 cell: info => (
-                    <div className="flex items-center justify-center gap-2 h-full text-center">
-                        <span>{info.getValue()}</span>
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="break-all font-semibold text-neutral-50">{info.getValue()}</span>
                         {(info.row.original.component_types ?? []).filter(type => type !== 'normal').map(type => (
-                            <span key={type} className="text-xs text-cyan-300"
+                            <span key={type} className="text-[12px] text-cyan-300"
                                 title={type === 'built'
                                     ? 'Explicit build provenance links this component to a compiled target in the selected SBOMs; this does not prove inclusion in the final firmware.'
                                     : 'Source/upstream component without a proven compiled target in the selected SBOMs.'}>
                                 {type === 'built' ? 'Built component' : 'Workspace component'}
                             </span>
                         ))}
-                        {info.row.original.outdated && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-900 text-amber-200">Outdated</span>
-                        )}
+                        {info.row.original.outdated && <Badge tone="amber" className="rounded-full bg-amber-500/15 px-2 text-[12px] text-amber-300">Outdated</Badge>}
                     </div>
                 ),
-                size: 300
+                size: 198
             }),
             columnHelper.accessor(row => releaseVersion(row) ?? '', {
                 id: 'version',
-                header: () => <div className="flex items-center justify-center">Release version</div>,
-                cell: info => <div className="flex items-center justify-center h-full text-center"
+                header: 'Release version',
+                cell: info => <div className="min-w-0 break-all font-mono text-[13px] text-neutral-200"
                     title={versionEvidenceTitle(info.row.original)}>
                     {info.row.original.version_conflict
-                        ? <span className="text-amber-300">Conflicting metadata</span>
-                        : info.getValue() || <span className="text-neutral-500">—</span>}
+                        ? <span className="font-sans text-[14px] text-amber-300">Conflicting metadata</span>
+                        : info.getValue() || dash}
                 </div>,
-                size: 140
+                size: 110
             }),
             columnHelper.accessor(row => row.source_revision ?? '', {
                 id: 'source_revision',
-                header: () => <div className="flex items-center justify-center">Source revision</div>,
-                cell: info => <div className="flex items-center justify-center h-full text-center">
+                header: 'Source revision',
+                cell: info => <div className="min-w-0 text-[13px] text-neutral-300">
                     <SourceRevision key={info.row.original.id} {...info.row.original} />
                 </div>,
-                size: 180
+                size: 120
             }),
             columnHelper.accessor(row => row.source_file_count ?? -1, {
                 id: 'source_files',
-                header: () => <div className="flex items-center justify-center">Recorded Files</div>,
+                header: 'Recorded Files',
                 HintText: <p>
                     File records associated with this component in the imported SBOMs.
                     May include source code, patches, licenses, configuration files, and SPDX 2 binaries/outputs;
@@ -361,60 +406,61 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 HintAriaLabel: 'Recorded files helper',
                 cell: info => {
                     const pkg = info.row.original;
-                    if (pkg.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400">Not in active scan</div>;
-                    if (pkg.source_file_count == null) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-500"
+                    if (pkg.outdated) return <div className={mutedCell}>Not in active scan</div>;
+                    if (pkg.source_file_count == null) return <div className="text-neutral-500"
                         title="Reimport the original SPDX SBOMs to record file evidence">—</div>;
                     return <button type="button" onClick={() => setSelectedSourcePackage(pkg.id)}
                         aria-label={`View recorded files for ${pkg.name}`}
-                        className="h-full w-full p-4 text-cyan-300 hover:bg-slate-700 hover:underline">
-                        {pkg.source_file_count}
+                        className={`rounded tabular-nums text-sfl-link underline underline-offset-2 hover:text-cyan-200 ${focusRing}`}>
+                        {pkg.source_file_count.toLocaleString()}
                     </button>;
                 },
-                size: 140,
+                size: 120,
             }),
             columnHelper.accessor(row => (row.dependencyCount?.in ?? 0) + (row.dependencyCount?.out ?? 0), {
                 id: 'dependencies',
-                header: () => <div className="flex items-center justify-center">Dependency</div>,
+                header: 'Dependency',
                 cell: info => {
                     const counts = info.row.original.dependencyCount;
                     // Dependency data covers active scans only.
-                    if (info.row.original.outdated) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.outdated) return <div className={mutedCell}
                         title="Dependencies are only available for packages of active scans">Not in active scan</div>;
-                    if (info.row.original.dependenciesUnrecorded) return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
+                    if (info.row.original.dependenciesUnrecorded) return <div className={mutedCell}
                         title="Its SBOM was imported before dependency support; import it again to record relationships">Not recorded</div>;
-                    const countText = counts ? `Deps: ${counts.in} / Req by: ${counts.out}` : 'Loading…';
                     const countTitle = "Deps: direct dependencies of this package. Req by: packages that directly depend on this package.";
-                    if (dependencyError || !counts || (counts.in === 0 && counts.out === 0)) {
-                        return <div className="flex items-center justify-center h-full p-4 text-center text-neutral-400"
-                            title={countTitle}>{dependencyError ? 'Unavailable' : countText}</div>;
+                    if (dependencyError) return <div className={mutedCell} title={countTitle}>Unavailable</div>;
+                    if (!counts) return <div className={mutedCell} title={countTitle}>Loading…</div>;
+                    // The counts stay available as the tooltip (and accessible description) of the cell.
+                    const countText = `Deps: ${counts.in} / Req by: ${counts.out}`;
+                    if (counts.in === 0 && counts.out === 0) {
+                        return <div className={mutedCell} title={`${countText}. ${countTitle}`}>None</div>;
                     }
                     return <button type="button"
-                        className="flex flex-col items-center justify-center gap-1 w-full h-full p-4 text-center text-cyan-300 hover:bg-slate-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 focus-visible:-outline-offset-2"
+                        className={`${cellButtonClass} border-white/20 text-neutral-100 hover:bg-white/10`}
                         // Keep virtualized row focus management from taking focus off this action.
                         onFocus={event => event.stopPropagation()}
                         onClick={() => setSelectedDependencyPackage(info.row.original.id)}
-                        title={countTitle}
+                        title={`${countText}. ${countTitle}`}
                         aria-label={`Explore dependencies for ${info.row.original.name}`}>
-                        <span className="flex items-center gap-2"><FontAwesomeIcon icon={faDiagramProject} />Explore</span>
-                        <span className="text-xs">{countText}</span>
+                        Explore
                     </button>;
                 },
                 sortDescFirst: true,
-                size: 160,
+                size: 105,
             }),
             columnHelper.accessor(row => row.hasCompilerMetadata ? 1 : 0, {
                 id: 'compiler_flags',
-                header: () => <div className="flex items-center justify-center">Compiler Flags</div>,
+                header: 'Compiler Flags',
                 cell: info => {
-                    if (info.row.original.outdated) return <div className="p-4 text-center text-neutral-400"
-                        title="Compiler metadata is only available for active scans">-</div>;
-                    if (compilerError) return <button type="button" className="w-full p-4 text-amber-300"
+                    if (info.row.original.outdated) return <div className="px-4 text-neutral-500"
+                        title="Compiler metadata is only available for active scans">—</div>;
+                    if (compilerError) return <button type="button" className="w-full p-4 text-left text-amber-300 hover:bg-white/5"
                         title="Unable to load compiler flags and defines. Click to retry."
                         onClick={() => setCompilerRetry(value => value + 1)}>Retry</button>;
-                    if (!compilerDocuments) return <div role="status" className="p-4 text-center">Loading...</div>;
-                    if (!info.getValue()) return <div className="p-4 text-center text-neutral-400"
-                        title="No compiler flags or defines recorded for the selected scope">-</div>;
-                    return <button type="button" className="w-full h-full p-4 text-cyan-300 hover:bg-slate-700"
+                    if (!compilerDocuments) return <div role="status" className="px-4 text-neutral-400">Loading...</div>;
+                    if (!info.getValue()) return <div className="px-4 text-neutral-500"
+                        title="No compiler flags or defines recorded for the selected scope">—</div>;
+                    return <button type="button" className={`w-full h-full p-4 text-left text-sfl-link underline underline-offset-2 hover:bg-white/5 ${focusRing}`}
                         title="Compiler flags and defines"
                         aria-label={`View compiler flags and defines for ${info.row.original.name}`}
                         onClick={() => setSelectedCompilerPackage(info.row.original.id)}>View</button>;
@@ -424,7 +470,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             }),
             columnHelper.accessor('cpe', {
                 id: 'cpe',
-                header: () => <div className="flex items-center justify-center">CPE</div>,
+                header: 'CPE',
                 HintText: <>
                     <h3 className="font-bold text-white mb-2">CPE</h3>
                     <div className="space-y-1 text-gray-100">
@@ -435,14 +481,12 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 HintAriaLabel: 'Package CPE helper',
                 cell: info => {
                     const cpeList = info.getValue();
-                    if (!cpeList || cpeList.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
+                    if (!cpeList || cpeList.length === 0) return dash;
                     return (
-                        <div className="flex items-center justify-center h-full">
-                            <div className="flex flex-col gap-1 justify-center min-w-0 w-full">
-                                {cpeList.map((c: string, i: number) => (
-                                    <span key={i} title={c} className="block px-2 py-0.5 rounded-full text-xs font-mono bg-sky-900 text-sky-300 max-w-full truncate">{c}</span>
-                                ))}
-                            </div>
+                        <div className="flex flex-col gap-1 min-w-0 w-full">
+                            {cpeList.map((c: string, i: number) => (
+                                <span key={i} title={c} className="block max-w-full truncate font-mono text-[12px] text-neutral-200">{c}</span>
+                            ))}
                         </div>
                     );
                 },
@@ -451,7 +495,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             }),
             columnHelper.accessor('purl', {
                 id: 'purl',
-                header: () => <div className="flex items-center justify-center">PURL</div>,
+                header: 'PURL',
                 HintText: <>
                     <h3 className="font-bold text-white mb-2">PURL</h3>
                     <div className="space-y-1 text-gray-100">
@@ -462,14 +506,12 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 HintAriaLabel: 'Package PURL helper',
                 cell: info => {
                     const purls = info.getValue();
-                    if (!purls || purls.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
+                    if (!purls || purls.length === 0) return dash;
                     return (
-                        <div className="flex items-center justify-center h-full">
-                            <div className="flex flex-col gap-1 justify-center min-w-0 w-full">
-                                {purls.map((p: string, i: number) => (
-                                    <span key={i} title={p} className="block px-2 py-0.5 rounded-full text-xs font-mono bg-cyan-900 text-cyan-300 max-w-full truncate">{p}</span>
-                                ))}
-                            </div>
+                        <div className="flex flex-col gap-1 min-w-0 w-full">
+                            {purls.map((p: string, i: number) => (
+                                <span key={i} title={p} className="block max-w-full truncate font-mono text-[12px] text-neutral-200">{p}</span>
+                            ))}
                         </div>
                     );
                 },
@@ -478,7 +520,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             }),
             columnHelper.accessor('supplier', {
                 id: 'supplier',
-                header: () => <div className="flex items-center justify-center">Supplier</div>,
+                header: 'Supplier',
                 HintText: <>
                     <h3 className="font-bold text-white mb-2">Supplier</h3>
                     <div className="space-y-1 text-gray-100">
@@ -489,11 +531,9 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 HintAriaLabel: 'Package Supplier helper',
                 cell: info => {
                     const supplier = info.getValue();
-                    if (!supplier) return (
-                        <div className="flex items-center justify-center h-full text-neutral-500">—</div>
-                    );
+                    if (!supplier) return dash;
                     return (
-                        <div className="flex items-center justify-center h-full text-center text-sm" title={supplier}>
+                        <div className="min-w-0 text-neutral-200" title={supplier}>
                             {extractSupplierName(supplier)}
                         </div>
                     );
@@ -504,51 +544,45 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
             row => row.vulnerabilities,
             {
                 id: 'vulnerabilities',
-                header: () => <div className="flex items-center justify-center">Vulnerabilities</div>,
+                header: 'Vulnerabilities',
                 cell: info => {
                 const value = info.getValue();
                 const matchedCount = matchedFindingCount(info.row.original);
+                const total = addVulnCounts(value, []);
+                if (matchingVulnerabilityIds !== null) return (
+                    <span
+                        className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[13px] font-semibold text-amber-300"
+                        title={`${matchedCount ?? 0} vulnerabilities match this condition`}
+                        aria-label={`${matchedCount ?? 0} vulnerabilities match this condition`}
+                    >
+                        <span aria-hidden="true" className="font-mono italic">ƒ</span>
+                        {matchedCount ?? 0}
+                    </span>
+                );
+                if (total === 0) return <span className={mutedCell}>None</span>;
                 return (
-                    <div className="flex items-center justify-center gap-1 h-full text-center">
-                    {matchingVulnerabilityIds !== null ? (
-                        <span
-                            className="inline-flex items-center rounded-full bg-amber-200 px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-700 dark:text-amber-100"
-                            title={`${matchedCount ?? 0} vulnerabilities match this condition`}
-                            aria-label={`${matchedCount ?? 0} vulnerabilities match this condition`}
-                        >
-                            <span className="mr-1.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-900 dark:text-amber-300">
-                                <FontAwesomeIcon icon={faC} aria-hidden="true" />
-                            </span>
-                            {matchedCount ?? 0}
-                        </span>
-                    ) : <span>{addVulnCounts(value, [])}</span>}
+                    <div className="flex items-center gap-3">
+                        <span className="min-w-[1.75rem] font-semibold tabular-nums text-neutral-50">{total}</span>
+                        <PackagesSeverityBar breakdown={severityBreakdown(info.row.original)} count={total} scaleMax={maxVulnerabilityCount} />
                     </div>
                 );
                 },
                 sortingFn: (a, b) => sortVunerabilitiesFn(a, b, []),
-                size: 50
+                size: 135
             }
             ),
             columnHelper.accessor('variants', {
                 id: 'variants',
-                header: () => <div className="flex items-center justify-center">Variants</div>,
-                cell: info => (
-                    <div className="flex items-center justify-center h-full">
-                        <div className="flex flex-wrap gap-1 justify-center">
-                            {info.getValue().map((name: string) => (
-                                <span key={name} className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-900 text-green-300">
-                                    {name}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-                ),
+                header: 'Variants',
+                cell: info => info.getValue().length
+                    ? <div className="min-w-0 text-neutral-200">{info.getValue().join(', ')}</div>
+                    : dash,
                 enableSorting: false,
-                size: 120
+                size: 122
             }),
             columnHelper.accessor('source', {
                 id: 'source',
-                header: () => <div className="flex items-center justify-center">Sources</div>,
+                header: 'Sources',
                 HintText: <>
                     <h3 className="font-bold text-white mb-2">Sources</h3>
                     <div className="space-y-1 text-gray-100">
@@ -557,23 +591,27 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     </div>
                 </>,
                 HintAriaLabel: 'Package Sources helper',
-                cell: info => (
-                    <div className="flex items-center justify-center h-full text-center">
-                        {info.getValue()?.map(formatSourceName).join(', ')}
+                cell: info => info.getValue()?.length ? (
+                    <div className="flex min-w-0 flex-wrap gap-1.5">
+                        {info.getValue().map(source => (
+                            <span key={source} className="whitespace-nowrap rounded-md bg-white/10 px-2 py-0.5 text-[12px] font-medium text-neutral-200">
+                                {formatSourceName(source)}
+                            </span>
+                        ))}
                     </div>
-                ),
-                enableSorting: false
+                ) : dash,
+                enableSorting: false,
+                size: 230
             }),
             columnHelper.accessor('sbom_documents', {
-                header: () => <div className="flex items-center justify-center">SBOM Source File</div>,
+                header: 'SBOM Source File',
                 cell: info => {
                     const docs = info.getValue();
-                    if (!docs || docs.length === 0)
-                        return <div className="flex items-center justify-center h-full"><span className="text-gray-500 italic">—</span></div>;
+                    if (!docs || docs.length === 0) return dash;
                     return (
-                        <div className="flex flex-wrap gap-1 items-center justify-center h-full">
+                        <div className="flex min-w-0 flex-wrap gap-1.5">
                             {docs.map(doc => (
-                                <span key={doc} className="bg-gray-600 text-gray-200 text-xs px-1.5 py-0.5 rounded font-mono">
+                                <span key={doc} className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[12px] text-neutral-200">
                                     {doc}
                                 </span>
                             ))}
@@ -594,10 +632,14 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     </div>
                 </>,
                 HintAriaLabel: 'Package Actions helper',
-                cell: info => (
-                    <div className="flex items-center justify-center h-full">
+                cell: info => {
+                    const hasVulnerabilities = addVulnCounts(info.getValue().vulnerabilities, []) > 0;
+                    return (
                         <button
-                            className="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg"
+                            type="button"
+                            className={`${cellButtonClass} ${hasVulnerabilities
+                                ? 'border-white/20 text-neutral-100 hover:bg-white/10'
+                                : 'border-white/10 text-neutral-400 hover:bg-white/5'}`}
                             onClick={() => {
                                 const { id, inventoryVariantIds } = info.getValue();
                                 onShowVulns?.(id, matchConditionError ? undefined : appliedMatchCondition || undefined, inventoryVariantIds);
@@ -605,13 +647,13 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                             >
                             Show Vulnerabilities
                         </button>
-                    </div>
-                ),
+                    );
+                },
                 enableSorting: false,
-                size: 200
+                size: 175
             })
         ]
-    }, [onShowVulns, appliedMatchCondition, matchConditionError, matchingVulnerabilityIds, matchedFindingCount, dependencyError, compilerError, compilerDocuments]);
+    }, [onShowVulns, appliedMatchCondition, matchConditionError, matchingVulnerabilityIds, matchedFindingCount, dependencyError, compilerError, compilerDocuments, severityBreakdown, maxVulnerabilityCount]);
 
     const columns = useMemo(() => {
         return allColumns.filter(col => {
@@ -676,8 +718,9 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 onClose={() => setMatchConditionError('')}
             />
         )}
-        <div className="rounded-md mb-4 p-2 bg-sky-800 text-white w-full flex flex-row items-center gap-2 flex-wrap">
-            <ExplicitSearchInput
+        <h1 className="sr-only">SBOM</h1>
+        <div className="mb-4 flex w-full flex-wrap items-center gap-2 text-neutral-100">
+            <PackagesSearchField
                 id="package-search"
                 ref={searchInputRef}
                 value={draftSearch}
@@ -686,18 +729,21 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 label="Search"
                 placeholder="Search by package name, version, ..."
                 ariaLabel="Search packages"
+                icon={<Search aria-hidden="true" size={16} />}
+                className="w-[300px]"
             />
 
             <div className="relative">
                 <button
                     ref={searchHelperButtonRef}
                     aria-label="search syntax helper"
+                    aria-expanded={showSearchHelper}
                     title="View search syntax"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className={iconButtonClass}
                     onClick={() => setShowSearchHelper(!showSearchHelper)}
                 >
-                    <FontAwesomeIcon icon={faCircleQuestion} />
+                    <CircleHelp aria-hidden="true" size={18} />
                 </button>
                 {showSearchHelper && (
                     <PopoverSurface
@@ -717,18 +763,19 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 )}
             </div>
 
-            <ExplicitSearchInput
+            <PackagesSearchField
                 id="sbom-match-condition"
                 value={matchCondition}
                 onChange={setMatchCondition}
                 onSearch={applyMatchCondition}
                 label="Match condition"
-                labelClassName="ml-2"
-                inputClassName="py-1 px-2 bg-sky-900 focus:bg-sky-950 min-w-[260px]"
                 inputType="text"
                 placeholder="cvss >= 7 and pending"
                 ariaLabel="Search match condition"
                 ariaInvalid={Boolean(matchConditionError)}
+                icon={<span aria-hidden="true" className="font-mono text-[15px] italic text-cyan-400">ƒ</span>}
+                mono
+                className="w-[252px]"
             />
             <div className="relative">
                 <button
@@ -738,10 +785,10 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     aria-controls="match-condition-help"
                     title="View match condition help"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className={iconButtonClass}
                     onClick={() => setShowMatchConditionHelper(!showMatchConditionHelper)}
                 >
-                    <FontAwesomeIcon icon={faCircleInfo} />
+                    <CircleHelp aria-hidden="true" size={18} />
                 </button>
                 {showMatchConditionHelper && (
                     <PopoverSurface
@@ -759,6 +806,8 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     </PopoverSurface>
                 )}
             </div>
+
+            <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/15" />
 
             <FilterOption
                 label="Columns"
@@ -778,6 +827,8 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 ]}
                 selected={visibleColumns}
                 setSelected={setVisibleColumns}
+                appearance="refreshed"
+                activeCount={0}
             />
 
             {hasSupplierInfo && (
@@ -786,6 +837,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     options={suppliers_list}
                     selected={selectedSuppliers}
                     setSelected={setSelectedSuppliers}
+                    appearance="refreshed"
                 />
             )}
 
@@ -794,6 +846,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 options={sources_display_list}
                 selected={selectedSources.map(formatSourceName)}
                 setSelected={(displayNames) => setSelectedSources(displayNames.map(getOriginalSourceName))}
+                appearance="refreshed"
             />
 
             <FilterOption
@@ -801,18 +854,20 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 options={sbom_docs_list}
                 selected={selectedSbomDocs}
                 setSelected={setSelectedSbomDocs}
+                appearance="refreshed"
             />
 
             <div className="ml-auto flex items-center gap-2 relative">
                 <button
                     ref={shortcutButtonRef}
                     aria-label="shortcut helper"
+                    aria-expanded={showShortcutHelper}
                     title="View keyboard shortcuts"
                     type="button"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className={iconButtonClass}
                     onClick={() => setShowShortcutHelper(!showShortcutHelper)}
                 >
-                    <FontAwesomeIcon icon={faCircleQuestion} />
+                    <Keyboard aria-hidden="true" size={18} />
                 </button>
                 <a
                     href={docUrl}
@@ -820,9 +875,9 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className={iconButtonClass}
                 >
-                    <FontAwesomeIcon icon={faBook} />
+                    <BookOpen aria-hidden="true" size={18} />
                 </a>
                 {showShortcutHelper && (
                     <PopoverSurface
@@ -842,8 +897,9 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 )}
 
                 <button
+                    type="button"
                     onClick={resetFilters}
-                    className="bg-sky-900 hover:bg-sky-950 px-3 py-1 rounded text-white border border-sky-700"
+                    className={`inline-flex h-9 items-center rounded-[10px] border border-dashed border-white/25 px-3 text-[14px] font-medium text-neutral-100 transition-colors hover:bg-white/10 ${focusRing}`}
                 >
                     Reset Filters
                 </button>
@@ -851,7 +907,8 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
         </div>
 
         <div ref={tableRef}>
-            <TableGeneric persistenceKey={preferenceKey} fuseKeys={fuseKeys} forAllValues={(pkg) => [pkg.name]} search={search} columns={columns} data={tableRows} estimateRowHeight={57} onFilteredDataChange={updateAgentPackages} />
+            <TableGeneric persistenceKey={preferenceKey} fuseKeys={fuseKeys} forAllValues={(pkg) => [pkg.name]} search={search} columns={columns} data={tableRows} estimateRowHeight={57} onFilteredDataChange={updateAgentPackages}
+                appearance="refreshed" rowNoun="packages" />
         </div>
     </>);
 }

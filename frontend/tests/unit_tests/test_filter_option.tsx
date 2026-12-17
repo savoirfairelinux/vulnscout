@@ -149,3 +149,18 @@ describe('FilterOption select all', () => {
         expect(setShowCustom).toHaveBeenCalledWith(false);
     });
 });
+
+describe('FilterOption refreshed appearance', () => {
+    test('shows the active filter count and expanded state', async () => {
+        const user = userEvent.setup();
+        render(<FilterOption label="Source" options={OPTIONS} selected={['zlib@1.3']} setSelected={() => {}}
+            appearance="refreshed" activeCount={1} />);
+
+        const button = screen.getByRole('button', { name: /Source/ });
+        expect(button).toHaveTextContent('Source1');
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        await user.click(button);
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('checkbox', { name: 'zlib@1.3' })).toBeChecked();
+    });
+});
