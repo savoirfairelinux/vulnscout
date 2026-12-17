@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faLayerGroup, faChevronDown, faSort } from '@fortawesome/free-solid-svg-icons';
+import { faSort } from '@fortawesome/free-solid-svg-icons';
+import { ChevronDown } from 'lucide-react';
 import Projects from '../handlers/project';
 import type { Project } from '../handlers/project';
 import Variants from '../handlers/variant';
@@ -9,9 +10,6 @@ import type { Variant } from '../handlers/variant';
 import type { FrontendScope } from '../handlers/config';
 import HelpPopover from './HelpPopover';
 
-const greenTheme = true;
-const bgHoverColor = greenTheme ? 'hover:bg-cyan-700' : 'dark:hover:bg-neutral-700';
-const bgActiveColor = greenTheme ? 'bg-cyan-900' : 'dark:bg-neutral-800';
 
 type Mode = 'select' | 'compare';
 
@@ -367,22 +365,21 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     setIsOpen(!isOpen);
                 }}
                 className={[
-                    'flex items-center h-full px-4 py-2',
-                    bgHoverColor,
-                    isOpen ? bgActiveColor : ''
+                    'flex h-9 items-center gap-3 rounded-[10px] border border-white/15 bg-cyan-900/60 pl-3 pr-2.5 text-left transition-colors',
+                    'hover:border-white/25 hover:bg-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light',
+                    isOpen ? 'border-sfl-light/60 bg-cyan-900' : ''
                 ].join(' ')}
                 type="button"
             >
-                <FontAwesomeIcon icon={faLayerGroup} className="mr-2" />
-                <div className="flex flex-col items-start leading-tight mr-2">
-                    <span className="font-bold text-sm max-w-[160px] truncate">
-                        {appliedProject || 'Select Project'}
-                    </span>
-                    <span className="text-xs font-normal opacity-75 max-w-[160px] truncate">
-                        {appliedLabel || (appliedProject ? 'All variants' : 'No variant')}
+                <div className="flex flex-col items-start leading-none">
+                    <span aria-hidden="true" className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
+                    <span className="mt-1 flex max-w-[240px] items-baseline gap-1 text-[13px]">
+                        <span className="truncate font-semibold">{appliedProject || 'Select Project'}</span>
+                        <span aria-hidden="true" className="opacity-60">/</span>
+                        <span className="truncate font-normal opacity-90">{appliedLabel || (appliedProject ? 'All variants' : 'No variant')}</span>
                     </span>
                 </div>
-                <FontAwesomeIcon icon={faChevronDown} className="text-xs" />
+                <ChevronDown aria-hidden="true" size={15} strokeWidth={2} className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isOpen && createPortal(

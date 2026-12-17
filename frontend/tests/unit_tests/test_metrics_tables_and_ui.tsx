@@ -43,20 +43,6 @@ jest.mock('react-chartjs-2', () => ({
     Bar:  () => <div data-testid="bar-chart" />,
 }));
 
-jest.mock('../../src/components/TableGeneric', () => ({
-    __esModule: true,
-    default: ({ data }: any) => (
-        <table data-testid="mock-table">
-            {data.map((row: any, i: number) => (
-                <tr key={i} data-testid="mock-table-row" data-count={row.count}
-                    data-version={row.version} data-package={row.package}>
-                    <td>{row.cve || row.name || row.id}</td>
-                </tr>
-            ))}
-        </table>
-    ),
-}));
-
 jest.mock('../../src/components/VulnModal', () => ({
     __esModule: true,
     default: ({ vuln, onClose, onNavigate, currentIndex }: any) => (
@@ -150,7 +136,7 @@ const DEFAULT_PROPS = {
 
 /** Wait for the Metrics component to fully render (charts + tables visible). */
 const waitForRender = () =>
-    waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+    waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -171,10 +157,14 @@ describe('Metrics — sections and UI', () => {
         render(<Metrics {...DEFAULT_PROPS} packages={packages}
             vulnerabilities={[makeVuln('CVE-grouped', [makeAssessment('demo', 'Exploitable')], ['mbedtls@4.1.1'])]} />);
         await waitForRender();
-        const row = screen.getByText('mbedtls').closest('tr');
-        expect(row).toHaveAttribute('data-count', '1');
-        expect(row).toHaveAttribute('data-version', '4.1.1');
-        expect(screen.getByText('CVE-grouped').closest('tr')).toHaveAttribute('data-package', 'mbedtls@4.1.1');
+        const [row] = screen.getAllByTestId('top-package-row');
+        const cells = row.querySelectorAll('td');
+        expect(cells[1]).toHaveTextContent('mbedtls');
+        expect(cells[2]).toHaveTextContent('4.1.1');
+        expect(cells[3]).toHaveTextContent(/^1$/);
+        const [vulnRow] = screen.getAllByTestId('top-vuln-row');
+        expect(vulnRow).toHaveTextContent('CVE-grouped');
+        expect(vulnRow.querySelector('[title="mbedtls@4.1.1"]')).not.toBeNull();
         expect(screen.queryByText('mbedtls-deps')).not.toBeInTheDocument();
     });
 
@@ -185,10 +175,10 @@ describe('Metrics — sections and UI', () => {
     test('renders the charts section titles', async () => {
         render(<Metrics {...DEFAULT_PROPS} />);
         await waitForRender();
-        expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument();
-        expect(screen.getByText('Vulnerabilities by Status')).toBeInTheDocument();
+        expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument();
+        expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument();
         expect(screen.getByText('Assessment trend for current findings')).toBeInTheDocument();
-        expect(screen.getByText('Vulnerabilities by Database')).toBeInTheDocument();
+        expect(screen.getByText('Vulnerabilities by database')).toBeInTheDocument();
     }, 15_000);
 
     test('renders the tables section titles', async () => {
@@ -269,7 +259,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
 
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[active, fixed]} />);
         await waitForRender();
-        const rows = screen.getAllByTestId('mock-table-row');
+        const rows = screen.getAllByTestId('top-vuln-row');
         const rowTexts = rows.map(r => r.textContent);
         expect(rowTexts.some(t => t?.includes('CVE-ACTIVE'))).toBe(true);
         expect(rowTexts.some(t => t?.includes('CVE-FIXED'))).toBe(false);
@@ -284,8 +274,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
         });
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={vulns} />);
         await waitForRender();
-        const tables = screen.getAllByTestId('mock-table');
-        const vulnTableRows = tables[0].querySelectorAll('[data-testid="mock-table-row"]');
+        const vulnTableRows = screen.getAllByTestId('top-vuln-row');
         expect(vulnTableRows.length).toBeLessThanOrEqual(5);
     });
 
@@ -302,8 +291,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
 
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[medium, critical]} />);
         await waitForRender();
-        const tables = screen.getAllByTestId('mock-table');
-        const vulnTableRows = tables[0].querySelectorAll('[data-testid="mock-table-row"]');
+        const vulnTableRows = screen.getAllByTestId('top-vuln-row');
         const rowTexts = Array.from(vulnTableRows).map(r => r.textContent);
         // The critical vulnerability must rank above the medium one despite its
         // lower CVSS score.
@@ -327,8 +315,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
         // order; the incoming order must win.
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[first, second]} />);
         await waitForRender();
-        const tables = screen.getAllByTestId('mock-table');
-        const vulnTableRows = tables[0].querySelectorAll('[data-testid="mock-table-row"]');
+        const vulnTableRows = screen.getAllByTestId('top-vuln-row');
         const rowTexts = Array.from(vulnTableRows).map(r => r.textContent);
         expect(rowTexts[0]).toContain('CVE-2000-0001');
         expect(rowTexts[1]).toContain('CVE-2000-0002');
@@ -342,8 +329,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[vuln1, vuln2]} />);
         await waitForRender();
 
-        const tables = screen.getAllByTestId('mock-table');
-        const pkgTableRows = tables[1].querySelectorAll('[data-testid="mock-table-row"]');
+        const pkgTableRows = screen.getAllByTestId('top-package-row');
         expect(pkgTableRows.length).toBeGreaterThan(0);
         const rowTexts = Array.from(pkgTableRows).map(r => r.textContent);
         expect(rowTexts.some(t => t?.includes('openssl'))).toBe(true);
@@ -357,8 +343,7 @@ describe('Metrics — TopVulns and topVulnerablePackages', () => {
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={vulns} />);
         await waitForRender();
 
-        const tables = screen.getAllByTestId('mock-table');
-        const pkgRows = tables[1].querySelectorAll('[data-testid="mock-table-row"]');
+        const pkgRows = screen.getAllByTestId('top-package-row');
         expect(pkgRows.length).toBeLessThanOrEqual(5);
     });
 });

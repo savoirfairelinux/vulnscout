@@ -2,8 +2,6 @@
  * Coverage-focused tests for Metrics.tsx.
  *
  * Uses richer mocks than the other Metrics test files:
- *  - TableGeneric calls column header() and cell() functions so all
- *    column renderers are exercised.
  *  - Pie/Line/Bar render clickable buttons that invoke the options.onClick
  *    handler so the chart click callbacks can be tested.
  *  - VulnModal exposes navigation / close / patch callbacks.
@@ -53,37 +51,6 @@ jest.mock('react-chartjs-2', () => ({
     ),
     Line: () => <div data-testid="line-chart" />,
     Bar:  () => <div data-testid="bar-chart" />,
-}));
-
-// TableGeneric calls header() and cell() so all column renderer functions run.
-jest.mock('../../src/components/TableGeneric', () => ({
-    __esModule: true,
-    default: ({ columns, data }: any) => (
-        <table data-testid="mock-table">
-            <thead>
-                <tr>
-                    {columns.map((col: any) => (
-                        <th key={col.accessorKey} data-testid={`th-${col.accessorKey}`}>
-                            {typeof col.header === 'function' ? col.header() : null}
-                        </th>
-                    ))}
-                </tr>
-            </thead>
-            <tbody>
-                {data.map((row: any, ri: number) => (
-                    <tr key={ri} data-testid="mock-table-row">
-                        {columns.map((col: any) => (
-                            <td key={col.accessorKey} data-testid={`td-${col.accessorKey}-${ri}`}>
-                                {typeof col.cell === 'function'
-                                    ? col.cell({ getValue: () => row[col.accessorKey], row: { original: row } })
-                                    : null}
-                            </td>
-                        ))}
-                    </tr>
-                ))}
-            </tbody>
-        </table>
-    ),
 }));
 
 // VulnModal exposes navigation, close, and patch controls.
@@ -204,45 +171,44 @@ describe('Metrics — column renderers (header + cell)', () => {
     test('vuln table renders all column headers', async () => {
         const vuln = activeVuln();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        // headers rendered by our mock TableGeneric
-        expect(screen.getByTestId('th-rank')).toBeInTheDocument();
-        expect(screen.getByTestId('th-cve')).toBeInTheDocument();
-        expect(screen.getByTestId('th-package')).toBeInTheDocument();
-        expect(screen.getByTestId('th-severity')).toBeInTheDocument();
-        expect(screen.getByTestId('th-edit')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const [vulnTable] = screen.getAllByRole('table');
+        const headers = Array.from(vulnTable.querySelectorAll('th')).map(th => th.textContent);
+        expect(headers).toEqual(['#', 'CVE', 'Package', 'Severity', 'Actions']);
     });
 
     test('vuln table renders rank, cve, package, severity cells', async () => {
         const vuln = activeVuln();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        expect(screen.getByTestId('td-rank-0')).toBeInTheDocument();
-        expect(screen.getByTestId('td-cve-0')).toBeInTheDocument();
-        expect(screen.getByTestId('td-package-0')).toBeInTheDocument();
-        expect(screen.getByTestId('td-severity-0')).toBeInTheDocument();
-        expect(screen.getByTestId('td-edit-0')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const cells = screen.getByTestId('top-vuln-row').querySelectorAll('td');
+        expect(cells).toHaveLength(5);
+        expect(cells[0]).toHaveTextContent('1');
+        expect(cells[1]).toHaveTextContent('CVE-ACTIVE');
+        expect(cells[3].querySelector('[data-testid="severity-tag"]')).not.toBeNull();
+        expect(cells[4]).toHaveTextContent('Edit');
     });
 
     test('severity cell renders SeverityTag', async () => {
         const vuln = activeVuln();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        expect(screen.getByTestId('severity-tag')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const vulnRow = screen.getByTestId('top-vuln-row');
+        expect(vulnRow.querySelector('[data-testid="severity-tag"]')).toHaveTextContent('CRITICAL');
     });
 
     test('package cell truncates and shows title', async () => {
         const vuln = activeVuln();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        const pkgCell = screen.getByTestId('td-package-0');
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const pkgCell = screen.getByTestId('top-vuln-row').querySelectorAll('td')[2];
         expect(pkgCell.querySelector('span[title]')).not.toBeNull();
     });
 
     test('edit button in cell opens modal', async () => {
         const vuln = activeVuln();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         const editBtn = screen.getByRole('button', { name: /edit/i });
         await act(async () => { fireEvent.click(editBtn); });
         expect(screen.getByTestId('vuln-modal')).toBeInTheDocument();
@@ -252,20 +218,19 @@ describe('Metrics — column renderers (header + cell)', () => {
     test('package table renders all column headers', async () => {
         const vuln = makeVuln('CVE-PKG', 'Exploitable', ['curl@7.0', 'openssl@3.0']);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        expect(screen.getByTestId('th-id')).toBeInTheDocument();
-        expect(screen.getByTestId('th-name')).toBeInTheDocument();
-        expect(screen.getByTestId('th-version')).toBeInTheDocument();
-        expect(screen.getByTestId('th-count')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const pkgTable = screen.getAllByRole('table')[1];
+        const headers = Array.from(pkgTable.querySelectorAll('th')).map(th => th.textContent);
+        expect(headers).toEqual(['#', 'Package', 'Version', 'Vulnerabilities', 'Highest']);
     });
 
     test('package table renders package name and version cells', async () => {
         const vuln = makeVuln('CVE-PKG2', 'Exploitable', ['zlib@1.2.11']);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
-        // tables[1] is the packages table — check td-name-0 exists
-        const nameCells = screen.getAllByTestId('td-name-0');
-        expect(nameCells.length).toBeGreaterThan(0);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const cells = screen.getByTestId('top-package-row').querySelectorAll('td');
+        expect(cells[1]).toHaveTextContent('zlib');
+        expect(cells[2]).toHaveTextContent('1.2.11');
     });
 });
 
@@ -279,7 +244,7 @@ describe('Metrics — chart click handlers', () => {
         const goTo = jest.fn();
         const vuln = makeVuln('CVE-S', 'Exploitable', ['pkg@1'], 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} goToVulnsTabWithFilter={goTo} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         // pie-charts[0] = severity pie; slice index 4 = CRITICAL
         const pieBtns = screen.getAllByTestId('pie-chart');
@@ -294,7 +259,7 @@ describe('Metrics — chart click handlers', () => {
         const vuln = makeVuln('CVE-LOW', 'Exploitable', ['pkg@1'], 2.0);
         vuln.severity = { ...vuln.severity, severity: 'LOW' };
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} goToVulnsTabWithFilter={goTo} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         const pieBtns = screen.getAllByTestId('pie-chart');
         const critSlice = pieBtns[0].querySelector('[data-testid="pie-click-4"]')!;
@@ -305,7 +270,7 @@ describe('Metrics — chart click handlers', () => {
     test('clicking severity chart slice with empty elements array does nothing', async () => {
         const goTo = jest.fn();
         render(<Metrics {...BASE_PROPS} vulnerabilities={[activeVuln()]} goToVulnsTabWithFilter={goTo} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         // Manually invoke onClick with empty elements (as chart does when clicking outside slices)
         // No easy way to do this via the button mock — this branch is guarded by `if (!elements.length)`
         // Tested structurally: the handler exists and won't crash
@@ -317,7 +282,7 @@ describe('Metrics — chart click handlers', () => {
         const vuln = makeVuln('CVE-ST', 'Exploitable');
         vuln.status_summary = { counts: { 'Exploitable': 1 }, ordered: [], total_assessments: 1, dominant_status: 'Exploitable', has_active_status: true };
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} goToVulnsTabWithFilter={goTo} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         // pie-charts[1] = status pie; index 3 = Exploitable
         const pieBtns = screen.getAllByTestId('pie-chart');
@@ -332,7 +297,7 @@ describe('Metrics — chart click handlers', () => {
         const vuln = makeVuln('CVE-ST2', 'Exploitable');
         vuln.status_summary = { counts: { 'Exploitable': 1 }, ordered: [], total_assessments: 1, dominant_status: 'Exploitable', has_active_status: true };
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} goToVulnsTabWithFilter={goTo} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         const pieBtns = screen.getAllByTestId('pie-chart');
         const notAffectedSlice = pieBtns[1].querySelector('[data-testid="pie-click-0"]')!;
@@ -353,7 +318,7 @@ describe('Metrics — modal navigation and patch', () => {
     test('opening modal via Edit button shows correct vuln', async () => {
         const v = makeActive('CVE-MODAL', 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: /edit/i })); });
         expect(screen.getByTestId('modal-vuln-id').textContent).toBe('CVE-MODAL');
@@ -363,7 +328,7 @@ describe('Metrics — modal navigation and patch', () => {
         const v1 = makeActive('CVE-NAV-1', 9.5);
         const v2 = makeActive('CVE-NAV-2', 8.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v1, v2]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         // Open modal at index 0
         await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /edit/i })[0]); });
@@ -377,7 +342,7 @@ describe('Metrics — modal navigation and patch', () => {
     test('navigating before first item (index -1) does nothing', async () => {
         const v = makeActive('CVE-BOUND', 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: /edit/i })); });
         const vulnIdBefore = screen.getByTestId('modal-vuln-id').textContent;
@@ -390,7 +355,7 @@ describe('Metrics — modal navigation and patch', () => {
     test('navigating past last item does nothing', async () => {
         const v = makeActive('CVE-BOUND2', 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: /edit/i })); });
         const vulnIdBefore = screen.getByTestId('modal-vuln-id').textContent;
@@ -403,7 +368,7 @@ describe('Metrics — modal navigation and patch', () => {
     test('modal close hides the modal', async () => {
         const v = makeActive('CVE-CLOSE', 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: /edit/i })); });
         expect(screen.getByTestId('vuln-modal')).toBeInTheDocument();
@@ -416,7 +381,7 @@ describe('Metrics — modal navigation and patch', () => {
         const patchVuln = jest.fn();
         const v = makeActive('CVE-PATCH', 9.0);
         render(<Metrics {...BASE_PROPS} vulnerabilities={[v]} patchVuln={patchVuln} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: /edit/i })); });
         await act(async () => { fireEvent.click(screen.getByTestId('modal-patch')); });
@@ -433,7 +398,7 @@ describe('Metrics — time scale branches', () => {
 
     test('switching to 24_hours renders without crashing', async () => {
         render(<Metrics {...BASE_PROPS} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         await act(async () => {
             fireEvent.change(screen.getByDisplayValue('6 months'), { target: { value: '24_hours' } });
         });
@@ -442,7 +407,7 @@ describe('Metrics — time scale branches', () => {
 
     test('switching to 12_weeks renders without crashing', async () => {
         render(<Metrics {...BASE_PROPS} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         await act(async () => {
             fireEvent.change(screen.getByDisplayValue('6 months'), { target: { value: '12_weeks' } });
         });
@@ -451,7 +416,7 @@ describe('Metrics — time scale branches', () => {
 
     test('switching to 12_months renders without crashing', async () => {
         render(<Metrics {...BASE_PROPS} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         await act(async () => {
             fireEvent.change(screen.getByDisplayValue('6 months'), { target: { value: '12_months' } });
         });
@@ -465,7 +430,7 @@ describe('Metrics — time scale branches', () => {
             makeAssessment('v1', 'Fixed'),
         ];
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         expect(screen.getByTestId('line-chart')).toBeInTheDocument();
     });
 
@@ -473,7 +438,7 @@ describe('Metrics — time scale branches', () => {
         const vuln = makeVuln('CVE-NOFOUNDBY', 'Exploitable');
         vuln.found_by = []; // empty → early return on line 483
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         // Should still render without error
         expect(screen.getByTestId('line-chart')).toBeInTheDocument();
     });
@@ -482,7 +447,7 @@ describe('Metrics — time scale branches', () => {
         const vuln = makeVuln('CVE-MULTIPLESRC', 'Exploitable');
         vuln.found_by = ['grype', 'nvd', 'cve-finder']; // multiple sources
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         expect(screen.getByTestId('line-chart')).toBeInTheDocument();
     });
 
@@ -494,7 +459,7 @@ describe('Metrics — time scale branches', () => {
         (oldAssessment as any).timestamp = '2000-01-01T00:00:00Z';
         vuln.assessments = [oldAssessment, makeAssessment('v1', 'Fixed')];
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         expect(screen.getByTestId('line-chart')).toBeInTheDocument();
     });
 
@@ -509,14 +474,14 @@ describe('Metrics — time scale branches', () => {
         await act(async () => {
             fireEvent.change(screen.getByDisplayValue('6 months'), { target: { value: '3_weeks' } });
         });
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         expect(screen.getByTestId('line-chart')).toBeInTheDocument();
     });
 
     test('pie legend onClick handler fires (line 513)', async () => {
         const vuln = makeVuln('CVE-PIELEGEND', 'Exploitable');
         render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         // The legend.onClick function (line 513) is part of the options object construction.
         // It is covered when the component renders and constructs those option objects.
         // Verify rendering occurred.
@@ -526,7 +491,7 @@ describe('Metrics — time scale branches', () => {
     test('invalid time scale triggers console.error (line 310)', async () => {
         const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
         render(<Metrics {...BASE_PROPS} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Severity')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
         await act(async () => {
             // Set an invalid time scale (no underscore separator)
             fireEvent.change(screen.getByDisplayValue('6 months'), { target: { value: 'invalid' } });

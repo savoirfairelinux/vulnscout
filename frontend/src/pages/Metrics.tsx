@@ -1,18 +1,22 @@
 import { useMemo, useState, useCallback, useEffect } from "react";
-  import type { AgentViewContext } from "../types/agent";
-        import type { Package } from "../handlers/packages";
-        import type { CVSS } from "../handlers/vulnerabilities";
-        import type { Vulnerability, VulnerabilityPatch } from "../handlers/vulnerabilities";
-        import Vulnerabilities, { SEVERITY_ORDER, getVulnerabilityStatusSummary, isVulnerabilityActive } from "../handlers/vulnerabilities";
-        import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale, ChartEvent, LegendItem, LegendElement } from 'chart.js';
-        import { Pie, Line, Bar } from 'react-chartjs-2';
-        import TableGeneric from "../components/TableGeneric";
-        import SeverityTag from "../components/SeverityTag";
-        import VulnModal from "../components/VulnModal";
-        import { formatSourceName } from "../helpers/sourceNames";
-        import type { Assessment } from "../handlers/assessments";
+import type { AgentViewContext } from "../types/agent";
+import type { Package } from "../handlers/packages";
+import type { CVSS } from "../handlers/vulnerabilities";
+import type { Vulnerability, VulnerabilityPatch } from "../handlers/vulnerabilities";
+import Vulnerabilities, { SEVERITY_ORDER, getVulnerabilityStatusSummary, isVulnerabilityActive } from "../handlers/vulnerabilities";
+import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale, Filler, ChartEvent } from 'chart.js';
+import type { Plugin } from 'chart.js';
+import { Pie, Line, Bar } from 'react-chartjs-2';
+import { ChevronDown } from "lucide-react";
+import SeverityTag from "../components/SeverityTag";
+import VulnModal from "../components/VulnModal";
+import { DonutFrame, LegendGrid, OverviewCard, SeeAllButton } from "../components/OverviewWidgets";
+import { CARD_BG, secondaryButtonClass } from "../helpers/overviewStyles";
+import type { LegendEntry } from "../components/OverviewWidgets";
+import { formatSourceName } from "../helpers/sourceNames";
+import type { Assessment } from "../handlers/assessments";
 
-        ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale);
+        ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale, Filler);
 
         // Rank active vulnerabilities for the "Most critical unfixed" table.
         // Sort by the displayed severity label first (so the ranking always
@@ -67,71 +71,117 @@ import { useMemo, useState, useCallback, useEffect } from "react";
             onAgentContextChange?: (context: AgentViewContext) => void;
         };
 
-        const pieOptions = {
-            maintainAspectRatio: true,
+        const CHART_FONT = { family: '"Inter Variable", Inter, system-ui, sans-serif', size: 11 };
+        const AXIS_TEXT = '#a1a1aa';
+
+        // Chart data order stays Unknown → Critical so slice indexes map to filters.
+        const SEVERITY_SLICES = [
+            { label: 'Unknown', color: 'rgb(180, 180, 180)' },
+            { label: 'Low', color: 'rgb(0, 150, 150)' },
+            { label: 'Medium', color: '#F8DE22' },
+            { label: 'High', color: '#F94C10' },
+            { label: 'Critical', color: '#FC2947' },
+        ];
+        const STATUS_SLICES = [
+            { status: 'Not affected', label: 'Not affected', color: '#009696' },
+            { status: 'Fixed', label: 'Fixed', color: '#009900' },
+            { status: 'Pending Assessment', label: 'Pending', color: '#ff8000' },
+            { status: 'Exploitable', label: 'Exploitable', color: '#F94C10' },
+        ];
+
+        const TREND_RANGES = [
+            { value: '12_months', label: '1 year' },
+            { value: '6_months', label: '6 months' },
+            { value: '12_weeks', label: '12 weeks' },
+            { value: '6_weeks', label: '6 weeks' },
+            { value: '31_days', label: '1 month' },
+            { value: '7_days', label: '1 week' },
+            { value: '24_hours', label: '24 hours' },
+        ];
+
+        const donutOptions = {
+            maintainAspectRatio: false,
+            cutout: '74%',
             plugins: {
-                legend: {
-                    position: 'bottom' as const,
-                    labels: {
-                        color: '#ccc'
-                    }
-                }
-            }
-        }
+                legend: { display: false },
+            },
+        };
 
         const LineOptions = {
             maintainAspectRatio: false,
+            interaction: { intersect: false, mode: 'index' as const },
             plugins: {
-                legend: {
-                    display: false
-                }
+                legend: { display: false },
             },
             elements: {
-                point: {
-                    radius: 6
-                },
-                line: {
-                    borderWidth: 3,
-                    borderColor: '#aaa'
-                }
+                point: { radius: 0, hoverRadius: 4, hitRadius: 8 },
+                line: { borderWidth: 2, tension: 0 },
             },
             scales: {
-              x: {
-                ticks: {
-                  color: 'white'
-                }
-              },
-              y: {
-                beginAtZero: true,
-                ticks: {
-                  color: 'white'
-                }
-              }
-            }
-        }
+                x: {
+                    grid: { display: false },
+                    border: { display: false },
+                    ticks: { color: AXIS_TEXT, font: CHART_FONT, maxTicksLimit: 5, maxRotation: 0 },
+                },
+                y: {
+                    grace: '10%',
+                    grid: { color: 'rgba(255, 255, 255, 0.08)' },
+                    border: { display: false },
+                    ticks: { color: AXIS_TEXT, font: CHART_FONT, maxTicksLimit: 3, precision: 0 },
+                },
+            },
+        };
 
         const BarOptions = {
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        }
-                    },
-                    scales: {
-                      x: {
-                        ticks: {
-                          color: 'white'
-                        }
-                      },
-                      y: {
-                        ticks: {
-                          color: 'white'
-                        }
-                      }
-                    }
-                };
+            maintainAspectRatio: false,
+            layout: { padding: { top: 28 } },
+            plugins: {
+                legend: { display: false },
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    border: { color: 'rgba(255, 255, 255, 0.12)' },
+                    ticks: { color: '#d4d4d8', font: { ...CHART_FONT, size: 13 } },
+                },
+                y: { display: false, beginAtZero: true },
+            },
+        };
 
+        // Prints each bar's value above it, as in the refreshed overview.
+        const barValueLabels: Plugin<'bar'> = {
+            id: 'barValueLabels',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                const values = chart.data.datasets[0]?.data ?? [];
+                ctx.save();
+                ctx.fillStyle = '#f4f4f5';
+                ctx.font = `600 13px ${CHART_FONT.family}`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                chart.getDatasetMeta(0).data.forEach((bar, i) => {
+                    ctx.fillText(String(values[i] ?? ''), bar.x, bar.y - 6);
+                });
+                ctx.restore();
+            },
+        };
 
+        const severityRank = (severity: string) => SEVERITY_ORDER.indexOf(severity.toUpperCase());
+
+        function splitPackage(pkg: string): { name: string; version: string } {
+            const at = pkg.lastIndexOf('@');
+            return at > 0 ? { name: pkg.slice(0, at), version: pkg.slice(at + 1) } : { name: pkg, version: '' };
+        }
+
+        function scopeLabel(variantId?: string, variantIds?: string[], baseVariantId?: string): string {
+            if (baseVariantId) return 'Comparison';
+            if (variantIds && variantIds.length > 1) return `${variantIds.length} variants`;
+            if (variantId || variantIds?.length === 1) return 'This variant';
+            return 'All variants';
+        }
+
+        const thClass = 'h-10 px-3 text-left text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-200 first:pl-5 last:pr-5';
+        const tdClass = 'px-3 first:pl-5 last:pr-5';
         function zeroise_date (date: Date, unit: string) {
             if (unit.startsWith('month')) date.setDate(1);
 
@@ -205,7 +255,6 @@ import { useMemo, useState, useCallback, useEffect } from "react";
 function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, appendCVSS, patchVuln, setTab,
     projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation, includeOutdated = false,
     onAgentContextChange }: Readonly<Props>) {
-            const defaultPieHandler = ChartJS.overrides.pie.plugins.legend.onClick
 
             const [timeScale, setTimeScale] = useState<string>("6_months")
             const [modalVuln, setModalVuln] = useState<Vulnerability | undefined>(undefined);
@@ -250,145 +299,12 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                 setModalVuln(prev => prev?.id === vulnId ? (typeof patch === 'function' ? patch(prev) : patch) : prev);
             }, [patchVuln]);
 
-const vulnColumns = useMemo(
-  () => [
-    {
-      accessorKey: "rank",
-      header: () => <div className="flex items-center justify-center h-full">#</div>,
-      cell: (info: any) => <div className="flex items-center justify-center h-full text-center">{info.getValue()}</div>,
-      size: 30,
-      enableSorting: false,
-    },
-    {
-      accessorKey: "cve",
-      header: () => (
-        <div className="flex items-center justify-center h-full">CVE</div>
-      ),
-      cell: (info: any) => (
-        <div className="flex items-center justify-center h-full text-center">{info.getValue()}</div>
-      ),
-      size: 200,
-      enableSorting: false,
-    },
-    {
-      accessorKey: "package",
-      header: () => (
-        <div className="flex items-center justify-center h-full">Package</div>
-      ),
-      cell: (info: any) => (
-        <div className="flex items-center justify-center h-full text-center min-w-0 w-full overflow-hidden">
-          <span className="truncate block w-full" title={info.getValue()}>{info.getValue()}</span>
-        </div>
-      ),
-      size: 200,
-      enableSorting: false,
-    },
-    {
-      accessorKey: "severity",
-      header: () => <div className="flex items-center justify-center h-full">Severity</div>,
-      cell: (info: any) => (
-        <div className="flex items-center justify-center h-full text-center">
-          <SeverityTag severity={info.getValue()} className="!py-0" />
-        </div>
-      ),
-      size: 100,
-      enableSorting: false,
-    },
-    {
-      accessorKey: "edit",
-      header: () => <div className="flex items-center justify-center h-full">Actions</div>,
-      cell: (info: any) => {
-        const vuln = info.row.original.original;
-        return (
-          <div className="flex items-center justify-center h-full text-center">
-            <button
-              className="bg-slate-800 hover:bg-slate-700 px-2 rounded-lg"
-              onClick={() => {
-                // Get the current TopVulns list and find the index
-                const currentTopVulns = rankTopVulns(vulnerabilities, includeOutdated);
-
-                const index = currentTopVulns.findIndex(item => item.original.id === vuln.id);
+            const openVuln = useCallback((vuln: Vulnerability, editing: boolean) => {
+                const index = rankTopVulns(vulnerabilities, includeOutdated).findIndex(item => item.original.id === vuln.id);
                 setModalVuln(vuln);
                 setModalVulnIndex(index >= 0 ? index : undefined);
-                setIsEditing(true);
-              }}
-            >
-              Edit
-            </button>
-          </div>
-        );
-      },
-      size: 50,
-      enableSorting: false,
-    },
-  ],
-  [vulnerabilities, includeOutdated]
-);
-
-const packageColumns = [
-  {
-    accessorKey: "id",
-    header: () => (
-      <div className="flex items-center justify-center h-full">
-        #
-      </div>
-    ),
-    cell: (info: any) => (
-      <div className="flex items-center justify-center py-1 h-full text-center">
-        {info.getValue()}
-      </div>
-    ),
-    size: 30,
-    enableSorting: false,
-  },
-  {
-    accessorKey: "name",
-    size: 350,
-    header: () => (
-      <div className="flex items-center justify-center h-full">
-        Name
-      </div>
-    ),
-    cell: (info: any) => (
-      <div className="flex items-center justify-center h-full text-center">
-        {info.getValue()}
-      </div>
-    ),
-    enableSorting: false,
-  },
-  {
-    accessorKey: "version",
-    size: 100,
-    header: () => (
-      <div className="flex items-center justify-center h-full">
-        Version
-      </div>
-    ),
-    cell: (info: any) => (
-      <div className="flex items-center justify-center h-full text-center">
-        <span className="truncate max-w-full block" title={info.getValue()}>
-          {info.getValue()}
-        </span>
-      </div>
-    ),
-    enableSorting: false,
-  },
-  {
-    accessorKey: "count",
-    size: 100,
-    header: () => (
-      <div className="flex items-center justify-center h-full">
-        Vulnerabilities
-      </div>
-    ),
-    cell: (info: any) => (
-      <div className="flex items-center justify-center h-full text-center">
-        {info.getValue()}
-      </div>
-    ),
-    enableSorting: false,
-  },
-];
+                setIsEditing(editing);
+            }, [vulnerabilities, includeOutdated]);
 
             const time_scales = useMemo(() => {
                 const scale = Number(timeScale.split('_')[0]);
@@ -411,57 +327,61 @@ const packageColumns = [
                 return refs;
             }, [timeScale]);
 
-            const dataSetVulnBySeverity = useMemo(() => {
-                return {
-                    labels: ['Unknown', 'Low', 'Medium', 'High', 'Critical'],
-                    datasets: [{
-                        label: '# of Vulnerabilities',
-                        data: vulnerabilities.reduce((acc, vuln) => {
-                            const severity = vuln.severity.severity.toUpperCase();
-                            const index = Math.max(SEVERITY_ORDER.indexOf(severity) - 1, 0)
-                            acc[index]++;
-                            return acc;
-                        }, [0, 0, 0, 0, 0]),
-                        backgroundColor: [
-                            'rgba(180, 180, 180)',
-                            'rgba(0, 150, 150)',
-                            '#F8DE22',
-                            '#F94C10',
-                            '#FC2947',
-                        ],
-                        hoverOffset: 4
-                    }]
-                }
-            }, [vulnerabilities]);
+            const severityCounts = useMemo(() => vulnerabilities.reduce((acc, vuln) => {
+                const index = Math.max(severityRank(vuln.severity.severity) - 1, 0);
+                acc[index]++;
+                return acc;
+            }, [0, 0, 0, 0, 0]), [vulnerabilities]);
 
-            const dataSetVulnByStatus = useMemo(() => {
-                return {
-                    labels: ['Not affected', 'Fixed', 'Pending Assessment', 'Exploitable'],
-                    datasets: [{
-                        label: '# of Vulnerabilities',
-                        data: vulnerabilities.reduce((acc, vuln) => {
-                          const summary = getVulnerabilityStatusSummary(vuln);
-                          // Count each vulnerability once per status it has (not once per variant).
-                          // A CVE may appear in both "Exploitable" and "Pending Assessment" across
-                          // different variants, but must never be counted more than once per status.
-                          if ((summary.counts['Not affected'] ?? 0) > 0) acc[0] += 1;
-                          if ((summary.counts['Fixed'] ?? 0) > 0) acc[1] += 1;
-                          if ((summary.counts['Pending Assessment'] ?? 0) > 0) acc[2] += 1;
-                          if ((summary.counts['Exploitable'] ?? 0) > 0) acc[3] += 1;
-                            return acc;
-                        }, [0, 0, 0, 0]),
-                        backgroundColor: [
-                            'rgba(0, 150, 150)',
-                            '#009900',
-                            'rgba(255, 128, 0)',
-                            '#F94C10',
-                        ],
-                        hoverOffset: 4
-                    }]
-                }
+            const dataSetVulnBySeverity = useMemo(() => ({
+                labels: SEVERITY_SLICES.map(slice => slice.label),
+                datasets: [{
+                    label: '# of Vulnerabilities',
+                    data: severityCounts,
+                    backgroundColor: SEVERITY_SLICES.map(slice => slice.color),
+                    borderColor: CARD_BG,
+                    borderWidth: 3,
+                    hoverOffset: 4
+                }]
+            }), [severityCounts]);
+
+            const statusCounts = useMemo(() => vulnerabilities.reduce((acc, vuln) => {
+                const summary = getVulnerabilityStatusSummary(vuln);
+                // Count each vulnerability once per status it has (not once per variant).
+                // A CVE may appear in both "Exploitable" and "Pending Assessment" across
+                // different variants, but must never be counted more than once per status.
+                STATUS_SLICES.forEach((slice, i) => {
+                    if ((summary.counts[slice.status] ?? 0) > 0) acc[i] += 1;
+                });
+                return acc;
+            }, [0, 0, 0, 0]), [vulnerabilities]);
+
+            const dataSetVulnByStatus = useMemo(() => ({
+                labels: STATUS_SLICES.map(slice => slice.status),
+                datasets: [{
+                    label: '# of Vulnerabilities',
+                    data: statusCounts,
+                    backgroundColor: STATUS_SLICES.map(slice => slice.color),
+                    borderColor: CARD_BG,
+                    borderWidth: 3,
+                    hoverOffset: 4
+                }]
+            }), [statusCounts]);
+
+            const resolvedPercent = useMemo(() => {
+                if (!vulnerabilities.length) return null;
+                const active = vulnerabilities.filter(isVulnerabilityActive).length;
+                return Math.round(((vulnerabilities.length - active) / vulnerabilities.length) * 100);
             }, [vulnerabilities]);
 
             const nb_points = Number(timeScale.split('_')[0])
+            const trendSeries = includeOutdated
+                ? historicalTrendBuckets(vulnerabilities, historicalTrend ?? [], time_scales, nb_points)
+                : vulnerabilities.reduce((acc, vuln) => {
+                    activeTrendBuckets(vuln.assessments, time_scales, nb_points)
+                        .forEach((active, i) => { if (active) acc[i]++; });
+                    return acc;
+                }, new Array<number>(nb_points).fill(0));
             const vulnEvolutionTime = {
                 labels: time_scales.map(date => date.toLocaleString(undefined, {
                     day: timeScale.includes('_month') ? undefined : 'numeric',
@@ -475,42 +395,53 @@ const packageColumns = [
                 })),
                 datasets: [{
                     label: '# of Vulnerabilities',
-                    data: includeOutdated
-                        ? historicalTrendBuckets(vulnerabilities, historicalTrend ?? [], time_scales, nb_points)
-                        : vulnerabilities.reduce((acc, vuln) => {
-                            activeTrendBuckets(vuln.assessments, time_scales, nb_points)
-                                .forEach((active, i) => { if (active) acc[i]++; });
-                            return acc;
-                        }, new Array<number>(nb_points).fill(0)),
-                    backgroundColor: 'rgba(0, 150, 150, 0.7)',
-                    hoverOffset: 4
+                    data: trendSeries,
+                    borderColor: '#14a3a3',
+                    backgroundColor: 'rgba(20, 163, 163, 0.18)',
+                    fill: 'start' as const,
                 }]
             }
+            const trendRangeLabel = TREND_RANGES.find(range => range.value === timeScale)?.label ?? timeScale.replace('_', ' ');
+            const trendCurrent = trendSeries.length ? trendSeries[trendSeries.length - 1] : 0;
+            const trendDelta = trendSeries.length ? trendCurrent - trendSeries[0] : 0;
+            const trendReady = !(includeOutdated && !historicalTrend);
+            // Zoom the y axis on the data like the mockup, but never below zero.
+            const trendLow = trendSeries.length ? Math.min(...trendSeries) : 0;
+            const trendSpan = Math.max((trendSeries.length ? Math.max(...trendSeries) : 0) - trendLow, 1);
+            const trendOptions = {
+                ...LineOptions,
+                scales: {
+                    ...LineOptions.scales,
+                    y: { ...LineOptions.scales.y, min: Math.max(0, Math.floor(trendLow - trendSpan * 0.25)) },
+                },
+            };
 
   const topVulnerablePackages = useMemo(() => {
-    const counts: Record<string, { count: number; version?: string }> = {};
+    const counts: Record<string, { count: number; version?: string; highest: string }> = {};
     vulnerabilities.forEach((vuln) => {
       (includeOutdated ? vuln.packages : vuln.packages_current).forEach((pkg) => {
         const [pkgName, pkgVersion] = pkg.split("@");
         if (!counts[pkgName]) {
-          counts[pkgName] = { count: 0, version: pkgVersion };
+          counts[pkgName] = { count: 0, version: pkgVersion, highest: 'UNKNOWN' };
         }
         counts[pkgName].count += 1;
+        if (severityRank(vuln.severity.severity) > severityRank(counts[pkgName].highest)) {
+          counts[pkgName].highest = vuln.severity.severity;
+        }
       });
     });
     return Object.entries(counts)
       .sort(([, a], [, b]) => b.count - a.count)
       .slice(0, 5)
-      .map(([name, { count, version }], index) => ({
+      .map(([name, { count, version, highest }], index) => ({
         id: index + 1,
         name,
         version: version ?? "-",
         count,
-        vulnerabilities: { exploitable: count },
-        maxSeverity: { label: "UNKNOWN", index: 0 },
-        source: [],
+        highest,
       }));
   }, [vulnerabilities, includeOutdated]);
+  const maxPackageCount = topVulnerablePackages[0]?.count ?? 0;
 
   const TopVulns = useMemo(() => {
     return rankTopVulns(vulnerabilities, includeOutdated);
@@ -567,207 +498,302 @@ const packageColumns = [
                     datasets: [{
                         label: '# of Vulnerabilities',
                         data: sources.map(source => countBySource[source]),
-                        backgroundColor: 'rgba(0, 150, 150, 0.7)',
-                        hoverOffset: 4
+                        backgroundColor: '#148a8c',
+                        hoverBackgroundColor: '#18a0a3',
+                        borderRadius: 6,
+                        borderSkipped: 'bottom' as const,
+                        barPercentage: 0.62,
+                        categoryPercentage: 0.92,
+                        maxBarThickness: 48,
                     }]
                 }
             }, [vulnerabilities]);
+            const sourceCount = dataSetVulnBySource.labels.length;
 
+            const filterBySeverity = useCallback((targetSeverity: string) => {
+                const matchingSeverity = vulnerabilities.find(v =>
+                    v.severity.severity.toUpperCase() === targetSeverity
+                )?.severity.severity;
+                if (matchingSeverity) {
+                    goToVulnsTabWithFilter("Severity", matchingSeverity);
+                }
+            }, [vulnerabilities, goToVulnsTabWithFilter]);
+
+            const filterByStatus = useCallback((targetStatus: string) => {
+                const matchingStatus = vulnerabilities.find(v =>
+                  (getVulnerabilityStatusSummary(v).counts[targetStatus] ?? 0) > 0
+                );
+                if (matchingStatus) {
+                  goToVulnsTabWithFilter("Status", targetStatus);
+                }
+            }, [vulnerabilities, goToVulnsTabWithFilter]);
 
             const vulnBySeverityOptions = {
-                ...pieOptions,
-                plugins: {
-                    ...pieOptions.plugins,
-                    legend: {
-                        ...pieOptions.plugins.legend,
-                        onClick: function (this: LegendElement<"pie">, e: ChartEvent, legendItem: LegendItem, legend: LegendElement<"pie">) {
-                            defaultPieHandler.call(this, e, legendItem, legend);
-                        }
-                    }
-                },
+                ...donutOptions,
                 onClick: (_e: ChartEvent, elements: any[]) => {
                     if (!elements.length) return;
-                    const index = elements[0].index;
-                    const severityOrder = ['UNKNOWN', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
-                    const targetSeverity = severityOrder[index];
-
-                    const matchingSeverity = vulnerabilities.find(v =>
-                        v.severity.severity.toUpperCase() === targetSeverity
-                    )?.severity.severity;
-
-                    if (matchingSeverity) {
-                        goToVulnsTabWithFilter("Severity", matchingSeverity);
-                    }
+                    filterBySeverity(SEVERITY_SLICES[elements[0].index].label.toUpperCase());
                 }
             }
 
             const vulnByStatusOptions = {
-                ...pieOptions,
-                plugins: {
-                    ...pieOptions.plugins,
-                    legend: {
-                        ...pieOptions.plugins.legend,
-                        onClick: function (this: LegendElement<"pie">, e: ChartEvent, legendItem: LegendItem, legend: LegendElement<"pie">) {
-                            defaultPieHandler.call(this, e, legendItem, legend);
-                        }
-                    }
-                },
+                ...donutOptions,
                 onClick: (_e: ChartEvent, elements: any[]) => {
                     if (!elements.length) return;
-                    const index = elements[0].index;
-                    const statusOrder = ['Not affected', 'Fixed', 'Pending Assessment', 'Exploitable'];
-                    const targetStatus = statusOrder[index];
-
-                    const matchingStatus = vulnerabilities.find(v =>
-                      (getVulnerabilityStatusSummary(v).counts[targetStatus] ?? 0) > 0
-                    );
-
-                    if (matchingStatus) {
-                      goToVulnsTabWithFilter("Status", targetStatus);
-                    }
+                    filterByStatus(STATUS_SLICES[elements[0].index].status);
                 }
             }
 
+            const severityLegend: LegendEntry[] = [...SEVERITY_SLICES].reverse().map(slice => {
+                const value = severityCounts[SEVERITY_SLICES.indexOf(slice)];
+                return {
+                    label: slice.label,
+                    value,
+                    color: slice.color,
+                    onSelect: value > 0 ? () => filterBySeverity(slice.label.toUpperCase()) : undefined,
+                };
+            });
+
+            const statusLegend: LegendEntry[] = STATUS_SLICES.map((slice, i) => ({
+                label: slice.label,
+                value: statusCounts[i],
+                color: slice.color,
+                onSelect: statusCounts[i] > 0 ? () => filterByStatus(slice.status) : undefined,
+            }));
+
+            const scope = scopeLabel(variantId, variantIds, baseVariantId);
+            const severitySummary = `${vulnerabilities.length} vulnerabilities: ${severityLegend.map(e => `${e.value} ${e.label.toLowerCase()}`).join(', ')}.`;
+            const statusSummary = resolvedPercent === null
+                ? 'No vulnerabilities.'
+                : `${resolvedPercent}% resolved: ${statusLegend.map(e => `${e.value} ${e.label.toLowerCase()}`).join(', ')}.`;
+            const sourceSummary = dataSetVulnBySource.labels.map((label, i) => `${label}: ${dataSetVulnBySource.datasets[0].data[i]}`).join(', ');
+
       return (
-        <div className="w-full flex flex-col gap-4 pb-8">
+        <div className="flex w-full flex-col gap-[24px] p-[14px] font-sans">
+          <h1 className="sr-only">Overview</h1>
 
           {/* === CHARTS SECTION === */}
-          <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid w-full grid-cols-1 gap-[24px] sm:grid-cols-2 lg:grid-cols-4">
 
-            {/* Vulnerabilities by Severity */}
-            <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
-                Vulnerabilities by Severity
-              </div>
-              <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
-                <div className="h-full">
-                  <Pie
-                    data={dataSetVulnBySeverity}
-                    options={{ ...vulnBySeverityOptions, maintainAspectRatio: false }}
-                  />
+            <OverviewCard title="Vulnerabilities by severity" aside={scope} className="min-h-[376px]">
+              <div className="flex flex-1 flex-col gap-6 px-5 pb-5 pt-6">
+                <div className="flex flex-1 items-center justify-center">
+                  <DonutFrame value={String(vulnerabilities.length)} caption="Total">
+                    <Pie
+                      data={dataSetVulnBySeverity}
+                      options={vulnBySeverityOptions}
+                      role="img"
+                      aria-label={severitySummary}
+                    />
+                  </DonutFrame>
                 </div>
+                <LegendGrid label="Severity breakdown" entries={severityLegend} />
               </div>
-            </div>
+            </OverviewCard>
 
-            {/* Vulnerabilities by Status */}
-            <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
-                Vulnerabilities by Status
-              </div>
-              <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
-                <div className="h-full">
-                  <Pie
-                    data={dataSetVulnByStatus}
-                    options={{ ...vulnByStatusOptions, maintainAspectRatio: false }}
-                  />
+            <OverviewCard title="Vulnerabilities by status" aside={scope} className="min-h-[376px]">
+              <div className="flex flex-1 flex-col gap-6 px-5 pb-5 pt-6">
+                <div className="flex flex-1 items-center justify-center">
+                  <DonutFrame value={resolvedPercent === null ? '—' : `${resolvedPercent}%`} caption="Resolved">
+                    <Pie
+                      data={dataSetVulnByStatus}
+                      options={vulnByStatusOptions}
+                      role="img"
+                      aria-label={statusSummary}
+                    />
+                  </DonutFrame>
                 </div>
+                <LegendGrid label="Status breakdown" entries={statusLegend} />
               </div>
-            </div>
+            </OverviewCard>
 
-            <div className="p-3">
-              <div className="bg-zinc-700 p-2 flex items-center justify-center gap-2 rounded-t-md">
-                <div
-                  className="text-xl text-white"
-                  title={includeOutdated ? undefined : "Based on assessments for today's findings; not historical scan membership or exposure."}
-                >
+            <OverviewCard
+              className="min-h-[376px]"
+              title={
+                <span title={includeOutdated ? undefined : "Based on assessments for today's findings; not historical scan membership or exposure."}>
                   {includeOutdated ? 'Assessment trend for ever-observed findings' : 'Assessment trend for current findings'}
-                </div>
-                <select
-                  aria-label="Assessment trend interval"
-                  className="bg-zinc-800 p-1 text-white rounded w-36"
-                  value={timeScale}
-                  onChange={(event) => setTimeScale(event.target.value)}
-                >
-                  <option value="12_months">1 year</option>
-                  <option value="6_months">6 months</option>
-                  <option value="12_weeks">12 weeks</option>
-                  <option value="6_weeks">6 weeks</option>
-                  <option value="31_days">1 month</option>
-                  <option value="7_days">1 week</option>
-                  <option value="24_hours">24 hours</option>
-                </select>
+                </span>
+              }
+              aside={
+                <span className="relative inline-flex">
+                  <select
+                    aria-label="Assessment trend interval"
+                    className="h-9 appearance-none rounded-[10px] border border-white/10 bg-neutral-900/70 pl-3 pr-8 text-[13px] text-neutral-100 hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                    value={timeScale}
+                    onChange={(event) => setTimeScale(event.target.value)}
+                  >
+                    {TREND_RANGES.map(range => <option key={range.value} value={range.value}>{range.label}</option>)}
+                  </select>
+                  <ChevronDown aria-hidden="true" size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-300" />
+                </span>
+              }
+            >
+              <div className="flex flex-1 flex-col px-5 pb-4 pt-3">
+                {trendReady ? (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[30px] font-bold leading-none tracking-tight text-neutral-50 tabular-nums">{trendCurrent}</span>
+                      <span className={[
+                        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-semibold',
+                        trendDelta < 0 ? 'bg-teal-500/15 text-teal-300'
+                          : trendDelta > 0 ? 'bg-orange-500/15 text-orange-300'
+                          : 'bg-white/10 text-neutral-300',
+                      ].join(' ')}>
+                        {trendDelta === 0 ? `No change in ${trendRangeLabel}` : (
+                          <>
+                            <span aria-hidden="true">{trendDelta < 0 ? '▼' : '▲'}</span>
+                            <span className="sr-only">{trendDelta < 0 ? 'Down' : 'Up'}</span>
+                            {Math.abs(trendDelta)} in {trendRangeLabel}
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <div className="relative mt-3 min-h-[180px] flex-1">
+                      <Line
+                        data={vulnEvolutionTime}
+                        options={trendOptions}
+                        role="img"
+                        aria-label={`${trendCurrent} active findings now, ${trendDelta === 0 ? 'unchanged' : `${trendDelta < 0 ? 'down' : 'up'} ${Math.abs(trendDelta)}`} over ${trendRangeLabel}.`}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  trendError
+                    ? <p role="alert" className="text-[14px] text-red-300">Could not load assessment history.</p>
+                    : <p role="status" className="text-[14px] text-neutral-300">Loading assessment history…</p>
+                )}
               </div>
-              <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
-                <div className="h-full">
-                  {includeOutdated && !historicalTrend ? (
-                    trendError
-                      ? <p role="alert">Could not load assessment history.</p>
-                      : <p role="status">Loading assessment history…</p>
-                  ) : <Line
-                    data={vulnEvolutionTime}
-                    options={{ ...LineOptions, maintainAspectRatio: false }}
-                  />}
-                </div>
-              </div>
-            </div>
+            </OverviewCard>
 
-            {/* Vulnerabilities by Database */}
-            <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
-                Vulnerabilities by Database
+            <OverviewCard
+              title="Vulnerabilities by database"
+              aside={`${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`}
+              className="min-h-[376px]"
+            >
+              <div className="relative min-h-[220px] flex-1 px-5 pb-4 pt-2">
+                <Bar
+                  data={dataSetVulnBySource}
+                  options={BarOptions}
+                  plugins={[barValueLabels]}
+                  role="img"
+                  aria-label={sourceSummary ? `Vulnerabilities by database. ${sourceSummary}.` : 'No vulnerabilities by database.'}
+                />
               </div>
-              <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
-                <div className="h-full">
-                  <Bar
-                    data={dataSetVulnBySource}
-                    options={{ ...BarOptions, maintainAspectRatio: false }}
-                  />
-                </div>
-              </div>
-            </div>
+            </OverviewCard>
 
           </div>{/* end charts section */}
 
-        {/* === TABLES SECTION === */}
-        <div className="w-full grid grid-cols-1 lg:grid-cols-2">
+          {/* === TABLES SECTION === */}
+          <div className="grid w-full grid-cols-1 gap-[24px] lg:grid-cols-2">
 
-            {/* Most Critical Unfixed Vulnerabilities */}
-            <div className="p-3 min-w-0">
-              <div className="bg-zinc-700 px-4 py-2 flex items-center justify-between rounded-t-md flex-wrap gap-2">
-                <h3 className="text-xl font-bold text-white">
-                  {includeOutdated ? 'Most critical unfixed vulnerabilities ever observed' : 'Most critical unfixed vulnerabilities'}
-                </h3>
-                <button
-                  className="bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
-                  onClick={() => setTab('vulnerabilities')}
-                >
-                  See all
-                </button>
+            <OverviewCard
+              title={includeOutdated ? 'Most critical unfixed vulnerabilities ever observed' : 'Most critical unfixed vulnerabilities'}
+              subtitle="Sorted by severity"
+              aside={<SeeAllButton label="See all vulnerabilities" onClick={() => setTab('vulnerabilities')} />}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-[14px] text-neutral-100">
+                  <thead className="bg-slate-700">
+                    <tr>
+                      <th scope="col" className={`${thClass} w-12`}>#</th>
+                      <th scope="col" className={thClass}>CVE</th>
+                      <th scope="col" className={thClass}>Package</th>
+                      <th scope="col" className={thClass}>Severity</th>
+                      <th scope="col" className={`${thClass} text-right`}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {TopVulns.length === 0 && (
+                      <tr><td colSpan={5} className="px-5 py-8 text-center text-neutral-400">No unfixed vulnerabilities.</td></tr>
+                    )}
+                    {TopVulns.map(item => {
+                      const pkgs = item.package ? item.package.split(', ') : [];
+                      const first = pkgs.length ? splitPackage(pkgs[0]) : null;
+                      return (
+                        <tr key={item.cve} data-testid="top-vuln-row" className="h-[52px] border-t border-white/[0.06] hover:bg-white/[0.03]">
+                          <td className={`${tdClass} tabular-nums text-neutral-300`}>{item.rank}</td>
+                          <td className={tdClass}>
+                            <button
+                              type="button"
+                              onClick={() => openVuln(item.original, false)}
+                              className="rounded font-mono text-[12.5px] text-sfl-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                            >
+                              {item.cve}
+                            </button>
+                          </td>
+                          <td className={`${tdClass} max-w-[220px]`}>
+                            {first ? (
+                              <span className="block truncate" title={item.package}>
+                                {first.name}{first.version && <> <span className="font-mono text-[12.5px] text-neutral-300">{first.version}</span></>}
+                                {pkgs.length > 1 && <span className="ml-1.5 text-[12px] text-neutral-400">+{pkgs.length - 1}</span>}
+                              </span>
+                            ) : <span className="text-neutral-500">—</span>}
+                          </td>
+                          <td className={tdClass}><SeverityTag severity={item.severity} variant="pill" /></td>
+                          <td className={`${tdClass} text-right`}>
+                            <button
+                              type="button"
+                              aria-label={`Edit ${item.cve}`}
+                              className={`${secondaryButtonClass} h-8`}
+                              onClick={() => openVuln(item.original, true)}
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-              <div className="bg-zinc-700 p-4 rounded-b-md overflow-x-auto">
-                <TableGeneric
-                  columns={vulnColumns}
-                  data={TopVulns}
-                  hasPagination={false}
-                  tableHeight="auto"
-                />
-              </div>
-            </div>
+            </OverviewCard>
 
-            {/* Most Vulnerable Packages */}
-            <div className="p-3 min-w-0">
-              <div className="bg-zinc-700 px-4 py-2 flex items-center justify-between rounded-t-md flex-wrap gap-2">
-                <h3 className="text-xl font-bold text-white">
-                  Most vulnerable packages
-                </h3>
-                <button
-                  className="bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
-                  onClick={() => setTab('packages')}
-                >
-                  See all
-                </button>
+            <OverviewCard
+              title="Most vulnerable packages"
+              subtitle="Vulnerabilities per package"
+              aside={<SeeAllButton label="See all packages" onClick={() => setTab('packages')} />}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-[14px] text-neutral-100">
+                  <thead className="bg-slate-700">
+                    <tr>
+                      <th scope="col" className={`${thClass} w-12`}>#</th>
+                      <th scope="col" className={thClass}>Package</th>
+                      <th scope="col" className={thClass}>Version</th>
+                      <th scope="col" className={thClass}>Vulnerabilities</th>
+                      <th scope="col" className={thClass}>Highest</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topVulnerablePackages.length === 0 && (
+                      <tr><td colSpan={5} className="px-5 py-8 text-center text-neutral-400">No vulnerable packages.</td></tr>
+                    )}
+                    {topVulnerablePackages.map(pkg => (
+                      <tr key={pkg.name} data-testid="top-package-row" className="h-[52px] border-t border-white/[0.06] hover:bg-white/[0.03]">
+                        <td className={`${tdClass} tabular-nums text-neutral-300`}>{pkg.id}</td>
+                        <td className={`${tdClass} max-w-[200px]`}><span className="block truncate" title={pkg.name}>{pkg.name}</span></td>
+                        <td className={`${tdClass} max-w-[140px]`}>
+                          <span className="block truncate font-mono text-[12.5px] text-neutral-300" title={pkg.version}>{pkg.version}</span>
+                        </td>
+                        <td className={tdClass}>
+                          <span className="flex items-center gap-3">
+                            <span className="w-7 tabular-nums">{pkg.count}</span>
+                            <span aria-hidden="true" className="h-1.5 w-full max-w-[120px] overflow-hidden rounded-full bg-white/10">
+                              <span className="block h-full rounded-full bg-teal-600" style={{ width: `${maxPackageCount ? (pkg.count / maxPackageCount) * 100 : 0}%` }} />
+                            </span>
+                          </span>
+                        </td>
+                        <td className={tdClass}><SeverityTag severity={pkg.highest} variant="pill" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="bg-zinc-700 p-4 rounded-b-md overflow-x-auto">
-                <TableGeneric
-                  columns={packageColumns}
-                  data={topVulnerablePackages}
-                  hasPagination={false}
-                  tableHeight="auto"
-                />
-              </div>
-            </div>
+            </OverviewCard>
 
-        </div>{/* end tables section */}
+          </div>{/* end tables section */}
 
         {/* === MODAL === */}
         {modalVuln && (
