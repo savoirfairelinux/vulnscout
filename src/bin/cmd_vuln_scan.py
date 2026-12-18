@@ -396,10 +396,7 @@ def _osv_scan(variant_uuid, packages, purl_to_packages, osv, scan: ScanModel) ->
 def _simplified_label(status: str | None) -> str:
     """Canonical simplified label for a status, collapsing OpenVEX/CDX synonyms.
 
-    Both an engine OpenVEX verdict (``affected``) and a CDX-VEX status carrying
-    the same meaning (``exploitable``) map to the same label (``Exploitable``),
-    so a finding's recorded state can be compared regardless of which vocabulary
-    produced it.
+    For example, both ``affected`` and ``exploitable`` map to ``Exploitable``.
     """
     return STATUS_TO_SIMPLIFIED.get(status or "", "Pending Assessment")
 
@@ -469,8 +466,8 @@ class _SccBulkWriter:
     This writer instead accumulates plain row dictionaries and flushes them with
     ``bulk_insert_mappings`` in foreign-key order (vulnerabilities → metrics →
     findings → observations → assessments), committing once per chunk so SQLite
-    writers are never held up by engine processing between packages. CLI scans
-    register failure cleanup for new findings and created or adopted pending
+    writers are never held up by engine processing between packages. Scans
+    register failure cleanup for new findings and created or adopted provisional
     assessments that no surviving scan needs.
     Duplicate work is avoided in memory:
 
@@ -482,10 +479,9 @@ class _SccBulkWriter:
       in-memory index to bound memory on the kernel explosion);
     * metrics are inserted only alongside a newly created vulnerability, deduped
       by ``(version, score)``;
-        * every exact ``(variant, finding)`` target without an assessment receives
-            an initial pending assessment. Findings are global package/CVE records and
-            may already exist because another variant observed them, so finding or CVE
-            novelty cannot be used to decide whether this variant has been triaged;
+    * every exact ``(variant, finding)`` target without an assessment receives
+      the engine verdict as its initial assessment, even if the finding already
+      exists globally because another variant observed it;
     * ``found_by`` is a transient (non-persisted) attribute, so dropping the
       per-vuln ``add_found_by``/enrichment updates changes nothing on disk.
     """
@@ -512,13 +508,10 @@ class _SccBulkWriter:
         # cve_id -> (vuln_row, [metric_row, ...]) awaiting existence resolution.
         self._pending_vulns: dict[str, tuple[dict, list[dict]]] = {}
 
-        # Pre-loaded existing findings, plus the simplified status (and its
-        # timestamp key) of each finding's most recent assessment for this
-        # variant.  This lets a re-scan record a fresh assessment only when the
-        # engine verdict actually changes the finding's state.
+        # Pre-loaded existing findings and their assessment state for this
+        # variant. A re-scan never replaces an existing target assessment.
         self._finding_index: dict[tuple, uuid.UUID] = {}
-        self._last_simplified: dict[uuid.UUID, str] = {}
-        self._last_ts: dict[uuid.UUID, str] = {}
+        self._assessed_findings: set[uuid.UUID] = set()
 
         # Row buffers for the current chunk.
         self._vuln_rows: list[dict] = []
@@ -536,7 +529,7 @@ class _SccBulkWriter:
     # ------------------------------------------------------------------
 
     def _preload(self, packages) -> None:
-        """Load existing findings and each one's most recent assessment status."""
+        """Load existing findings and identify the assessed targets in this variant."""
         pkg_ids = [pkg.id for pkg in packages]
         for i in range(0, len(pkg_ids), self._SELECT_CHUNK):
             chunk = pkg_ids[i:i + self._SELECT_CHUNK]
@@ -550,29 +543,17 @@ class _SccBulkWriter:
             for fid, package_id, vuln_id in rows:
                 self._finding_index[(package_id, vuln_id.upper())] = fid
 
-        # For every pre-existing finding remember the simplified status of its
-        # most recent assessment for this variant, so the writer only records a
-        # new assessment when the engine verdict changes that state.
         finding_ids = list(self._finding_index.values())
         for i in range(0, len(finding_ids), self._SELECT_CHUNK):
             chunk = finding_ids[i:i + self._SELECT_CHUNK]
-            rows = _db.session.execute(
-                _db.select(
-                    AssessmentTarget.finding_id,
-                    Assessment.status,
-                    Assessment.timestamp,
-                )
-                .join(Assessment, Assessment.id == AssessmentTarget.assessment_id)
+            self._assessed_findings.update(_db.session.scalars(
+                _db.select(AssessmentTarget.finding_id)
                 .where(
                     AssessmentTarget.finding_id.in_(chunk),
                     AssessmentTarget.variant_id == self._variant_uuid,
                 )
-            ).all()
-            for fid, status, ts in rows:
-                ts_key = _ts_key(ts)
-                if ts_key >= self._last_ts.get(fid, ""):
-                    self._last_ts[fid] = ts_key
-                    self._last_simplified[fid] = _simplified_label(status)
+                .distinct()
+            ))
 
     # ------------------------------------------------------------------
     # Row building
@@ -622,7 +603,7 @@ class _SccBulkWriter:
     # Public API
     # ------------------------------------------------------------------
 
-    def add(self, pkg, computed, status, seen_keys: set) -> str | None:
+    def add(self, pkg, computed, status: str, seen_keys: set) -> str | None:
         """Queue one engine finding for bulk insertion.
 
         Returns the CVE id when the finding was queued, or ``None`` if it was a
@@ -657,20 +638,17 @@ class _SccBulkWriter:
             "scan_id": self._scan_id,
         })
 
-        # A finding is shared globally by package/CVE, while assessment state is
-        # scoped to an exact finding/variant target.  Therefore an existing
-        # finding (for example one first observed in another variant) still needs
-        # a pending assessment when this variant discovers it.  Mark the target
-        # in memory immediately so duplicate scanner output cannot queue twice.
+        # An existing global finding can still be unassessed for this variant.
         assert finding_id is not None
-        if finding_id not in self._last_simplified:
-            self._last_simplified[finding_id] = "Pending Assessment"
+        if finding_id not in self._assessed_findings:
+            if not is_new_finding:
+                self._assessed_findings.add(finding_id)
             assess_id = uuid.uuid4()
             assessment_timestamp = datetime.now(timezone.utc)
             self._assess_rows.append({
                 "id": assess_id,
-                "status": "under_investigation",
-                "simplified_status": "Pending Assessment",
+                "status": status,
+                "simplified_status": _simplified_label(status),
                 "finding_id": finding_id,
                 "variant_id": self._variant_uuid,
                 "origin": "scc",
@@ -769,8 +747,9 @@ class _SccBulkWriter:
                 .where(
                     AssessmentTarget.finding_id.in_(finding_ids),
                     AssessmentTarget.variant_id == self._variant_uuid,
+                    # User edits change the origin to custom. Any verdict can
+                    # still be provisional while the producing scan is active.
                     Assessment.origin == "scc",
-                    Assessment.status == "under_investigation",
                     self._is_provisional(),
                     self._observed_elsewhere(),
                 )
@@ -830,7 +809,6 @@ class _SccBulkWriter:
                         Assessment.id.in_(chunk), Assessment.id.not_in(still_needed),
                         self._is_provisional(),
                         Assessment.origin == "scc",
-                        Assessment.status == "under_investigation",
                     )
                     for assessment in _db.session.scalars(assessments).all():
                         _db.session.delete(assessment)
@@ -859,7 +837,7 @@ class _SccBulkWriter:
                             self._is_provisional(),
                         ).values(provisional_scan_id=sa_case(
                             (
-                                (Assessment.origin == "scc") & (Assessment.status == "under_investigation"),
+                                Assessment.origin == "scc",
                                 next_owner,
                             ),
                             else_=None,
@@ -922,9 +900,9 @@ def sbom_cve_check_scan_command(project: str, variant: str | None, run_id: str |
     verdict.  It detects vulnerabilities the CPE/PURL API scans miss (notably the
     Linux kernel) and works against the existing clones.
 
-    Every verdict is recorded — including ``not_affected`` and ``fixed`` — so the
-    full VEX picture is captured.  A new assessment is written only when the
-    verdict changes a finding's most recent state.
+    For targets without an assessment, the initial assessment records the
+    engine's verdict, including ``not_affected`` and ``fixed``. Existing
+    assessments for the same finding and variant are left unchanged.
     """
     from ..controllers.scc_engine import get_engine
 
