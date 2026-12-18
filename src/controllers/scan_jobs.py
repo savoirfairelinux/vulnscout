@@ -450,9 +450,10 @@ def _run_nvd_scan_local(ctx: JobContext, packages: List[Package]) -> None:
     except Exception as error:
         raise OperationError("Failed to load local NVD database") from error
 
-    with _tool_scan(variant_uuid, "nvd", ctx.queue_id) as scan:
+    failure_cleanups: list[Callable[[], None]] = []
+    with _tool_scan(variant_uuid, "nvd", ctx.queue_id, failure_cleanups=failure_cleanups) as scan:
         total = len(packages)
-        writer = _SccBulkWriter(scan.id, variant_uuid, packages)
+        writer = _SccBulkWriter(scan.id, variant_uuid, packages, failure_cleanups=failure_cleanups)
         seen_keys: set = set()
 
         for index, package in enumerate(packages, 1):
@@ -814,8 +815,9 @@ def run_scc_scan(ctx: JobContext) -> None:
             engine = _load_scc_engine(ctx)
             ctx.log("Index ready — scanning packages")
 
-            with _tool_scan(variant_uuid, "scc", ctx.queue_id) as scan:
-                writer = _SccBulkWriter(scan.id, variant_uuid, packages)
+            failure_cleanups: list[Callable[[], None]] = []
+            with _tool_scan(variant_uuid, "scc", ctx.queue_id, failure_cleanups=failure_cleanups) as scan:
+                writer = _SccBulkWriter(scan.id, variant_uuid, packages, failure_cleanups=failure_cleanups)
 
                 for index, package in enumerate(packages, 1):
                     ctx.check_cancelled()

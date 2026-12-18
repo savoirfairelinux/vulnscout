@@ -14,10 +14,13 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from src.bin.webapp import create_app
+from src.bin.cmd_vuln_scan import _SccBulkWriter
 from src.controllers.job_context import JobContext
 from src.controllers.operation_registry import KIND_SCAN, LANE_PIPELINE, registry
 from src.controllers.scan_jobs import run_scc_scan
 from src.extensions import db as _db
+from src.models.assessment import Assessment
+from src.models.finding import Finding
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +161,37 @@ class TestSbomCveCheckScan:
 
         assert operation["error"] is None
         assert any("CVE-2024-SCCTEST-01" in line for line in operation["logs"])
+
+    @pytest.mark.parametrize("fail_after_flush", [False, True])
+    def test_fixed_verdict_is_persisted_only_if_scan_survives(self, app, ids, monkeypatch, fail_after_flush):
+        engine = MagicMock()
+        engine.applicable_vulns.return_value = iter([(_SimpleComputed(), "fixed")])
+
+        if fail_after_flush:
+            flush = _SccBulkWriter.flush
+
+            def flush_and_fail(writer):
+                flush(writer)
+                raise RuntimeError("scan failed after flush")
+
+            monkeypatch.setattr(_SccBulkWriter, "flush", flush_and_fail)
+
+        ctx = _context(ids["variant_id"])
+        with patch("src.controllers.scc_engine.get_engine", return_value=engine):
+            if fail_after_flush:
+                with pytest.raises(RuntimeError, match="scan failed after flush"):
+                    _run(app, ctx)
+            else:
+                _run(app, ctx)
+
+        with app.app_context():
+            assessments = _db.session.query(Assessment).all()
+            if fail_after_flush:
+                assert assessments == []
+                assert _db.session.query(Finding).count() == 0
+            else:
+                assessment, = assessments
+                assert (assessment.status, assessment.simplified_status, assessment.origin) == ("fixed", "Fixed", "scc")
 
     def test_package_level_failure_is_logged_and_scan_continues(self, app, ids):
         """One unscannable package does not abort the whole run."""
