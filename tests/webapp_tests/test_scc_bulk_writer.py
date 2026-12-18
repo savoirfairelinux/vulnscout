@@ -176,7 +176,7 @@ class TestSccBulkWriter:
             observation = _db.session.query(Observation).one()
             assert (observation.finding_id, observation.scan_id) == (adopted_id, other_scan_id)
 
-    def test_failure_cleanup_keeps_pending_assessment_reused_by_another_scan(self, app):
+    def test_failure_cleanup_keeps_engine_assessment_reused_by_another_scan(self, app):
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -193,7 +193,7 @@ class TestSccBulkWriter:
                     writer.flush()
 
                     # A concurrent scan of the same variant observes the new
-                    # finding, reuses its pending assessment, and completes.
+                    # finding, reuses its assessment, and completes.
                     with app.app_context():
                         with tool_scan(variant_id, "osv") as other_scan:
                             other_scan_id = other_scan.id
@@ -207,13 +207,13 @@ class TestSccBulkWriter:
             assert list(_db.session.scalars(_db.select(Scan.id))) == [other_scan_id]
             observation = _db.session.query(Observation).one()
             assert (observation.finding_id, observation.scan_id) == (finding.id, other_scan_id)
-            pending = _assessments_for(finding.id, variant_id).one()
-            assert pending.status == "under_investigation"
+            assessment = _assessments_for(finding.id, variant_id).one()
+            assert assessment.status == "affected"
 
     @pytest.mark.parametrize("first_source", ["nvd", "scc"])
     @pytest.mark.parametrize("second_source", ["nvd", "scc"])
     @pytest.mark.parametrize("failure_order", [(0, 1), (1, 0), (0, 1, 2), (0, 2, 1), (2, 1, 0)])
-    def test_overlapping_failed_scans_remove_their_shared_pending_assessment(
+    def test_overlapping_failed_scans_remove_their_shared_provisional_assessments(
         self, app, monkeypatch, first_source, second_source, failure_order,
     ):
         monkeypatch.setattr(_SccBulkWriter, "_SELECT_CHUNK", 2)
@@ -349,11 +349,7 @@ class TestSccBulkWriter:
             assert _db.session.query(Observation).count() == int(observed)
             assert _db.session.query(Scan).count() == int(observed)
 
-    @pytest.mark.parametrize("origin,status", [
-        ("custom", "under_investigation"),
-        ("scc", "fixed"),
-    ])
-    def test_failure_cleanup_preserves_edited_adopted_assessment(self, app, origin, status):
+    def test_failure_cleanup_preserves_edited_adopted_assessment(self, app):
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -367,7 +363,7 @@ class TestSccBulkWriter:
             )
             _scan_pkg(writer, pkg, [(_Computed("CVE-2023-0001"), "affected")])
             writer.flush()
-            pending_id = _db.session.query(Assessment).one().id
+            assessment_id = _db.session.query(Assessment).one().id
 
         with app.app_context():
             failure_cleanups = []
@@ -382,13 +378,12 @@ class TestSccBulkWriter:
                     with app.app_context():
                         error = KeyboardInterrupt()
                         assert first.__exit__(type(error), error, None) is False
-                    pending = _db.session.get(Assessment, pending_id)
-                    pending.origin, pending.status = origin, status
-                    _db.session.commit()
+                    assessment = _db.session.get(Assessment, assessment_id)
+                    assessment.update(origin="custom", status="fixed", simplified_status="Fixed")
                     raise KeyboardInterrupt
 
             retained = _db.session.query(Assessment).one()
-            assert (retained.id, retained.origin, retained.status) == (pending_id, origin, status)
+            assert (retained.id, retained.origin, retained.status) == (assessment_id, "custom", "fixed")
             assert retained.provisional_scan_id is None
             assert _db.session.query(AssessmentTarget).count() == 1
             assert _db.session.query(Observation).count() == 0
@@ -493,7 +488,7 @@ class TestSccBulkWriter:
 
     def test_kernel_explosion_persists_once_per_package_cve(self, app):
         """Many sibling packages sharing the same CVE set each get their own
-        finding, observation, and exact-target pending assessment."""
+        finding, observation, and exact-target assessment."""
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -594,8 +589,8 @@ class TestSccBulkWriter:
             assert _db.session.query(Finding).filter_by(
                 package_id=pkg.id, vulnerability_id="CVE-2023-0001").count() == 1
 
-    def test_existing_variant_cve_gets_pending_on_new_package_finding(self, app):
-        """A new package finding gets pending even when its CVE is already known
+    def test_existing_variant_cve_gets_verdict_on_new_package_finding(self, app):
+        """A new package finding gets a verdict even when its CVE is already known
         in the variant through another package."""
         with app.app_context():
             project = Project.create("P")
@@ -630,13 +625,11 @@ class TestSccBulkWriter:
             ).one()
 
             assessment = _assessments_for(new_finding.id, variant.id).one()
-            assert assessment.status == "under_investigation"
-            assert assessment.simplified_status == "Pending Assessment"
+            assert assessment.status == "affected"
+            assert assessment.simplified_status == "Exploitable"
             assert assessment.origin == "scc"
 
-    def test_not_affected_and_fixed_are_persisted_as_pending_for_new_cves(self, app):
-        """For new CVEs, one pending assessment is created per new vulnerability
-        regardless of the engine verdict."""
+    def test_engine_verdicts_are_persisted_for_new_cves(self, app):
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -648,22 +641,22 @@ class TestSccBulkWriter:
                 (_Computed("CVE-2023-0001"), "affected"),
                 (_Computed("CVE-2023-0002"), "not_affected"),
                 (_Computed("CVE-2023-0003"), "fixed"),
+                (_Computed("CVE-2023-0004"), "under_investigation"),
             ])
             writer.flush()
 
             ids = {f.vulnerability_id for f in _db.session.query(Finding).all()}
-            assert ids == {"CVE-2023-0001", "CVE-2023-0002", "CVE-2023-0003"}
+            assert ids == {"CVE-2023-0001", "CVE-2023-0002", "CVE-2023-0003", "CVE-2023-0004"}
 
             statuses = {
-                a.target_rows[0].finding.vulnerability_id: a.status
+                a.target_rows[0].finding.vulnerability_id: (a.status, a.simplified_status)
                 for a in _db.session.query(Assessment).all()
             }
-            # All new findings start as under_investigation regardless of the
-            # engine verdict; a human must triage before a verdict is recorded.
             assert statuses == {
-                "CVE-2023-0001": "under_investigation",
-                "CVE-2023-0002": "under_investigation",
-                "CVE-2023-0003": "under_investigation",
+                "CVE-2023-0001": ("affected", "Exploitable"),
+                "CVE-2023-0002": ("not_affected", "Not affected"),
+                "CVE-2023-0003": ("fixed", "Fixed"),
+                "CVE-2023-0004": ("under_investigation", "Pending Assessment"),
             }
 
     def test_matching_last_assessment_writes_no_new_one(self, app):
@@ -693,8 +686,8 @@ class TestSccBulkWriter:
             assert _db.session.query(Observation).filter_by(
                 finding_id=existing.id, scan_id=scan.id).count() == 1
 
-    def test_existing_finding_without_assessment_gets_pending(self, app):
-        """A reused global finding gets pending when this variant has no status."""
+    def test_existing_finding_without_assessment_gets_verdict(self, app):
+        """A reused global finding gets a verdict when this variant has no status."""
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -717,19 +710,19 @@ class TestSccBulkWriter:
             assert findings[0].id == existing_fid
 
             assessment = _assessments_for(existing_fid, variant.id).one()
-            assert assessment.status == "under_investigation"
-            assert assessment.simplified_status == "Pending Assessment"
+            assert assessment.status == "affected"
+            assert assessment.simplified_status == "Exploitable"
             assert assessment.origin == "scc"
             # The scan still recorded the observation.
             assert _db.session.query(Observation).filter_by(
                 finding_id=existing_fid, scan_id=scan.id).count() == 1
 
-    def test_finding_assessed_in_another_variant_gets_pending(self, app):
+    def test_finding_assessed_in_another_variant_gets_verdict(self, app):
         """A globally reused finding still gets a target assessment in a newly
         scanned variant.
 
         Findings are shared by package/CVE. Assessment targets are not: an
-        assessment for v1 must never suppress the fallback status for v2.
+        assessment for v1 must never suppress the engine verdict for v2.
         """
         with app.app_context():
             project = Project.create("P")
@@ -757,15 +750,20 @@ class TestSccBulkWriter:
 
             assert _assessments_for(finding.id, variant_1.id).count() == 1
             assessment_v2 = _assessments_for(finding.id, variant_2.id).one()
-            assert assessment_v2.status == "under_investigation"
-            assert assessment_v2.simplified_status == "Pending Assessment"
+            assert assessment_v2.status == "affected"
+            assert assessment_v2.simplified_status == "Exploitable"
             assert assessment_v2.origin == "scc"
             assert [(target.variant_id, target.finding_id)
                     for target in assessment_v2.target_rows] == [
                         (variant_2.id, finding.id)
                     ]
 
-    def test_changed_status_writes_no_new_assessment_if_one_exists(self, app):
+    @pytest.mark.parametrize("origin,status", [
+        ("custom", "not_affected"),
+        ("sbom", "not_affected"),
+        ("scc", "under_investigation"),
+    ])
+    def test_changed_status_writes_no_new_assessment_if_one_exists(self, app, origin, status):
         """When a finding already has an assessment the sbom-cve-check-scan leaves it
         untouched, regardless of the engine's current verdict."""
         with app.app_context():
@@ -776,8 +774,8 @@ class TestSccBulkWriter:
 
             existing = Finding.create(pkg.id, "CVE-2023-0001", commit=False)
             Assessment.create(
-                status="not_affected", targets=[(variant.id, existing.id)],
-                origin="manual", commit=False,
+                status=status, targets=[(variant.id, existing.id)],
+                origin=origin, commit=False,
             )
             _db.session.commit()
 
@@ -788,7 +786,7 @@ class TestSccBulkWriter:
             # Assessment count must remain 1 — the existing one is preserved.
             assessments = list(_assessments_for(existing.id, variant.id))
             assert len(assessments) == 1
-            assert assessments[0].status == "not_affected"
+            assert (assessments[0].origin, assessments[0].status) == (origin, status)
             # The scan still observed the finding.
             assert _db.session.query(Observation).filter_by(
                 finding_id=existing.id, scan_id=scan.id).count() == 1
@@ -813,8 +811,8 @@ class TestSccBulkWriter:
             assert _db.session.query(Observation).count() == 1
             assert _db.session.query(Assessment).count() == 1
 
-    def test_new_pending_assessment_gets_an_assessment_target_row(self, app):
-        """The bulk-inserted 'Pending Assessment' must carry its own
+    def test_new_engine_assessment_gets_an_assessment_target_row(self, app):
+        """The bulk-inserted assessment must carry its own
         assessment_targets row.
 
         ``bulk_insert_mappings`` bypasses ``Assessment.create()``'s dual
@@ -838,7 +836,7 @@ class TestSccBulkWriter:
             assert target.variant_id == variant.id
             assert target.finding_id == assessment.target_rows[0].finding_id
 
-    def test_new_pending_assessment_preserves_creation_timestamp(self, app):
+    def test_new_engine_assessment_preserves_creation_timestamp(self, app):
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)

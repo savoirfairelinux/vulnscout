@@ -1029,8 +1029,9 @@ class TestSccScanCLI:
     @patch("src.controllers.scc_engine.get_engine")
     def test_scc_scan_creates_findings(self, mock_get_engine, app, ids):
         """sbom-cve-check-scan records findings and assessments via the bulk writer."""
-        from src.bin.cmd_vuln_scan import _SccBulkWriter
-        from unittest.mock import MagicMock
+        from src.models.assessment import Assessment
+        from src.models.assessment_target import AssessmentTarget
+        from src.models.finding import Finding
 
         class _FakeComputed:
             _id = "CVE-2024-SCC-001"
@@ -1051,7 +1052,7 @@ class TestSccScanCLI:
 
         fake_engine = MagicMock()
         fake_engine.applicable_vulns.return_value = [
-            (_FakeComputed(), "affected")
+            (_FakeComputed(), "fixed")
         ]
         mock_get_engine.return_value = fake_engine
 
@@ -1065,11 +1066,18 @@ class TestSccScanCLI:
         assert "Scan complete" in result.output
 
         with app.app_context():
-            from src.models.scan import Scan
             scans = _db.session.execute(
                 _db.select(Scan).where(Scan.scan_source == "scc")
             ).scalars().all()
             assert len(scans) >= 1
+            assessments = _db.session.scalars(
+                _db.select(Assessment)
+                .join(AssessmentTarget, AssessmentTarget.assessment_id == Assessment.id)
+                .join(Finding, Finding.id == AssessmentTarget.finding_id)
+                .where(Finding.vulnerability_id == _FakeComputed._id)
+            ).all()
+            assert assessments
+            assert {(a.status, a.simplified_status, a.origin) for a in assessments} == {("fixed", "Fixed", "scc")}
 
     @patch("src.controllers.scc_engine.get_engine")
     def test_scc_scan_no_vulns(self, mock_get_engine, app, ids):
