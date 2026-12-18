@@ -1,24 +1,23 @@
 import { useEffect, useId, useRef } from "react";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, MouseEvent, MutableRefObject, ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faXmark } from "@fortawesome/free-solid-svg-icons";
+import { X } from "lucide-react";
 
 type ModalSize = "compact" | "standard" | "large" | "wide" | "fullscreen";
 
 const sizeClasses: Record<ModalSize, string> = {
-    compact: "max-w-md",
-    standard: "max-w-xl",
-    large: "max-w-3xl",
-    wide: "max-w-4xl",
+    compact: "max-w-[448px]",
+    standard: "max-w-[576px]",
+    large: "max-w-[768px]",
+    wide: "max-w-[896px]",
     fullscreen: "h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)]",
 };
 
 type ModalButtonVariant = "primary" | "secondary" | "danger";
 
 const buttonVariantClasses: Record<ModalButtonVariant, string> = {
-    primary: "bg-cyan-700 text-white hover:bg-cyan-600",
-    secondary: "border border-neutral-600 bg-neutral-800 text-neutral-200 hover:bg-neutral-700 hover:text-white",
-    danger: "bg-red-700 text-white hover:bg-red-600",
+    primary: "bg-cyan-800 text-white hover:bg-cyan-700",
+    secondary: "border border-white/15 bg-transparent text-neutral-100 hover:bg-white/10",
+    danger: "bg-red-800 text-white hover:bg-red-700",
 };
 
 let bodyScrollLockCount = 0;
@@ -44,7 +43,7 @@ export function ModalButton({ variant = "secondary", className = "", type = "but
         <button
             {...props}
             type={type}
-            className={`rounded-md px-4 py-2 text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-50 ${buttonVariantClasses[variant]} ${className}`.trim()}
+            className={`inline-flex h-9 items-center justify-center gap-2 rounded-[10px] px-4 text-[14px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 disabled:cursor-not-allowed disabled:opacity-50 ${buttonVariantClasses[variant]} ${className}`.trim()}
         />
     );
 }
@@ -53,7 +52,7 @@ export function ModalLink({ variant = "primary", className = "", ...props }: Rea
     return (
         <a
             {...props}
-            className={`rounded-md px-4 py-2 text-center text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:ring-offset-2 focus:ring-offset-neutral-950 ${buttonVariantClasses[variant]} ${className}`.trim()}
+            className={`inline-flex h-9 items-center justify-center gap-2 rounded-[10px] px-4 text-center text-[14px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 ${buttonVariantClasses[variant]} ${className}`.trim()}
         />
     );
 }
@@ -86,14 +85,14 @@ export function ModalHeader({
     className = "",
 }: Readonly<ModalHeaderProps>) {
     return (
-        <div className={`border-b border-neutral-700 bg-neutral-900 px-5 py-4 ${className}`.trim()}>
+        <div className={`border-b border-white/10 bg-neutral-900 px-6 py-4 ${className}`.trim()}>
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-[10rem] flex-1">
                     <div className="flex items-center gap-2">
                         {icon}
-                        <h2 id={titleId} className="text-lg font-semibold text-white">{title}</h2>
+                        <h2 id={titleId} className="flex items-center text-[17px] font-semibold leading-6 text-neutral-50">{title}</h2>
                     </div>
-                    {subtitle && <div className="mt-1 text-sm text-neutral-400">{subtitle}</div>}
+                    {subtitle && <div className="mt-1 text-[13px] text-neutral-400">{subtitle}</div>}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                     {actions}
@@ -102,9 +101,9 @@ export function ModalHeader({
                         onClick={onClose}
                         disabled={closeDisabled}
                         aria-label={closeLabel}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sm text-neutral-400 transition-colors hover:bg-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:text-neutral-600"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:text-neutral-600"
                     >
-                        <FontAwesomeIcon icon={faXmark} aria-hidden="true" role="presentation" />
+                        <X aria-hidden="true" size={18} strokeWidth={2} />
                     </button>}
                 </div>
             </div>
@@ -249,7 +248,7 @@ export default function ModalShell({
             data-testid={testId}
             data-modal-overlay={embedded ? undefined : true}
             tabIndex={-1}
-            className={`${embedded ? "w-full" : "fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"} ${backdropClassName}`.trim()}
+            className={`${embedded ? "w-full" : "fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-[1px]"} ${backdropClassName}`.trim()}
             onMouseDown={handleBackdropMouseDown}
         >
             <div
@@ -265,7 +264,7 @@ export default function ModalShell({
                 onMouseDown={event => {
                     if (closeOnPanel && event.target === event.currentTarget) onClose();
                 }}
-                className={`relative flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-100 shadow-2xl outline-none ${sizeClasses[size]} ${embedded ? compactEmbedded ? "max-w-none" : "max-w-none [&_.text-xs]:!text-base [&_.text-sm]:!text-lg [&_h3]:!text-2xl [&_h4]:!text-xl [&_input]:h-5 [&_input]:w-5" : ""} ${surfaceClassName} ${panelClassName}`.trim()}
+                className={`relative flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-[16px] border border-white/10 bg-neutral-900 text-neutral-100 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] outline-none ${sizeClasses[size]} ${embedded ? compactEmbedded ? "max-w-none" : "max-w-none [&_.text-xs]:!text-base [&_.text-sm]:!text-lg [&_h3]:!text-2xl [&_h4]:!text-xl [&_input]:h-5 [&_input]:w-5" : ""} ${surfaceClassName} ${panelClassName}`.trim()}
             >
                 <ModalHeader
                     title={title}
@@ -281,8 +280,8 @@ export default function ModalShell({
                 >
                     {headerContent}
                 </ModalHeader>
-                <div className={`min-h-0 overflow-y-auto bg-neutral-900 p-5 text-left ${surfaceClassName} ${contentClassName}`.trim()}>{children}</div>
-                {footer && <footer className={`border-t border-neutral-700 bg-neutral-950/60 px-5 py-4 ${embedded ? compactEmbedded ? "px-6 py-3" : "px-10 py-7 [&_button]:px-6 [&_button]:py-3" : ""} ${surfaceClassName}`.trim()}>{footer}</footer>}
+                <div className={`min-h-0 overflow-y-auto bg-neutral-900 px-6 py-5 text-left ${surfaceClassName} ${contentClassName}`.trim()}>{children}</div>
+                {footer && <footer className={`border-t border-white/10 bg-neutral-950 px-6 py-4 ${embedded ? compactEmbedded ? "px-6 py-3" : "px-10 py-7 [&_button]:px-6 [&_button]:py-3" : ""} ${surfaceClassName}`.trim()}>{footer}</footer>}
             </div>
         </div>
     );

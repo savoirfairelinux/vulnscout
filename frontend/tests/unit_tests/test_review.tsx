@@ -860,6 +860,8 @@ describe('Review — editing "Apply to variants"', () => {
         expect(editor?.closest('[inert]')).not.toBeNull();
         expect(dialog).toHaveFocus();
         await user.tab({ shift: true });
+        expect(within(dialog).getByRole('button', { name: 'Confirm and save' })).toHaveFocus();
+        await user.tab({ shift: true });
         expect(within(dialog).getByRole('button', { name: 'Back to edit' })).toHaveFocus();
         expect(reconcileCalls()).toHaveLength(0);
 

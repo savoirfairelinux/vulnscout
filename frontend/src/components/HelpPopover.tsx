@@ -1,7 +1,6 @@
 import { useCallback, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCircleQuestion } from "@fortawesome/free-solid-svg-icons";
+import { CircleHelp } from "lucide-react";
 import useDismissablePopover from "../hooks/useDismissablePopover";
 import PopoverSurface from "./PopoverSurface";
 
@@ -51,14 +50,14 @@ export default function HelpPopover({
                 aria-controls={open ? panelId : undefined}
                 aria-describedby={open && role === "tooltip" ? panelId : undefined}
                 title={title ?? ariaLabel}
-                className={`text-neutral-300 transition-colors hover:text-white ${buttonClassName}`.trim()}
+                className={`inline-flex items-center justify-center rounded-full text-neutral-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light ${buttonClassName}`.trim()}
                 onClick={() => setOpen(!open)}
             >
-                <FontAwesomeIcon icon={faCircleQuestion} aria-hidden="true" />
+                <CircleHelp aria-hidden="true" size={16} strokeWidth={2} />
             </button>
             {open && (
                 <PopoverSurface id={panelId} role={role} className={surfaceClassName}>
-                    {heading && <h3 className="mb-3 font-semibold text-white">{heading}</h3>}
+                    {heading && <h3 className="mb-2 text-[14px] font-semibold text-neutral-50">{heading}</h3>}
                     {children}
                 </PopoverSurface>
             )}

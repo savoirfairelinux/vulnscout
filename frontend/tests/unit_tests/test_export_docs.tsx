@@ -156,7 +156,7 @@ describe('Exports Page', () => {
         );
         const region = screen.getByRole('region', { name: 'Generate export' });
         expect(region).not.toHaveClass('[&_.text-sm]:!text-lg');
-        expect(region).toHaveClass('border-neutral-700', 'bg-neutral-900');
+        expect(region).toHaveClass('border-white/10', 'bg-neutral-900');
         expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
     });
 

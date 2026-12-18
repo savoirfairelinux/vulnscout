@@ -54,9 +54,7 @@ describe('ConfirmationModal', () => {
         expect(screen.getByText('Custom Title')).toBeInTheDocument();
         expect(screen.getByText('Delete')).toBeInTheDocument();
         expect(screen.getByText('Cancel')).toBeInTheDocument();
-        // Check for the warning icon SVG by finding SVG with specific class
-        const titleIcon = document.querySelector('svg.w-5.h-5.text-yellow-500');
-        expect(titleIcon).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Custom Title' }).querySelector('svg.text-amber-400')).toBeInTheDocument();
     });
 
     test('should call onConfirm when confirm button is clicked', async () => {
@@ -182,9 +180,9 @@ describe('ConfirmationModal', () => {
         render(<ConfirmationModal {...defaultProps} showTitleIcon={true} />);
 
         // ASSERT
-        const titleIcon = document.querySelector('svg.w-5.h-5.text-yellow-500');
+        const titleIcon = screen.getByRole('heading').querySelector('svg.text-amber-400');
         expect(titleIcon).toBeInTheDocument();
-        expect(titleIcon).toHaveAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        expect(titleIcon).toHaveAttribute('aria-hidden', 'true');
     });
 
     test('should not show title icon when showTitleIcon is false', () => {

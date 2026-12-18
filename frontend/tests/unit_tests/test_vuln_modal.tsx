@@ -1950,6 +1950,8 @@ describe('Vulnerability Modal', () => {
             expect(saveButton.closest('[inert]')).not.toBeNull();
             expect(confirmation).toHaveFocus();
             await user.tab({ shift: true });
+            expect(within(confirmation).getByRole('button', { name: 'Confirm and save' })).toHaveFocus();
+            await user.tab({ shift: true });
             expect(within(confirmation).getByRole('button', { name: 'Back to edit' })).toHaveFocus();
             expect(reconcileCalls()).toHaveLength(0);
 

@@ -103,3 +103,23 @@ export function TimelineItem({ marker, first, last, children }: Readonly<{ marke
         </li>
     );
 }
+
+/** Settings and AI context card: icon tile, h2 title, optional description and header actions. */
+export function SectionCard({ icon, title, description, actions, children, className = "", headingLevel = "h2" }: Readonly<{
+    icon?: ReactNode; title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string; headingLevel?: "h2" | "h3";
+}>) {
+    const Heading = headingLevel;
+    return (
+        <section className={`rounded-[14px] border border-white/[0.06] bg-zinc-700 p-5 shadow-[0_1px_2px_rgba(0,0,0,0.35),0_8px_24px_-12px_rgba(0,0,0,0.5)] ${className}`.trim()}>
+            <div className="flex flex-wrap items-start gap-3">
+                {icon && <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-cyan-900/70 text-cyan-200">{icon}</div>}
+                <div className="min-w-0 flex-1">
+                    <Heading className="text-[15px] font-semibold leading-6 text-neutral-50">{title}</Heading>
+                    {description && <p className="mt-0.5 text-[13px] text-neutral-300">{description}</p>}
+                </div>
+                {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+            </div>
+            {children && <div className="mt-4">{children}</div>}
+        </section>
+    );
+}
