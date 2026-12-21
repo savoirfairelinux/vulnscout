@@ -95,7 +95,7 @@ test("offers individual scoped commands without including a missing or already a
     expect(within(meta).getByText(command)).toBeVisible();
     expect(within(recovery).getByText("./vulnscout ai-context attach -p 'demo' -v 'x86' 'logs=/work/logs'")).toBeVisible();
     const refresh = screen.getByRole("button", { name: "Refresh folder status" });
-    expect(recovery.nextElementSibling).toBe(refresh);
+    expect(screen.getByRole("heading", { name: "Attached host folders" }).parentElement).toContainElement(refresh);
     await user.click(within(meta).getByRole("button", { name: "Copy code block" }));
     expect(await navigator.clipboard.readText()).toBe(command);
     expect(fetchMock).toHaveBeenCalledTimes(1);

@@ -561,7 +561,7 @@ describe("Settings scoped project and variant views", () => {
       author_name: "VulnScout Team",
     }));
 
-    fireEvent.change(screen.getByLabelText(/Memory Limit/), { target: { value: "4GiB" } });
+    fireEvent.change(screen.getByLabelText(/Memory limit/), { target: { value: "4GiB" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Save" })[1]);
     expect(await screen.findByText("Grype memory limit saved.")).toBeInTheDocument();
     expect(configPatch).toHaveBeenCalledWith({ grype_memlimit: "4GiB" });

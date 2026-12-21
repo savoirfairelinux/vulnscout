@@ -234,7 +234,7 @@ describe('OperationQueuePanel', () => {
             />,
         );
         await user.click(screen.getByRole('button', { name: /nvd scan – variant 1 complete/i }));
-        expect(container.querySelector('.bg-green-500')).toHaveStyle({ width: '100%' });
+        expect(container.querySelector('.bg-emerald-400')).toHaveStyle({ width: '100%' });
 
         rerender(
             <OperationQueuePanel
@@ -248,7 +248,7 @@ describe('OperationQueuePanel', () => {
                 onDismiss={jest.fn()}
             />,
         );
-        expect(container.querySelector('.bg-cyan-500')).toHaveStyle({ width: '100%' });
+        expect(container.querySelector('.bg-cyan-400')).toHaveStyle({ width: '100%' });
     });
 
     it('shows the completion percentage next to the progress message', () => {

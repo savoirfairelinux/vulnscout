@@ -1,6 +1,5 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner } from "@fortawesome/free-solid-svg-icons";
-import { BADGE_PROJECT, BUTTON_PRIMARY, ERROR, LABEL, PANEL, TEXTAREA } from "./styles";
+import { Loader2 } from "lucide-react";
+import { BADGE_PROJECT, BUTTON_PRIMARY, FIELD_ERROR, LABEL, PANEL, TEXTAREA } from "./styles";
 
 type Props = {
     projectName: string;
@@ -14,9 +13,9 @@ type Props = {
 
 function ProjectDescriptionPanel({ projectName, value, onChange, onSave, saving, dirty, error }: Readonly<Props>) {
     return (
-        <section aria-labelledby="ai-project-heading" className={`${PANEL} space-y-3`}>
+        <section aria-labelledby="ai-project-heading" className={`${PANEL} space-y-5`}>
             <div className="flex flex-wrap items-center gap-3">
-                <h2 id="ai-project-heading" className="text-xl font-bold text-white">{projectName}</h2>
+                <h2 id="ai-project-heading" className="text-[20px] font-bold leading-tight text-white">{projectName}</h2>
                 <span className={BADGE_PROJECT}>Project</span>
                 <button
                     type="button"
@@ -24,7 +23,7 @@ function ProjectDescriptionPanel({ projectName, value, onChange, onSave, saving,
                     disabled={!dirty || saving}
                     className={`${BUTTON_PRIMARY} ml-auto`}
                 >
-                    {saving && <FontAwesomeIcon icon={faSpinner} spin />}
+                    {saving && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                     Save changes
                 </button>
             </div>
@@ -32,14 +31,14 @@ function ProjectDescriptionPanel({ projectName, value, onChange, onSave, saving,
                 <label className={LABEL} htmlFor="ai-project-description">Project description</label>
                 <textarea
                     id="ai-project-description"
-                    className={`${TEXTAREA} min-h-[160px]`}
+                    className={`${TEXTAREA} min-h-[200px]`}
                     value={value}
                     onChange={e => onChange(e.target.value)}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? "ai-project-description-error" : undefined}
                     placeholder="Describe your project..."
                 />
-                {error && <p id="ai-project-description-error" className={`${ERROR} mt-1`}>{error}</p>}
+                {error && <p id="ai-project-description-error" className={FIELD_ERROR}>{error}</p>}
             </div>
         </section>
     );

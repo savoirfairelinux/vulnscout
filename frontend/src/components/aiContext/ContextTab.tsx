@@ -38,7 +38,7 @@ function ContextTab({ draft, onDraftChange, variantId, projectName, variantName,
     );
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-5">
             <div>{textArea('variant_description', 'Variant description')}</div>
             <HostFolders
                 key={`host-folders-${variantId}`}
@@ -47,8 +47,10 @@ function ContextTab({ draft, onDraftChange, variantId, projectName, variantName,
                 variantName={variantName}
                 disabled={disabled || locked}
             />
-            <div>{textArea('environment', 'Environment')}</div>
-            <div>{textArea('other_info', 'Other information')}</div>
+            <div className="grid gap-5 lg:grid-cols-2">
+                <div>{textArea('environment', 'Environment')}</div>
+                <div>{textArea('other_info', 'Other information')}</div>
+            </div>
         </div>
     );
 }

@@ -174,7 +174,7 @@ describe('VulnModal AI actions', () => {
         expect(screen.queryByRole('button', { name: /^assess .* with ai$/i })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /edit$/i })).toHaveTextContent('Edit');
         const aiButton = screen.getByRole('button', { name: `Open agent chat for ${vulnerability.id}` });
-        expect(aiButton).toHaveTextContent('AI');
+        expect(aiButton).toHaveTextContent('Agent');
         expect(aiButton).toHaveAttribute('aria-controls', 'agent-panel');
 
         await user.click(aiButton);

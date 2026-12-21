@@ -1,10 +1,14 @@
-import { useEffect, useRef, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { Plus } from "lucide-react";
 import type { StrideComponent, StrideInteraction, VariantDraft } from "../../handlers/context";
 import { isReferenced, nextId } from "../../helpers/strideModel";
 import FieldErrorText from "./FieldErrorText";
 import { RequiredMark, RequiredNote } from "./RequiredMark";
 import { describeField } from "./fieldErrors";
-import { BUTTON_SECONDARY, FIELD, HELP } from "./styles";
+import {
+    BUTTON_SMALL, CELL, CELL_FIELD, COUNT_CHIP, FIELD, ID_CHIP, INNER_CARD_TITLE, REMOVE_TEXT_BUTTON, TABLE, TABLE_EMPTY,
+    TABLE_HEAD_ROW, TABLE_ROW, TH,
+} from "./styles";
 
 type Props = {
     draft: VariantDraft;
@@ -14,13 +18,12 @@ type Props = {
     disabled: boolean;
 };
 
-export const TH = "px-2 py-1 text-left text-xs font-semibold text-zinc-300";
-export const CELL = "px-1 py-1 align-middle";
-// Block display drops the inline baseline gap that would push the textarea above the row's centre.
-export const CELL_FIELD = `${FIELD} block resize-y`;
+export { CELL, TH };
+// Block display drops the inline baseline gap that would push the textarea above the row's top.
+export const CELL_TEXTAREA = `${CELL_FIELD} !h-auto block resize-y py-1.5`;
 // About ten rows (two-line text areas) before the table scrolls; the header stays visible.
-const TABLE_SCROLL = "overflow-auto max-h-[45rem] rounded border border-slate-700";
-const STICKY_HEAD = "sticky top-0 z-10 bg-slate-800";
+const TABLE_SCROLL = "overflow-auto max-h-[45rem]";
+const STICKY_HEAD = "sticky top-0 z-10";
 const BLOCKED_HINT = 'Remove its interactions, threat targets and risks first.';
 
 type Column<T> = {
@@ -74,7 +77,7 @@ function EndpointSelect({ components, value, exclude, label, disabled, onChange,
     aria: object;
 }>) {
     return (
-        <select className={FIELD} aria-label={label} value={value} disabled={disabled}
+        <select className={`${FIELD} !h-8 !text-[13px] min-w-[10rem]`} aria-label={label} value={value} disabled={disabled}
             onChange={e => onChange(e.target.value)} {...aria}>
             <option value="">Select a component</option>
             {components.map(c => (
@@ -101,10 +104,10 @@ function Cell<T extends { id: string }>({ row, index, col, noun, prefix, compone
         control = <EndpointSelect components={components} value={value} exclude={exclude} label={label}
             disabled={disabled} onChange={onChange} aria={aria} />;
     } else if (col.kind === 'text') {
-        control = <textarea rows={2} className={CELL_FIELD} aria-label={label} value={value}
+        control = <textarea rows={2} className={CELL_TEXTAREA} aria-label={label} value={value}
             disabled={disabled} onChange={e => onChange(e.target.value)} {...aria} />;
     } else {
-        control = <input type="text" className={FIELD} aria-label={label} value={value}
+        control = <input type="text" className={CELL_FIELD} aria-label={label} value={value}
             disabled={disabled} onChange={e => onChange(e.target.value)} {...aria} />;
     }
     return (
@@ -115,12 +118,64 @@ function Cell<T extends { id: string }>({ row, index, col, noun, prefix, compone
     );
 }
 
+/** Mono cyan chip for a row id (C1, I1, T1, R1); stays a row header for screen readers. */
+export function RowIdHeader({ id }: Readonly<{ id: string }>) {
+    return (
+        <th scope="row" className={`${CELL} w-px text-left`}>
+            <span className={ID_CHIP}>{id}</span>
+        </th>
+    );
+}
+
+/** Inner card around one editable table: title, row count and the add action above the table. */
+export function TableCard({ headingId, title, count, addLabel, addDisabled, addDescribedBy, onAdd, scrollerRef, children, footer }: Readonly<{
+    headingId: string; title: string; count?: number; addLabel: string; addDisabled: boolean; addDescribedBy?: string;
+    onAdd: () => void; scrollerRef?: RefObject<HTMLDivElement>; children: ReactNode; footer?: ReactNode;
+}>) {
+    return (
+        <div className="overflow-hidden rounded-[12px] border border-white/10 bg-neutral-800/60">
+            <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+                <h3 id={headingId} className={INNER_CARD_TITLE}>{title}</h3>
+                {count !== undefined && count > 0 && <span className={COUNT_CHIP}>{count}</span>}
+                <button type="button" className={`${BUTTON_SMALL} ml-auto`} disabled={addDisabled}
+                    aria-describedby={addDescribedBy} onClick={onAdd}>
+                    <Plus aria-hidden="true" className="h-4 w-4" />
+                    {addLabel}
+                </button>
+            </div>
+            <div ref={scrollerRef} className={TABLE_SCROLL}>{children}</div>
+            {footer}
+        </div>
+    );
+}
+
+/** Table shell with the slate header row; `empty` fills the body when there are no rows. */
+export function EditableTable({ headingId, headers, empty, minWidth = "min-w-[40rem]", children }: Readonly<{
+    headingId: string; headers: ReactNode[]; empty?: ReactNode; minWidth?: string; children: ReactNode;
+}>) {
+    return (
+        <table aria-labelledby={headingId} className={`${TABLE} ${minWidth} table-auto`}>
+            <thead className={STICKY_HEAD}>
+                <tr className={TABLE_HEAD_ROW}>{headers}</tr>
+            </thead>
+            <tbody>
+                {children}
+                {empty && (
+                    <tr className={TABLE_ROW}>
+                        <td colSpan={headers.length} className={TABLE_EMPTY}>{empty}</td>
+                    </tr>
+                )}
+            </tbody>
+        </table>
+    );
+}
+
 export function RemoveButton({ noun, id, hintId, blocked, disabled, onClick, hint = BLOCKED_HINT }: Readonly<{
     noun: string; id: string; hintId: string; blocked: boolean; disabled: boolean; onClick: () => void; hint?: string;
 }>) {
     return (
         <td className={CELL}>
-            <button type="button" className={BUTTON_SECONDARY} aria-label={`Remove ${noun} ${id}`}
+            <button type="button" className={REMOVE_TEXT_BUTTON} aria-label={`Remove ${noun} ${id}`}
                 disabled={disabled || blocked} aria-describedby={blocked ? hintId : undefined} onClick={onClick}>
                 Remove
             </button>
@@ -140,40 +195,30 @@ function EntityTable<T extends { id: string }>(props: Readonly<TableProps<T>>) {
         added.current = false;
         scrollerRef.current.scrollTop = scrollerRef.current.scrollHeight;
     }, [rows.length]);
+    const headers = [
+        <th key="id" scope="col" className={TH}>ID</th>,
+        ...columns.map(col => (
+            <th key={col.key} scope="col" className={TH}>{col.header}{col.required && <RequiredMark />}</th>
+        )),
+        <th key="remove" scope="col" className={TH}><span className="sr-only">Remove</span></th>,
+    ];
     return (
-        <div className="space-y-2">
-            <h3 id={headingId} className="text-sm font-semibold text-zinc-200">{title}</h3>
-            <div ref={scrollerRef} className={TABLE_SCROLL}>
-                <table aria-labelledby={headingId} className="w-full min-w-[40rem] table-auto border-collapse">
-                    <thead className={STICKY_HEAD}>
-                        <tr>
-                            <th scope="col" className={TH}>ID</th>
-                            {columns.map(col => (
-                                <th key={col.key} scope="col" className={TH}>{col.header}{col.required && <RequiredMark />}</th>
-                            ))}
-                            <th scope="col" className={TH}><span className="sr-only">Remove</span></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.map((row, index) => (
-                            <tr key={row.id} className="border-t border-slate-700">
-                                <th scope="row" className="px-2 py-1 text-left text-sm font-mono text-zinc-200">{row.id}</th>
-                                {columns.map(col => <Cell key={col.key} {...props} row={row} index={index} col={col} />)}
-                                <RemoveButton noun={noun} id={row.id} hintId={`ai-variant-${prefix}-${index}-blocked`}
-                                    blocked={props.blocked(row.id)} disabled={disabled} onClick={() => props.onRemove(index)} />
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-            {rows.length === 0 && <p className={HELP}>{`No ${noun}s yet.`}</p>}
-            <button type="button" className={BUTTON_SECONDARY} disabled={disabled} onClick={() => {
+        <TableCard headingId={headingId} title={title} count={rows.length} addLabel={props.addLabel}
+            addDisabled={disabled} scrollerRef={scrollerRef} onAdd={() => {
                 added.current = true;
                 props.onAdd();
             }}>
-                {props.addLabel}
-            </button>
-        </div>
+            <EditableTable headingId={headingId} headers={headers} empty={rows.length === 0 ? `No ${noun}s yet.` : undefined}>
+                {rows.map((row, index) => (
+                    <tr key={row.id} className={TABLE_ROW}>
+                        <RowIdHeader id={row.id} />
+                        {columns.map(col => <Cell key={col.key} {...props} row={row} index={index} col={col} />)}
+                        <RemoveButton noun={noun} id={row.id} hintId={`ai-variant-${prefix}-${index}-blocked`}
+                            blocked={props.blocked(row.id)} disabled={disabled} onClick={() => props.onRemove(index)} />
+                    </tr>
+                ))}
+            </EditableTable>
+        </TableCard>
     );
 }
 
@@ -188,7 +233,7 @@ function SystemTables({ draft, onDraftChange, fieldErrors, removedIds, disabled 
     };
 
     return (
-        <>
+        <div className="space-y-4">
             <RequiredNote />
             <EntityTable<StrideComponent>
                 title="Components" noun="component" prefix="components" addLabel="Add component"
@@ -216,7 +261,7 @@ function SystemTables({ draft, onDraftChange, fieldErrors, removedIds, disabled 
                 onEdit={(i, key, value) => update({ interactions: edit(stride.interactions, i, key, value) })}
                 onRemove={i => update({ interactions: remove(stride.interactions, i) })}
             />
-        </>
+        </div>
     );
 }
 

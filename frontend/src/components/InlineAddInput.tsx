@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPlus, faSpinner } from '@fortawesome/free-solid-svg-icons';
+import { Plus, LoaderCircle } from 'lucide-react';
+import { fieldErrorClass, inputClass as sharedInputClass } from '../helpers/overviewStyles';
 
 type InlineAddInputProps = {
     isOpen: boolean;
@@ -20,8 +20,8 @@ type InlineAddInputProps = {
     className?: string;
 };
 
-const inputClass = 'min-w-0 flex-1 rounded px-2 py-1 text-xs bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400';
-const submitClass = 'flex h-7 w-7 shrink-0 items-center justify-center rounded bg-cyan-800 text-white hover:bg-cyan-700 disabled:opacity-40 disabled:cursor-not-allowed';
+const inputClass = `${sharedInputClass} min-w-0 flex-1`;
+const submitClass = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-cyan-800 text-white transition-colors hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light';
 
 export default function InlineAddInput({
     isOpen,
@@ -116,7 +116,7 @@ export default function InlineAddInput({
 
     return (
         <div className={className}>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
                 <input
                     ref={inputRef}
                     type="text"
@@ -143,10 +143,12 @@ export default function InlineAddInput({
                     disabled={!trimmed || busy}
                     onClick={() => void submit()}
                 >
-                    <FontAwesomeIcon icon={busy ? faSpinner : faPlus} spin={busy} />
+                    {busy
+                        ? <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+                        : <Plus aria-hidden="true" size={16} strokeWidth={2.25} />}
                 </button>
             </div>
-            {error && <p id={errorId} role="alert" className="mt-1 text-xs text-red-400">{error}</p>}
+            {error && <p id={errorId} role="alert" className={fieldErrorClass}>{error}</p>}
         </div>
     );
 }

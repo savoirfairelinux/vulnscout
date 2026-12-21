@@ -539,9 +539,9 @@ describe('ScanHistory selected variant scope', () => {
 
         fireEvent.click(await screen.findByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByTestId('scan-diff-modal-backdrop')).toBeInTheDocument();
-        expect(screen.getByText('Added packages (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Added packages 1'})).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /Findings/}));
-        expect(screen.getByText('Findings on upgraded packages (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Findings on upgraded packages 1'})).toBeInTheDocument();
         const diffModal = screen.getByTestId('scan-diff-modal-backdrop');
         const filters = diffModal.querySelectorAll<HTMLInputElement>('input[type="text"]');
         expect(filters.length).toBeGreaterThan(0);
@@ -549,9 +549,9 @@ describe('ScanHistory selected variant scope', () => {
         fireEvent.change(filters[0], {target: {value: 'does-not-match'}});
         fireEvent.change(filters[0], {target: {value: ''}});
         fireEvent.click(screen.getByRole('button', {name: /Vulnerabilities/}));
-        expect(screen.getByText('Removed vulnerabilities (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Removed vulnerabilities 1'})).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /Assessments/}));
-        expect(screen.getByText('Removed assessments (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Removed assessments 1'})).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: 'Close'}));
     });
 
@@ -607,7 +607,7 @@ describe('ScanHistory selected variant scope', () => {
         fireEvent.click(screen.getByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByText('Tool scan diff details')).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /New Discovered/}));
-        expect(screen.getByText('New findings discovered (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'New findings discovered 1'})).toBeInTheDocument();
     });
 
     test('exercises simple timeline, wizard, description, delete, and import controls', async () => {

@@ -7,7 +7,7 @@ import Vulnerabilities, { SEVERITY_ORDER, getVulnerabilityStatusSummary, isVulne
 import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale, Filler, ChartEvent } from 'chart.js';
 import type { Plugin } from 'chart.js';
 import { Pie, Line, Bar } from 'react-chartjs-2';
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, LoaderCircle, TriangleAlert } from "lucide-react";
 import SeverityTag from "../components/SeverityTag";
 import VulnModal from "../components/VulnModal";
 import { DonutFrame, LegendGrid, OverviewCard, SeeAllButton } from "../components/OverviewWidgets";
@@ -659,8 +659,14 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                   </>
                 ) : (
                   trendError
-                    ? <p role="alert" className="text-[14px] text-red-300">Could not load assessment history.</p>
-                    : <p role="status" className="text-[14px] text-neutral-300">Loading assessment history…</p>
+                    ? <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+                        <TriangleAlert aria-hidden="true" size={22} className="text-red-300" />
+                        <p role="alert" className="text-[14px] text-neutral-300">Could not load assessment history.</p>
+                      </div>
+                    : <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
+                        <LoaderCircle aria-hidden="true" size={22} className="animate-spin text-sfl-light" />
+                        <p role="status" className="text-[14px] text-neutral-300">Loading assessment history…</p>
+                      </div>
                 )}
               </div>
             </OverviewCard>

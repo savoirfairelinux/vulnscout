@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons';
+import { Check, Copy } from 'lucide-react';
 
 /** Markdown code block with its own copy button, so each value can be pasted on its own. */
 function AgentCodeBlock({ children, buttonClassName, onCopyError }: Readonly<{
@@ -26,9 +25,9 @@ function AgentCodeBlock({ children, buttonClassName, onCopyError }: Readonly<{
 
     return (
         <div className="relative my-3">
-            <pre ref={block} className="max-w-full overflow-x-auto rounded border border-neutral-200 bg-neutral-50 p-3 pr-11 dark:border-neutral-800 dark:bg-neutral-900 [&_code]:bg-transparent [&_code]:p-0">{children}</pre>
+            <pre ref={block} className="max-w-full overflow-x-auto rounded-[10px] border border-white/10 bg-zinc-900 p-3 pr-11 font-mono text-[13px] leading-5 text-neutral-100 [&_code]:bg-transparent [&_code]:p-0">{children}</pre>
             <button type="button" title={copied ? 'Copied' : 'Copy code block'} aria-label="Copy code block" onClick={() => void copy()} className={`${buttonClassName} absolute right-1 top-1 h-8 w-8`}>
-                <FontAwesomeIcon icon={copied ? faCheck : faCopy} className="text-xs" />
+                {copied ? <Check aria-hidden="true" size={15} className="text-green-400" /> : <Copy aria-hidden="true" size={15} />}
             </button>
         </div>
     );

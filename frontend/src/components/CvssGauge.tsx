@@ -4,15 +4,22 @@ type Props = {
     data: CVSS;
 };
 
-function CvssGauge ({ data }: Readonly<Props>) {
-    // percent to deg => Math.round(((value / 100) * 180 - 45) * 10) / 10
-    // src: https://gist.github.com/gquittet/77dd931ebfa7b8a73f2711faee0a7292
+const ARC = "M 20 100 A 80 80 0 0 1 180 100";
 
+const scoreTone = (score: number): { stroke: string; text: string; label: string } => {
+    if (score >= 9.0) return { stroke: "stroke-red-600", text: "text-red-300", label: "Critical" };
+    if (score >= 7.0) return { stroke: "stroke-orange-500", text: "text-orange-300", label: "High" };
+    if (score >= 4.0) return { stroke: "stroke-yellow-500", text: "text-yellow-300", label: "Medium" };
+    if (score > 0.0) return { stroke: "stroke-yellow-300", text: "text-yellow-200", label: "Low" };
+    return { stroke: "stroke-green-500", text: "text-green-300", label: "None" };
+};
+
+function CvssGauge ({ data }: Readonly<Props>) {
     if (data.base_score === null) {
         return (
-            <div className="bg-gray-800 w-full aspect-[2] flex flex-col items-center justify-center">
-                <span className="text-3xl">Unknown</span>
-                <span className="text-sm">{data.author}</span>
+            <div className="flex aspect-[2] w-full flex-col items-center justify-center gap-1">
+                <span className="text-[24px] font-semibold text-neutral-300">Unknown</span>
+                <span className="text-[13px] text-neutral-400">{data.author}</span>
             </div>
         );
     }
@@ -20,45 +27,32 @@ function CvssGauge ({ data }: Readonly<Props>) {
     if (typeof data.base_score !== 'number' || data.base_score < 0.0 || data.base_score > 10.0)
         return <></>;
 
-    // score is in the range 0-10, so we multiply by 18 to get the angle
-    const score_angle = Number(data.base_score) * 18 - 45;
-    let score_color = 'bg-green-500';
-    if (data.base_score >= 4.0)
-        score_color = 'bg-orange-500';
-    if (data.base_score >= 7.0)
-        score_color = 'bg-red-500';
-    if (data.base_score >= 9.0)
-        score_color = 'bg-red-900';
+    const tone = scoreTone(data.base_score);
+    const filled = Math.max(0, Math.min(100, data.base_score * 10));
 
     return (
-    <div className="bg-gray-800 w-full aspect-[2] overflow-hidden">
-        <div className="relative flex items-center justify-center bg-gray-800">
-            {/* Outer ring with ranges (rotate angles modifiable to get custom range) */}
-            <div className="absolute top-0 aspect-square w-full rounded-full rotate-[calc(0deg-45deg)] bg-gradient-to-tr from-transparent from-50% to-green-600 to-50% transition-transform duration-500"></div>
-            <div className="absolute top-0 aspect-square w-full rounded-full rotate-[calc(72deg-45deg)] bg-gradient-to-tr from-transparent from-50% to-orange-400 to-50% transition-transform duration-500"></div>
-            <div className="absolute top-0 aspect-square w-full rounded-full rotate-[calc(126deg-45deg)] bg-gradient-to-tr from-transparent from-50% to-red-500 to-50% transition-transform duration-500"></div>
-            <div className="absolute top-0 aspect-square w-full rounded-full rotate-[calc(162deg-45deg)] bg-gradient-to-tr from-transparent from-50% to-red-800 to-50% transition-transform duration-500"></div>
-
-            <div className="relative flex w-full p-4">
-                {/* Optional black seperation if the gauge has the same colour as the outer ring */}
-                <div className="absolute flex aspect-square justify-center rounded-full bg-black w-[calc(100%-2rem)]"></div>
-
-                <div className="relative flex w-full p-1">
-                    {/* Actual gauge, change angle again for a dynamic value */}
-                    <div className={`absolute flex aspect-square w-[calc(100%-0.5rem)] justify-center rounded-full ${score_color}`}></div>
-
-                    <div className="relative flex w-full">
-                        <div style={{transform: `rotate(${score_angle}deg)`}} className="absolute aspect-square w-full rounded-full bg-gradient-to-tr from-transparent from-50% to-gray-800 to-50% transition-transform duration-500"></div>
-
-                        <div className="relative flex w-full p-2">
-                            <div className="absolute flex aspect-square w-[calc(100%-1rem)] justify-center rounded-full bg-gray-800 "></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div className="absolute bottom-2 w-full truncate text-center translate-y-6 text-3xl">{data.base_score}</div>
-            <div className="absolute bottom-2 w-full truncate text-center translate-y-12 text-sm">{data.author}</div>
+    <div className="mx-auto w-full max-w-[260px]">
+        <div className="relative">
+        <svg viewBox="0 0 200 110" className="w-full" aria-hidden="true">
+            <path d={ARC} pathLength={100} fill="none" strokeWidth={14} strokeLinecap="round" className="stroke-white/10" />
+            {filled > 0 && (
+                <path
+                    d={ARC}
+                    pathLength={100}
+                    fill="none"
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    strokeDasharray={`${filled} 100`}
+                    className={`${tone.stroke} transition-[stroke-dasharray] duration-500`}
+                />
+            )}
+        </svg>
+        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center">
+            <span className="text-[30px] font-semibold leading-none tabular-nums text-neutral-50">{data.base_score}</span>
+            <span aria-hidden="true" className={`mt-1 text-[12px] font-semibold uppercase tracking-[.08em] ${tone.text}`}>{tone.label}</span>
         </div>
+        </div>
+        <div className="mt-2 truncate text-center text-[13px] text-neutral-400">{data.author}</div>
     </div>
     );
 }

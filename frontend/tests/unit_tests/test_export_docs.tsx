@@ -60,7 +60,7 @@ describe('Exports Page', () => {
 
         expect(await screen.findByRole('heading', { name: 'Export' })).toBeInTheDocument();
         expect(screen.getByRole('region', { name: 'Generate export' })).toBeInTheDocument();
-        expect(screen.getByText(/Settings > Custom reports & assets/i)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Settings › Custom reports & assets' })).toHaveAttribute('href', '/settings/custom-export');
         expect(screen.queryByRole('button', { name: /upload a custom report or asset/i })).not.toBeInTheDocument();
     });
 
@@ -151,12 +151,9 @@ describe('Exports Page', () => {
         expect(screen.getByTestId('export-variant-grid')).not.toHaveClass(
             'sm:grid-cols-2', 'xl:grid-cols-3',
         );
-        expect(screen.getByRole('checkbox', { name: 'alpha' }).closest('label')).toHaveClass(
-            'border-cyan-500', 'bg-cyan-950/40',
-        );
         const region = screen.getByRole('region', { name: 'Generate export' });
         expect(region).not.toHaveClass('[&_.text-sm]:!text-lg');
-        expect(region).toHaveClass('border-white/10', 'bg-neutral-900');
+        expect(region).toHaveClass('rounded-[14px]', 'bg-zinc-700');
         expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
     });
 

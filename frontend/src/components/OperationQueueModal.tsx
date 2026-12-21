@@ -11,6 +11,7 @@ import {
     faLeaf, faSeedling, faShieldHalved,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { LoaderCircle } from "lucide-react";
 import OperationQueuePanel from "./OperationQueuePanel";
 import OperationRunPanel from "./OperationRunPanel";
 import ModalShell from "./ModalShell";
@@ -121,13 +122,13 @@ function OperationQueueModal({ isOpen, onClose }: Readonly<Props>) {
             contentClassName="overflow-y-auto"
         >
             {connection === "reconnecting" && (
-                <p role="status" className="border-b border-amber-700/60 bg-amber-900/30 px-4 py-2 text-xs text-amber-200">
-                    Reconnecting to the operation stream…
+                <p role="status" className="mb-3 flex items-center gap-2 rounded-[10px] border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-[13px] text-amber-200">
+                    <LoaderCircle aria-hidden="true" size={15} className="animate-spin" />Reconnecting to the operation stream…
                 </p>
             )}
-            {downloadError && <p role="alert" className="px-4 py-2 text-sm text-red-300">{downloadError}</p>}
+            {downloadError && <p role="alert" className="mb-3 rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{downloadError}</p>}
             {operations.length > 0 ? (
-                <div className="overflow-hidden rounded-lg border border-neutral-700 divide-y divide-neutral-700">
+                <div className="space-y-3">
                     {groupQueueItems(operations).map(item => item.type === "operation"
                         ? renderOperation(item.operation, false)
                         : (
@@ -144,7 +145,7 @@ function OperationQueueModal({ isOpen, onClose }: Readonly<Props>) {
                         ))}
                 </div>
             ) : (
-                <p className="py-8 text-center text-sm text-neutral-400">No operations to display.</p>
+                <p className="py-12 text-center text-[14px] text-neutral-400">No operations to display.</p>
             )}
         </ModalShell>
     );

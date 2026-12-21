@@ -23,7 +23,8 @@ function SystemTab({ draft, onDraftChange, fieldErrors, disabled = false }: Read
     // Ids removed since this draft was loaded; never handed out again before a save.
     const removedIds = useRef<string[]>([]);
     return (
-        <div className="space-y-4">
+        <div className="space-y-5">
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {FIELDS.map(({ key, label }) => {
                 const path = `system.${key}`;
                 const id = `ai-variant-system-${key.replace(/_/g, '-')}`;
@@ -42,6 +43,7 @@ function SystemTab({ draft, onDraftChange, fieldErrors, disabled = false }: Read
                     </div>
                 );
             })}
+            </div>
             <SystemTables
                 draft={draft}
                 onDraftChange={onDraftChange}

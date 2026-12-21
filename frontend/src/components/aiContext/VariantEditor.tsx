@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { Loader2 } from "lucide-react";
+import { tabClass, tabCountClass, tabListClass } from "../../helpers/overviewStyles";
 import type { VariantDraft } from "../../handlers/context";
 import ContextTab from "./ContextTab";
 import SystemTab from "./SystemTab";
@@ -42,7 +42,6 @@ const TABS: { key: VariantTab; label: string }[] = [
 
 const tabId = (key: VariantTab) => `ai-variant-tab-${key}`;
 const panelId = (key: VariantTab) => `ai-variant-panel-${key}`;
-const TAB = "px-4 py-2 text-sm font-semibold border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400";
 
 /** Target tab for a tablist key press (arrows wrap, Home/End jump), or null for other keys. */
 function keyTarget(key: string, index: number): number | null {
@@ -59,6 +58,12 @@ function VariantEditor({
     onCopyFrom, fieldErrors, draftGeneration, tab, onTabChange, locked = false, extraActions,
 }: Readonly<Props>) {
     const tabRefs = useRef<Partial<Record<VariantTab, HTMLButtonElement | null>>>({});
+    const counts: Record<VariantTab, number> = {
+        context: 0,
+        system: 0,
+        threat_model: draft.stride.threats.length,
+        risks: draft.stride.risks.length,
+    };
 
     // Automatic activation: moving focus also selects the tab.
     const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -71,22 +76,23 @@ function VariantEditor({
     };
 
     return (
-        <section aria-labelledby="ai-variant-heading" className={`${PANEL} space-y-3`}>
+        <section aria-labelledby="ai-variant-heading" className={`${PANEL} space-y-5`}>
             <div className="flex flex-wrap items-center gap-3">
-                <h2 id="ai-variant-heading" className="text-xl font-bold text-white">{variantName}</h2>
+                <h2 id="ai-variant-heading" className="text-[20px] font-bold leading-tight text-white">{variantName}</h2>
                 <span className={BADGE_VARIANT}>Variant</span>
                 <button type="button" onClick={onCopyFrom} disabled={!onCopyFrom || saving || locked} className={BUTTON_SECONDARY}>
                     Copy from…
                 </button>
                 {extraActions}
                 <button type="button" onClick={onSave} disabled={!dirty || saving || locked} className={`${BUTTON_PRIMARY} ml-auto`}>
-                    {saving && <FontAwesomeIcon icon={faSpinner} spin />}
+                    {saving && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                     Save changes
                 </button>
             </div>
-            <div role="tablist" aria-label="Variant context sections" className="flex border-b border-slate-700">
+            <div role="tablist" aria-label="Variant context sections" className={tabListClass}>
                 {TABS.map(({ key, label }, index) => {
                     const selected = key === tab;
+                    const count = counts[key];
                     return (
                         <button
                             key={key}
@@ -99,9 +105,11 @@ function VariantEditor({
                             tabIndex={selected ? 0 : -1}
                             onClick={() => onTabChange(key)}
                             onKeyDown={event => handleKeyDown(event, index)}
-                            className={`${TAB} ${selected ? 'border-cyan-400 text-white' : 'border-transparent text-zinc-400 hover:text-zinc-200'}`}
+                            className={tabClass(selected)}
                         >
                             {label}
+                            {/* Hidden from the tab name; each table repeats its row count. */}
+                            {count > 0 && <span aria-hidden="true" className={tabCountClass(selected)}>{count}</span>}
                         </button>
                     );
                 })}

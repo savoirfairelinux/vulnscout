@@ -2,14 +2,24 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Context, { type HostMountList } from "../../handlers/context";
 import AgentCodeBlock from "../AgentCodeBlock";
 import HelpPopover from "../HelpPopover";
-import { BUTTON_SECONDARY, ERROR, HELP, LABEL, WARNING } from "./styles";
+import { iconButtonClass } from "../../helpers/overviewStyles";
+import {
+    BUTTON_SMALL, ERROR, HELP, INNER_CARD, INNER_CARD_TITLE, TABLE, TABLE_HEAD_ROW, TABLE_ROW, TH, WARNING,
+} from "./styles";
 
 const message = (failure: unknown, fallback: string) => failure instanceof Error ? failure.message : fallback;
 const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 const HELPER_START = './vulnscout ai-context helper start';
 const HELPER_RESTART = './vulnscout ai-context helper restart';
 const MISSING_FOLDER = 'Host folder not found.';
-const HELP_BUTTON = 'text-sky-300 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-cyan-400';
+const HELP_BUTTON = 'text-sfl-link hover:text-cyan-100 focus-visible:ring-2 focus-visible:ring-sfl-light';
+const COPY_BUTTON = `${iconButtonClass} bg-neutral-900`;
+// AgentCodeBlock is shared; restyle its light/dark pre to the code surface from the style guide.
+const CODE_BLOCK = [
+    "[&>div]:!my-0 [&_pre]:!rounded-[10px] [&_pre]:!border-white/10 [&_pre]:!bg-neutral-900",
+    "[&_pre]:!py-3 [&_pre]:pl-4 [&_pre]:font-mono [&_pre]:text-[13px] [&_pre]:text-neutral-100",
+].join(" ");
+const CELL = "px-3 py-2.5 align-middle";
 
 type Props = { variantId: string; projectName: string; variantName: string; disabled: boolean };
 type HostMount = HostMountList['mounts'][number];
@@ -97,9 +107,9 @@ function HostFolders({ variantId, projectName, variantName, disabled }: Readonly
     const copyError = () => setError('Could not copy the command. Select and copy it manually.');
 
     return (
-        <section aria-labelledby={headingId} className="space-y-2">
-            <div className={`relative flex items-center gap-2 ${LABEL}`}>
-                <h3 id={headingId}>Attached host folders</h3>
+        <section aria-labelledby={headingId} className={`${INNER_CARD} space-y-3`}>
+            <div className="relative flex flex-wrap items-center gap-2">
+                <h3 id={headingId} className={INNER_CARD_TITLE}>Attached host folders</h3>
                 <HelpPopover ariaLabel="Attached host folders help" role="tooltip" className="!static"
                     buttonClassName={HELP_BUTTON} surfaceClassName="!left-0 !right-auto max-w-full">
                     <p>
@@ -109,93 +119,104 @@ function HostFolders({ variantId, projectName, variantName, disabled }: Readonly
                         path, then refresh the list.
                     </p>
                 </HelpPopover>
+                <button type="button" className={`${BUTTON_SMALL} ml-auto`} disabled={busy} onClick={() => void load()}>
+                    Refresh folder status
+                </button>
             </div>
             {attach && (
-                <AgentCodeBlock buttonClassName={BUTTON_SECONDARY} onCopyError={copyError}>
-                    <code>{`${attach} 'src=/path/to/folder'`}</code>
-                </AgentCodeBlock>
+                <div className={CODE_BLOCK}>
+                    <AgentCodeBlock buttonClassName={COPY_BUTTON} onCopyError={copyError}>
+                        <code>{`${attach} 'src=/path/to/folder'`}</code>
+                    </AgentCodeBlock>
+                </div>
             )}
             {helperDown && (
                 <p role="alert" className={WARNING}>Host folder helper unavailable: {list.helper.message}</p>
             )}
-            {list && mounts.length === 0 && <p className={HELP}>No host folders attached.</p>}
+            {list && mounts.length === 0 && <p className={`${HELP} text-[13px]`}>No host folders attached.</p>}
             {mounts.length > 0 && (
-                <table aria-label="Attached folders" className="w-full text-left text-sm text-zinc-200">
-                    <thead className="border-b border-slate-600">
-                        <tr>
-                            <th scope="col" className="py-1 pr-2">Name</th>
-                            <th scope="col" className="py-1 pr-2">Host folder</th>
-                            <th scope="col" className="py-1 pr-2">Status</th>
-                            <th scope="col" className="py-1">Detach</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-700">
-                        {mounts.map(mount => (
-                            <tr key={mount.attachment_id}>
-                                <th scope="row" className="py-1 pr-2 font-normal [overflow-wrap:anywhere]">
-                                    <code>{mount.alias}</code>
-                                </th>
-                                <td className="py-1 pr-2 [overflow-wrap:anywhere]">{mount.host_path}</td>
-                                <td className="py-1 pr-2">
-                                    {mount.status === 'available' ? (
-                                        <span className="text-xs text-green-400">Available</span>
-                                    ) : (
-                                        <div className={`flex flex-wrap items-center gap-x-1 ${WARNING}`}>
-                                            <span>Unavailable</span>
-                                            {mount.message && (
-                                                <HelpPopover ariaLabel={`Unavailable: ${mount.alias} status details`} role="tooltip"
-                                                    buttonClassName={HELP_BUTTON}
-                                                    surfaceClassName="max-w-[16rem] [overflow-wrap:anywhere]">
-                                                    {mount.message}
-                                                </HelpPopover>
-                                            )}
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="py-1">
-                                    <button type="button" className={BUTTON_SECONDARY} disabled={disabled || busy}
-                                        aria-label={`Detach ${mount.alias}`} onClick={() => void detach(mount)}>
-                                        Detach
-                                    </button>
-                                </td>
+                <div className="overflow-x-auto rounded-[10px] border border-white/10">
+                    <table aria-label="Attached folders" className={`${TABLE} text-neutral-200`}>
+                        <thead>
+                            <tr className={TABLE_HEAD_ROW}>
+                                <th scope="col" className={TH}>Name</th>
+                                <th scope="col" className={TH}>Host folder</th>
+                                <th scope="col" className={TH}>Status</th>
+                                <th scope="col" className={TH}>Detach</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            {mounts.map(mount => (
+                                <tr key={mount.attachment_id} className={TABLE_ROW}>
+                                    <th scope="row" className={`${CELL} text-left font-normal [overflow-wrap:anywhere]`}>
+                                        <code className="font-mono text-[12.5px]">{mount.alias}</code>
+                                    </th>
+                                    <td className={`${CELL} font-mono text-[12.5px] [overflow-wrap:anywhere]`}>{mount.host_path}</td>
+                                    <td className={CELL}>
+                                        {mount.status === 'available' ? (
+                                            <span className="text-[13px] font-medium text-emerald-300">Available</span>
+                                        ) : (
+                                            <div className={`flex flex-wrap items-center gap-x-1 font-medium ${WARNING}`}>
+                                                <span>Unavailable</span>
+                                                {mount.message && (
+                                                    <HelpPopover ariaLabel={`Unavailable: ${mount.alias} status details`} role="tooltip"
+                                                        buttonClassName={HELP_BUTTON}
+                                                        surfaceClassName="max-w-[16rem] [overflow-wrap:anywhere]">
+                                                        {mount.message}
+                                                    </HelpPopover>
+                                                )}
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td className={CELL}>
+                                        <button type="button"
+                                            className="rounded-md px-1.5 py-1 text-[13px] font-semibold text-red-300 hover:bg-red-900/30 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:opacity-40"
+                                            disabled={disabled || busy}
+                                            aria-label={`Detach ${mount.alias}`} onClick={() => void detach(mount)}>
+                                            Detach
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             )}
-            {busy && <p role="status" className={HELP}>Checking attached folders...</p>}
-            {notice && <p role="status" className={HELP}>{notice}</p>}
+            {busy && <p role="status" className={`${HELP} text-[13px]`}>Checking attached folders...</p>}
+            {notice && <p role="status" className={`${HELP} text-[13px]`}>{notice}</p>}
             {error && <p role="alert" className={ERROR}>{error}</p>}
             {(helperCommand || missingFolders.length > 0 || reapprovable.length > 0) && (
-                <div role="group" aria-label="Reconnect host folders">
+                <div role="group" aria-label="Reconnect host folders" className="space-y-3 border-t border-white/10 pt-3">
                     {helperCommand && (
                         <>
-                            <p className={HELP}>
+                            <p className="text-[13px] text-neutral-300">
                                 Try restoring the shared helper. Run this from the launcher directory on the
                                 container host, then refresh. If folders remain unavailable, check their status details.
                             </p>
-                            <AgentCodeBlock key={helperCommand} buttonClassName={BUTTON_SECONDARY} onCopyError={copyError}>
-                                <code>{helperCommand}</code>
-                            </AgentCodeBlock>
+                            <div className={CODE_BLOCK}>
+                                <AgentCodeBlock key={helperCommand} buttonClassName={COPY_BUTTON} onCopyError={copyError}>
+                                    <code>{helperCommand}</code>
+                                </AgentCodeBlock>
+                            </div>
                         </>
                     )}
                     {missingFolders.length > 0 && (
-                        <p className={HELP}>
+                        <p className="text-[13px] text-neutral-300">
                             Missing folders: {missingFolders.map(mount => mount.alias).join(', ')}.
                             {' Restore them at their listed host paths, then refresh.'}
                         </p>
                     )}
                     {reapprovable.length > 0 && (
                         <>
-                            <p className={HELP}>
+                            <p className="text-[13px] text-neutral-300">
                                 Verify each path still points to the intended folder before reapproving it.
                                 Run the individual command from the launcher directory on the container host, then refresh.
                             </p>
                             {reapprovable.map(mount => {
                                 const command = `${attach} ${quote(`${mount.alias}=${mount.host_path}`)}`;
                                 return (
-                                    <div key={command} role="group" aria-label={`Reapprove ${mount.alias}`}>
-                                        <AgentCodeBlock buttonClassName={BUTTON_SECONDARY} onCopyError={copyError}>
+                                    <div key={command} role="group" aria-label={`Reapprove ${mount.alias}`} className={CODE_BLOCK}>
+                                        <AgentCodeBlock buttonClassName={COPY_BUTTON} onCopyError={copyError}>
                                             <code>{command}</code>
                                         </AgentCodeBlock>
                                     </div>
@@ -205,9 +226,6 @@ function HostFolders({ variantId, projectName, variantName, disabled }: Readonly
                     )}
                 </div>
             )}
-            <button type="button" className={BUTTON_SECONDARY} disabled={busy} onClick={() => void load()}>
-                Refresh folder status
-            </button>
         </section>
     );
 }

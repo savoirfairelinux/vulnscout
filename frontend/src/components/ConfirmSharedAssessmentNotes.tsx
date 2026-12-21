@@ -1,4 +1,4 @@
-import ConfirmationModal from "./ConfirmationModal";
+import { AdvisoryConfirmModal } from "./VulnModalParts";
 
 type Props = {
     isOpen: boolean;
@@ -8,7 +8,7 @@ type Props = {
 
 export default function ConfirmSharedAssessmentNotes({ isOpen, onConfirm, onCancel }: Readonly<Props>) {
     return (
-        <ConfirmationModal
+        <AdvisoryConfirmModal
             isOpen={isOpen}
             title="Do these Notes apply to the new targets?"
             message="Confirm that the shared Notes, including any citations and supporting evidence, apply to every newly added package and variant pair. Go back to revise the Notes if needed."

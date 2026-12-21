@@ -1,7 +1,6 @@
 import { useReducer, useCallback } from "react";
 import React from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCopy, faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
+import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import type {
     CopyAssessmentsPreviewGroup,
     CopyAssessmentsPreviewCandidate,
@@ -9,6 +8,9 @@ import type {
     CopyAssessmentsAssessmentDetails,
 } from "../handlers/variant";
 import ModalShell, { ModalActions, ModalButton } from "./ModalShell";
+import { StatusPill } from "./ReviewParts";
+import { iconButtonClass, selectClass } from "../helpers/overviewStyles";
+import { reviewCheckboxClass } from "../helpers/reviewStyles";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -112,17 +114,6 @@ function reducer(state: ModalState, action: Action): ModalState {
 // Assessment-detail badge helpers
 // ---------------------------------------------------------------------------
 
-function statusBadgeClass(simplified: string): string {
-    switch (simplified) {
-        case "Not affected":       return "bg-emerald-700 text-emerald-100";
-        case "Exploitable":        return "bg-red-800 text-red-100";
-        case "Fixed":              return "bg-teal-700 text-teal-100";
-        case "Pending Assessment": return "bg-amber-700 text-amber-100";
-        case "False Positive":     return "bg-purple-700 text-purple-100";
-        default:                   return "bg-slate-600 text-zinc-200";
-    }
-}
-
 function AssessmentDetailRow({ details }: Readonly<{ details: CopyAssessmentsAssessmentDetails }>) {
     const fields: { label: string; value: string | null | undefined }[] = [
         { label: "Justification",    value: details.justification },
@@ -133,23 +124,19 @@ function AssessmentDetailRow({ details }: Readonly<{ details: CopyAssessmentsAss
     ];
     const populated = fields.filter((f) => f.value);
     return (
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]">
             <span>
-                <span className="text-zinc-400">Status: </span>
-                <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                    statusBadgeClass(details.simplified_status)
-                }`}>
-                    {details.simplified_status || details.status || "—"}
-                </span>
+                <span className="text-neutral-400">Status: </span>
+                <StatusPill status={details.simplified_status || details.status || "—"} />
             </span>
             {populated.map(({ label, value }) => (
                 <span key={label}>
-                    <span className="text-zinc-400">{label}: </span>
-                    <span className="text-zinc-200">{value}</span>
+                    <span className="text-neutral-400">{label}: </span>
+                    <span className="text-neutral-100">{value}</span>
                 </span>
             ))}
             {populated.length === 0 && !details.simplified_status && (
-                <span className="text-zinc-500 italic">No additional details.</span>
+                <span className="italic text-neutral-500">No additional details.</span>
             )}
         </div>
     );
@@ -209,7 +196,7 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
 
     const footer = (
         <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-zinc-400">
+            <p className="text-[13px] text-neutral-400">
                 {selectableCount === 0
                     ? "Nothing selected — confirm to copy nothing."
                     : `${selectableCount} assessment${selectableCount !== 1 ? "s" : ""} will be copied.`}
@@ -224,7 +211,7 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
                     variant="primary"
                     onClick={handleConfirm}
                 >
-                    <FontAwesomeIcon icon={faCopy} className="mr-2" aria-hidden="true" />
+                    <Copy className="h-4 w-4" aria-hidden="true" />
                     Confirm Copy
                 </ModalButton>
             </ModalActions>
@@ -236,7 +223,7 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
             isOpen={isOpen}
             title="Review Copy Alignments"
             subtitle={previewMessage}
-            icon={<FontAwesomeIcon icon={faCopy} className="text-cyan-400" aria-hidden="true" />}
+            icon={<Copy className="h-5 w-5 text-sfl-link" aria-hidden="true" />}
             onClose={onCancel}
             closeLabel="Close"
             testId="copy-review-modal-backdrop"
@@ -245,21 +232,21 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
             footer={footer}
         >
             {/* Toolbar */}
-            <div className="flex items-center gap-3 px-5 py-2 border-b border-slate-700/70 bg-slate-900/30">
-                <span className="text-xs text-zinc-400">
+            <div className="flex items-center gap-4 border-b border-white/10 bg-white/[0.02] px-5 py-2.5">
+                <span className="text-[13px] tabular-nums text-neutral-300">
                     {selectableCount} of {totalSelectable} selected
                 </span>
                 <button
                     type="button"
                     onClick={() => dispatch({ type: "SELECT_ALL" })}
-                    className="text-xs text-cyan-400 hover:text-cyan-300 underline"
+                    className="rounded text-[13px] font-semibold text-sfl-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                 >
                     Select all
                 </button>
                 <button
                     type="button"
                     onClick={() => dispatch({ type: "DESELECT_ALL" })}
-                    className="text-xs text-zinc-400 hover:text-zinc-200 underline"
+                    className="rounded text-[13px] font-semibold text-neutral-300 hover:text-neutral-50 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                 >
                     Deselect all
                 </button>
@@ -268,17 +255,17 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
             {/* Table */}
             <div className="flex-1 overflow-auto">
                 {groups.length === 0 ? (
-                    <p className="px-5 py-6 text-sm text-zinc-400 text-center">
+                    <p className="px-5 py-10 text-center text-[14px] text-neutral-400">
                         No alignments found for the selected options.
                     </p>
                 ) : (
-                    <table className="min-w-full text-sm text-zinc-200">
-                        <thead className="sticky top-0 bg-slate-800 text-zinc-300 text-xs uppercase tracking-wide z-10">
+                    <table className="min-w-full text-[14px] text-neutral-100">
+                        <thead className="sticky top-0 z-10 bg-zinc-800 text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-300">
                             <tr>
-                                <th className="px-4 py-2 text-left w-10">Copy</th>
-                                <th className="px-4 py-2 text-left">Vulnerability</th>
-                                <th className="px-4 py-2 text-left">Source package</th>
-                                <th className="px-4 py-2 text-left">Target package</th>
+                                <th className="px-4 py-2.5 text-left w-10">Copy</th>
+                                <th className="px-4 py-2.5 text-left">Vulnerability</th>
+                                <th className="px-4 py-2.5 text-left">Source package</th>
+                                <th className="px-4 py-2.5 text-left">Target package</th>
                                 <th className="px-4 py-2 w-8" />
                             </tr>
                         </thead>
@@ -295,44 +282,44 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
                                     <React.Fragment key={groupKey(g)}>
                                     <tr
                                         className={[
-                                            "border-t border-slate-700/60 transition-colors",
-                                            isDisabled ? "opacity-50" : "hover:bg-slate-700/30",
+                                            "border-t border-white/[0.06] transition-colors",
+                                            isDisabled ? "opacity-50" : "hover:bg-white/[0.04]",
                                         ].join(" ")}
                                     >
                                         {/* Checkbox */}
-                                        <td className="px-4 py-2">
+                                        <td className="px-4 py-3">
                                             <input
                                                 type="checkbox"
                                                 checked={isChecked && !isDisabled}
                                                 disabled={isDisabled}
                                                 onChange={() => dispatch({ type: "TOGGLE", rowKey: groupKey(g) })}
-                                                className="rounded border-slate-500 bg-slate-900 text-cyan-500 focus:ring-cyan-500 disabled:cursor-not-allowed"
+                                                className={reviewCheckboxClass}
                                                 aria-label={`Include ${g.vulnerability_id} for ${g.source_package}`}
                                             />
                                         </td>
 
                                         {/* Vulnerability ID */}
-                                        <td className="px-4 py-2 font-mono text-xs text-cyan-300 whitespace-nowrap">
+                                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[13px] text-sfl-link">
                                             {g.vulnerability_id}
                                         </td>
 
                                         {/* Source package */}
-                                        <td className="px-4 py-2 font-mono text-xs text-zinc-300 whitespace-nowrap">
+                                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[13px] text-neutral-200">
                                             {g.source_package || "—"}
                                         </td>
 
                                         {/* Target package — dropdown if multiple candidates */}
-                                        <td className="px-4 py-2">
+                                        <td className="px-4 py-3">
                                             {g.candidates.length === 1 ? (
                                                 <span className={[
-                                                    "font-mono text-xs",
+                                                    "font-mono text-[13px]",
                                                     currentCandidate?.already_has_custom
-                                                        ? "text-amber-400"
-                                                        : "text-zinc-300",
+                                                        ? "text-amber-300"
+                                                        : "text-neutral-200",
                                                 ].join(" ")}>
                                                     {currentCandidate?.target_package || "—"}
                                                     {currentCandidate?.already_has_custom && (
-                                                        <span className="ml-1 text-amber-500 text-[10px]">(already assessed)</span>
+                                                        <span className="ml-1.5 font-sans text-[12px] text-amber-400">(already assessed)</span>
                                                     )}
                                                 </span>
                                             ) : (
@@ -346,7 +333,7 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
                                                         })
                                                     }
                                                     disabled={isDisabled}
-                                                    className="w-full rounded border border-slate-600 bg-slate-900 text-xs text-zinc-200 px-2 py-1 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                                                    className={`${selectClass} font-mono text-[13px]`}
                                                     aria-label={`Target for ${g.vulnerability_id} for ${g.source_package}`}
                                                 >
                                                     {g.candidates.map((c, i) => (
@@ -364,15 +351,13 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
                                             <button
                                                 type="button"
                                                 onClick={() => dispatch({ type: "TOGGLE_EXPAND", rowKey: groupKey(g) })}
-                                                className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                                                className={iconButtonClass}
                                                 aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${g.vulnerability_id} for ${g.source_package}`}
                                                 aria-expanded={isExpanded}
                                             >
-                                                <FontAwesomeIcon
-                                                    icon={isExpanded ? faChevronDown : faChevronRight}
-                                                    className="w-3 h-3"
-                                                    aria-hidden="true"
-                                                />
+                                                {isExpanded
+                                                    ? <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                                                    : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
                                             </button>
                                         </td>
                                     </tr>
@@ -381,12 +366,12 @@ function CopyAssessmentsReviewModal({ isOpen, groups, previewMessage, onConfirm,
                                     {isExpanded && (
                                         <tr
                                             key={`${groupKey(g)}-details`}
-                                            className="bg-slate-900/60 border-b border-slate-700/30"
+                                            className="border-b border-white/[0.06] bg-white/[0.03]"
                                         >
                                             <td colSpan={5} className="px-8 pb-3 pt-2">
                                                 {g.assessment_details
                                                     ? <AssessmentDetailRow details={g.assessment_details} />
-                                                    : <span className="text-xs text-zinc-500 italic">No details available.</span>
+                                                    : <span className="text-[13px] italic text-neutral-500">No details available.</span>
                                                 }
                                             </td>
                                         </tr>

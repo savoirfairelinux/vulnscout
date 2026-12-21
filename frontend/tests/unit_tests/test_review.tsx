@@ -2331,20 +2331,20 @@ describe('Review — filters, search and keyboard', () => {
 
         await screen.findByText('CVE-2020-OLD');
         const selector = screen.getByRole('combobox', { name: 'Outdated' });
-        expect(selector).toHaveClass('border-transparent');
+        expect(selector).toHaveClass('border-white/15');
         await user.selectOptions(selector, 'Outdated');
-        expect(selector).toHaveClass('border-cyan-400');
+        expect(selector).toHaveClass('border-sfl-light');
         await waitFor(() => {
             expect(screen.queryByText('CVE-2020-1111')).not.toBeInTheDocument();
         });
 
         await user.selectOptions(selector, 'Not outdated');
-        expect(selector).toHaveClass('border-cyan-400');
+        expect(selector).toHaveClass('border-sfl-light');
         await screen.findByText('CVE-2020-1111');
         expect(screen.queryByText('CVE-2020-OLD')).not.toBeInTheDocument();
 
         await user.selectOptions(selector, 'All');
-        expect(selector).toHaveClass('border-transparent');
+        expect(selector).toHaveClass('border-white/15');
         await screen.findByText('CVE-2020-OLD');
         expect(screen.getByText('CVE-2020-1111')).toBeInTheDocument();
     });
@@ -2691,12 +2691,12 @@ describe('Review — copying assessment ids', () => {
             // The confirmation replaces the icon in place: nothing is added
             // beside the button, so the neighbouring actions never reflow.
             const button = screen.getByTitle('Copy assessment id');
-            expect(button.querySelector('[data-icon="check"]')).toBeInTheDocument();
-            expect(button.querySelector('[data-icon="copy"]')).not.toBeInTheDocument();
+            expect(button.querySelector('svg.lucide-check')).toBeInTheDocument();
+            expect(button.querySelector('svg.lucide-copy')).not.toBeInTheDocument();
 
             await act(async () => { jest.advanceTimersByTime(2000); });
             await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
-            expect(screen.getByTitle('Copy assessment id').querySelector('[data-icon="copy"]')).toBeInTheDocument();
+            expect(screen.getByTitle('Copy assessment id').querySelector('svg.lucide-copy')).toBeInTheDocument();
         } finally {
             jest.useRealTimers();
         }

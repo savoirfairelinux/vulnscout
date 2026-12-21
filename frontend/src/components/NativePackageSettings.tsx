@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import Config from "../handlers/config";
 import type { NativeScanPreferences } from "../handlers/project";
+import { AlertTriangle, Check, Filter, LoaderCircle } from "lucide-react";
+import { fieldLabelClass, primaryButtonClass, textareaClass } from "../helpers/overviewStyles";
+import { SettingsCard } from "./SettingsParts";
 
 export default function NativePackageSettings() {
     const [configuration, setConfiguration] = useState<NativeScanPreferences | null>(null);
@@ -44,27 +47,35 @@ export default function NativePackageSettings() {
         }
     }
 
-    return <section aria-labelledby="settings-heading-native" className="rounded-lg border border-slate-700 bg-slate-800 p-6">
-        <h2 id="settings-heading-native" className="text-xl font-bold text-white">Global native-package exclusions</h2>
-        <p className="mt-2 text-sm text-zinc-400">Default scan filters for projects without saved selections. Saved project selections override these defaults. Changes apply the next time the scan wizard opens.</p>
-        {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
-        {!configuration && !error && <p role="status" className="mt-3 text-sm text-zinc-400">Loading native-package settings...</p>}
+    return <SettingsCard
+        icon={<Filter size={18} strokeWidth={2} />}
+        title="Global native-package exclusions"
+        headingId="settings-heading-native"
+    >
+        <p className="text-[14px] text-neutral-300">Default scan filters for projects without saved selections. Saved project selections override these defaults. Changes apply the next time the scan wizard opens.</p>
+        {error && <p role="alert" className="mt-3 flex items-center gap-1.5 text-[13px] text-red-300"><AlertTriangle aria-hidden="true" size={14} />{error}</p>}
+        {!configuration && !error && <p role="status" className="mt-3 flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={14} className="animate-spin" />Loading native-package settings...</p>}
         {configuration && <form onSubmit={save} className="mt-4 space-y-4">
-            <label className="flex items-start gap-2 text-sm text-zinc-300">
+            <label className="flex items-center gap-2.5 text-[14px] text-neutral-100">
                 <input type="checkbox" checked={configuration.exclude_native} disabled={busy}
                     onChange={event => { setConfiguration({ ...configuration, exclude_native: event.target.checked }); setSaved(false); }}
-                    className="mt-1 accent-cyan-500" />
+                    className="h-4 w-4 accent-cyan-600" />
                 Exclude native packages by default
             </label>
             <div>
-                <label htmlFor="global-native-exceptions" className="text-sm font-medium text-zinc-300">Native packages to scan by default</label>
-                <p id="global-native-help" className="mt-1 text-xs text-zinc-400">Exceptions to native exclusion. Enter one package name per line, or separate names with commas. Names must end in -native. This list is retained when exclusion is disabled.</p>
+                <label htmlFor="global-native-exceptions" className={fieldLabelClass + " !mb-0.5"}>Native packages to scan by default</label>
+                <p id="global-native-help" className="text-[13px] text-neutral-400">Exceptions to native exclusion. Enter one package name per line, or separate names with commas. Names must end in -native. This list is retained when exclusion is disabled.</p>
                 <textarea id="global-native-exceptions" aria-describedby="global-native-help" rows={5} value={names} disabled={busy}
                     onChange={event => { setNames(event.target.value); setSaved(false); }}
-                    className="mt-2 w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none" />
+                    className={`${textareaClass} mt-2 font-mono text-[13px]`} />
             </div>
-            <button type="submit" disabled={busy} className="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">{busy ? "Saving..." : "Save native-package defaults"}</button>
-            {saved && <p role="status" className="text-sm text-green-400">Global native-package defaults saved.</p>}
+            <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" disabled={busy} aria-busy={busy} className={primaryButtonClass}>
+                    {busy && <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />}
+                    {busy ? "Saving..." : "Save native-package defaults"}
+                </button>
+                {saved && <p role="status" className="flex items-center gap-1.5 text-[13px] text-emerald-300"><Check aria-hidden="true" size={14} />Global native-package defaults saved.</p>}
+            </div>
         </form>}
-    </section>;
+    </SettingsCard>;
 }

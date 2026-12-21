@@ -7,8 +7,7 @@
 
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBan, faCheck, faChevronRight, faLayerGroup, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Ban, Check, ChevronRight, Layers, X } from "lucide-react";
 import type { Operation } from "../types/operation";
 import { isActive, percentOf } from "../types/operation";
 import { runStatus } from "../helpers/operationRuns";
@@ -29,7 +28,7 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 const BAR_CLASS: Record<string, string> = {
-    done: "bg-green-500",
+    done: "bg-emerald-400",
     error: "bg-red-500",
 };
 
@@ -56,27 +55,26 @@ export default function OperationRunPanel({ steps, renderStep, onDismiss, onCanc
         : "";
 
     return (
-        <section className="bg-neutral-900">
-            <div className="px-4 py-2 flex items-center gap-3 bg-cyan-900/40">
+        <section className="rounded-[14px] border border-white/[0.06] bg-white/[0.04] p-4">
+            <div className="flex items-center gap-2">
                 <button
                     type="button"
                     onClick={() => setIsOpen(open => !open)}
                     aria-expanded={isOpen}
                     aria-controls={contentId}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                 >
-                    <FontAwesomeIcon
-                        icon={faChevronRight}
-                        className={`w-3 text-neutral-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
+                    <ChevronRight aria-hidden="true" size={15}
+                        className={`shrink-0 text-neutral-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
                     />
-                    <FontAwesomeIcon icon={faLayerGroup} className="text-cyan-400" />
-                    <span className="text-sm font-semibold text-cyan-200">
+                    <Layers aria-hidden="true" size={16} className="shrink-0 text-cyan-300" />
+                    <span className="text-[14px] font-semibold text-neutral-50">
                         {title} {STATUS_TEXT[status]} ({finished} of {steps.length} steps)
                     </span>
                     {status === "done" && (
-                        <FontAwesomeIcon icon={faCheck} className="text-green-400" aria-label="Complete" />
+                        <Check size={15} strokeWidth={2.5} className="shrink-0 text-green-400" aria-label="Complete" role="img" />
                     )}
-                    <span className="ml-auto truncate text-xs text-cyan-300/80">
+                    <span className="ml-auto truncate text-[12px] text-neutral-400">
                         {currentLabel}{active && ` (${pct}%)`}
                     </span>
                 </button>
@@ -86,9 +84,9 @@ export default function OperationRunPanel({ steps, renderStep, onDismiss, onCanc
                         onClick={onCancel}
                         title="Cancel"
                         aria-label={`Cancel ${title}`}
-                        className="text-neutral-400 hover:text-red-400 transition-colors ml-1"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
-                        <FontAwesomeIcon icon={faBan} className="text-sm" />
+                        <Ban aria-hidden="true" size={15} />
                     </button>
                 )}
                 {!active && (
@@ -97,20 +95,20 @@ export default function OperationRunPanel({ steps, renderStep, onDismiss, onCanc
                         onClick={onDismiss}
                         title="Close"
                         aria-label={`Close ${title}`}
-                        className="text-neutral-400 hover:text-white transition-colors ml-1"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
-                        <FontAwesomeIcon icon={faXmark} className="text-sm" />
+                        <X aria-hidden="true" size={16} />
                     </button>
                 )}
             </div>
-            <div className="w-full h-1 bg-neutral-800">
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div
-                    className={`h-full transition-all duration-500 ease-out ${BAR_CLASS[status] ?? "bg-cyan-500"}`}
+                    className={`h-full transition-all duration-500 ease-out ${BAR_CLASS[status] ?? "bg-cyan-400"}`}
                     style={{ width: `${pct}%` }}
                 />
             </div>
             {isOpen && (
-                <div id={contentId} className="pl-6 divide-y divide-neutral-800">
+                <div id={contentId} className="mt-3 space-y-2 pl-4">
                     {steps.map(step => <div key={step.op_id}>{renderStep(step)}</div>)}
                 </div>
             )}

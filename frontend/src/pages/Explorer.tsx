@@ -913,8 +913,10 @@ function Explorer() {
                         first?.focus();
                     }
                 }
-            }} className={`fixed inset-0 z-[110] h-dvh w-full max-w-full border-l border-neutral-200 bg-white outline-none dark:border-neutral-700 dark:bg-neutral-950 lg:relative lg:inset-auto lg:h-auto lg:w-[400px] lg:shrink-0 xl:w-[440px] 2xl:w-[480px] ${agentDocked ? 'lg:shadow-2xl' : 'lg:z-auto'}`}>
-                <AgentChat active={agentOpen} context={agentContext} onClose={() => setAgentOpen(false)} />
+            }} className={`fixed inset-0 z-[110] h-dvh w-full max-w-full bg-[#121214] text-neutral-100 outline-none lg:relative lg:inset-auto lg:h-auto lg:w-[400px] lg:shrink-0 lg:bg-transparent lg:py-5 lg:pr-5 xl:w-[440px] 2xl:w-[480px] ${agentDocked ? '' : 'lg:z-auto'}`}>
+                <div className={`h-full overflow-hidden bg-[#121214] lg:rounded-[14px] lg:border lg:border-white/10 ${agentDocked ? 'lg:shadow-2xl lg:shadow-black/60' : 'lg:shadow-lg lg:shadow-black/30'}`}>
+                    <AgentChat active={agentOpen} context={agentContext} onClose={() => setAgentOpen(false)} />
+                </div>
             </aside>}
             </div>
         </div>

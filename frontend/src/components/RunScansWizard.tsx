@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBug, faCircleQuestion, faCrosshairs, faLeaf, faPlay, faShieldHalved } from "@fortawesome/free-solid-svg-icons";
+import type { ReactNode } from "react";
+import { CircleHelp, LoaderCircle, Play } from "lucide-react";
 import type { Variant } from "../handlers/variant";
 import type { ScanConfiguration } from "../handlers/project";
 import { refreshSourcesForScans } from "../helpers/refreshSources";
 import ModalShell, { ModalActions, ModalButton } from "./ModalShell";
+import { choiceCardClass } from "../helpers/overviewStyles";
+import { checkClass, dialogHeadingClass, dialogPanelClass, dialogTextClass, linkButtonClass, smallOutlineButtonClass } from "../helpers/dialogStyles";
 
 type Props = {
     isOpen: boolean;
@@ -31,10 +33,10 @@ type Props = {
 };
 
 const scanTypes = [
-    { key: "grype", label: "Grype", description: "Matches SBOM packages against Grype vulnerability databases.", icon: faBug, iconClass: "text-purple-400" },
-    { key: "nvd", label: "NVD CPE", description: "Matches package CPEs against National Vulnerability Database records.", icon: faShieldHalved, iconClass: "text-orange-400" },
-    { key: "osv", label: "OSV", description: "Queries the Open Source Vulnerabilities database for affected package versions.", icon: faLeaf, iconClass: "text-green-400" },
-    { key: "scc", label: "sbom-cve-check", description: "Checks the SBOM against CVE data using sbom-cve-check.", icon: faCrosshairs, iconClass: "text-sky-400" },
+    { key: "grype", label: "Grype", description: "Matches SBOM packages against Grype vulnerability databases." },
+    { key: "nvd", label: "NVD CPE", description: "Matches package CPEs against National Vulnerability Database records." },
+    { key: "osv", label: "OSV", description: "Queries the Open Source Vulnerabilities database for affected package versions." },
+    { key: "scc", label: "sbom-cve-check", description: "Checks the SBOM against CVE data using sbom-cve-check." },
 ] as const;
 
 const refreshTypes = [
@@ -94,13 +96,24 @@ export default function RunScansWizard({
         || (step === 3 && (configurationLoading || !!configurationError));
     const footer = (
         <ModalActions align="between">
-            <ModalButton onClick={() => setStep(value => value - 1)} disabled={step === 1}>Back</ModalButton>
+            {step === 1
+                ? <ModalButton onClick={onClose}>Cancel</ModalButton>
+                : <ModalButton onClick={() => setStep(value => value - 1)}>Back</ModalButton>}
             {step < reviewStep ? (
                 <ModalButton variant="primary" onClick={() => setStep(value => value + 1)} disabled={nextDisabled}>Next</ModalButton>
             ) : (
-                <ModalButton variant="primary" onClick={onLaunch} disabled={configurationLoading || !!configurationError}><FontAwesomeIcon icon={faPlay} className="mr-2" />Launch scans</ModalButton>
+                <ModalButton variant="primary" onClick={onLaunch} disabled={configurationLoading || !!configurationError}><Play aria-hidden="true" size={16} strokeWidth={2} />Launch scans</ModalButton>
             )}
         </ModalActions>
+    );
+    const reviewRow = (heading: string, editLabel: string, target: number, body: ReactNode) => (
+        <section className={`${dialogPanelClass} flex items-center justify-between gap-4 px-4 py-3`}>
+            <div className="min-w-0">
+                <h4 className="text-[14px] font-semibold text-neutral-50">{heading}</h4>
+                <div className="mt-0.5 break-words text-[13px] text-neutral-300">{body}</div>
+            </div>
+            <button type="button" onClick={() => setStep(target)} className={smallOutlineButtonClass} aria-label={editLabel}>Edit</button>
+        </section>
     );
 
     return (
@@ -114,89 +127,78 @@ export default function RunScansWizard({
             size="standard"
             panelRef={dialogRef}
             panelTabIndex={-1}
-            contentClassName="min-h-72 px-6 py-5 md:p-5 md:px-6"
+            contentClassName="min-h-72 px-6 py-5"
             footer={footer}
             headerContent={
-                <ol className="mt-4 grid grid-cols-5 gap-2 text-xs">
+                <ol className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px] font-semibold">
                     {stepLabels.map((label, index) => (
-                        <li key={label} className={index + 1 <= step ? "text-cyan-300" : "text-neutral-500"}>
-                            <span className="mr-1 font-semibold">{index + 1}.</span>{label}
+                        <li key={label} aria-current={index + 1 === step ? "step" : undefined} className={index + 1 <= step ? "text-sfl-link" : "text-neutral-400"}>
+                            <span className="mr-1">{index + 1}.</span>{label}
                         </li>
                     ))}
                 </ol>
             }
         >
-            {launchError && <p role="alert" className="mb-4 text-sm text-red-400">{launchError}</p>}
+            {launchError && <p role="alert" className="mb-4 rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{launchError}</p>}
             {step === 1 && <>
-                <h3 className="text-base font-semibold text-white">Select scans</h3>
-                <p className="mt-1 text-sm text-neutral-400">Choose the vulnerability scanners to run.</p>
-                <div className="mt-4 grid grid-cols-1 gap-2">
-                    {scanTypes.map(({ key, label, description, icon, iconClass }) => (
-                        <label key={key} className={[
-                            "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-3 text-sm transition-colors",
-                            selectedScanTypes.has(key)
-                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                        ].join(" ")}>
-                            <input type="checkbox" checked={selectedScanTypes.has(key)} onChange={() => onToggleScanType(key)} className="mt-0.5 accent-cyan-500" />
-                            <FontAwesomeIcon icon={icon} className={`${iconClass} mt-0.5 w-4`} />
-                            <span className="flex flex-col"><span className="font-medium">{label}</span><span className="mt-1 text-xs text-zinc-400">{description}</span></span>
+                <h3 className={dialogHeadingClass}>Select scans</h3>
+                <p className={dialogTextClass}>Choose the vulnerability scanners to run.</p>
+                <div className="mt-4 grid grid-cols-1 gap-3">
+                    {scanTypes.map(({ key, label, description }) => (
+                        <label key={key} className={choiceCardClass(selectedScanTypes.has(key))}>
+                            <input type="checkbox" checked={selectedScanTypes.has(key)} onChange={() => onToggleScanType(key)} className={`${checkClass} mt-0.5`} />
+                            <span className="flex flex-col"><span className="text-[14px] font-semibold text-neutral-50">{label}</span><span className="mt-0.5 text-[13px] text-neutral-300">{description}</span></span>
                         </label>
                     ))}
                 </div>
             </>}
 
             {step === 2 && <>
-                <h3 className="text-base font-semibold text-white">Select context variants</h3>
-                <p className="mt-1 text-sm text-neutral-400">Choose the variants whose SBOMs should be scanned.</p>
-                <div className="mt-4 grid max-h-48 grid-cols-1 gap-2 overflow-y-auto pr-1">
-                    {variants.length === 0 && <span className="text-sm text-neutral-500 italic">No variants found</span>}
+                <h3 className={dialogHeadingClass}>Select context variants</h3>
+                <p className={dialogTextClass}>Choose the variants whose SBOMs should be scanned.</p>
+                <div className="mt-4 flex items-center justify-between gap-3">
+                    <span className="text-[13px] font-semibold text-neutral-100">Context variants</span>
+                    {variants.length > 1 && <div className="flex gap-4">
+                        <button type="button" onClick={onSelectAllVariants} className={linkButtonClass}>Select all</button>
+                        <button type="button" onClick={onSelectNoVariants} className={linkButtonClass}>Select none</button>
+                    </div>}
+                </div>
+                <div className="mt-3 grid max-h-72 grid-cols-1 gap-3 overflow-y-auto p-0.5">
+                    {variants.length === 0 && <span className="text-[13px] text-neutral-400">No variants found</span>}
                     {variants.map((variant) => (
-                        <label key={variant.id} className={[
-                            "flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors",
-                            selectedVariantIds.has(variant.id)
-                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                        ].join(" ")}>
-                            <input type="checkbox" checked={selectedVariantIds.has(variant.id)} onChange={() => onToggleVariant(variant.id)} className="accent-cyan-500" />
-                            <span className="truncate font-medium">{variant.name}</span>
+                        <label key={variant.id} className={`${choiceCardClass(selectedVariantIds.has(variant.id))} items-center py-3`}>
+                            <input type="checkbox" checked={selectedVariantIds.has(variant.id)} onChange={() => onToggleVariant(variant.id)} className={checkClass} />
+                            <span className="truncate text-[14px] font-semibold text-neutral-50">{variant.name}</span>
                         </label>
                     ))}
                 </div>
-                {variants.length > 1 && <div className="mt-3 flex gap-3">
-                    <button type="button" onClick={onSelectAllVariants} className="text-xs text-sky-400 hover:text-sky-300">Select all</button>
-                    <button type="button" onClick={onSelectNoVariants} className="text-xs text-sky-400 hover:text-sky-300">Select none</button>
-                </div>}
             </>}
 
             {step === 3 && <>
-                <h3 className="text-sm font-semibold text-white">Exclude kernel companion packages?</h3>
-                <p className="mt-1 text-xs text-neutral-400">The main kernel package is always scanned.</p>
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                    <label className={[
-                        "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-3 transition-colors",
-                        excludeKernel ? "border-cyan-500 bg-cyan-950/40 text-white" : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                    ].join(" ")}>
-                        <input type="radio" name="exclude-kernel" checked={excludeKernel} onChange={() => onExcludeKernelChange(true)} className="mt-0.5 accent-cyan-500" />
-                        <span className="flex flex-col"><span className="font-medium">Yes</span><span className="mt-1 text-xs text-zinc-400">Avoid duplicate kernel findings.</span></span>
+                <h3 className={dialogHeadingClass}>Package filters</h3>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <h4 className="text-[14px] font-semibold text-neutral-100">Exclude kernel companion packages?</h4>
+                    <button type="button" onClick={() => setShowKernelHelp(value => !value)} aria-expanded={showKernelHelp} className={`${linkButtonClass} inline-flex items-center gap-1.5`}>
+                        <CircleHelp aria-hidden="true" size={14} strokeWidth={2} />Why exclude kernel packages?
+                    </button>
+                </div>
+                {showKernelHelp && <p className="mt-2 rounded-[10px] border border-sky-700/40 bg-sky-950/40 p-3 text-[13px] leading-relaxed text-sky-100">Yocto kernel recipes create many companion packages that share the same kernel CPE. Excluding those companions avoids duplicate findings and slower scans while retaining CVE coverage for the real kernel package.</p>}
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                    <label className={choiceCardClass(excludeKernel)}>
+                        <input type="radio" name="exclude-kernel" checked={excludeKernel} onChange={() => onExcludeKernelChange(true)} className={`${checkClass} mt-0.5`} />
+                        <span className="flex flex-col"><span className="text-[14px] font-semibold text-neutral-50">Yes</span><span className="mt-0.5 text-[13px] text-neutral-300">Avoid duplicate kernel findings.</span></span>
                     </label>
-                    <label className={[
-                        "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-3 transition-colors",
-                        !excludeKernel ? "border-cyan-500 bg-cyan-950/40 text-white" : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                    ].join(" ")}>
-                        <input type="radio" name="exclude-kernel" checked={!excludeKernel} onChange={() => onExcludeKernelChange(false)} className="mt-0.5 accent-cyan-500" />
-                        <span className="flex flex-col"><span className="font-medium">No</span><span className="mt-1 text-xs text-zinc-400">Scan every kernel-related package.</span></span>
+                    <label className={choiceCardClass(!excludeKernel)}>
+                        <input type="radio" name="exclude-kernel" checked={!excludeKernel} onChange={() => onExcludeKernelChange(false)} className={`${checkClass} mt-0.5`} />
+                        <span className="flex flex-col"><span className="text-[14px] font-semibold text-neutral-50">No</span><span className="mt-0.5 text-[13px] text-neutral-300">Scan every kernel-related package.</span></span>
                     </label>
                 </div>
-                <button type="button" onClick={() => setShowKernelHelp(value => !value)} className="mt-4 text-sm text-sky-300 hover:text-sky-200">
-                    <FontAwesomeIcon icon={faCircleQuestion} className="mr-2" />Why exclude kernel packages?
-                </button>
-                {showKernelHelp && <p className="mt-2 rounded border border-sky-700/40 bg-sky-900/30 p-3 text-xs leading-relaxed text-sky-200">Yocto kernel recipes create many companion packages that share the same kernel CPE. Excluding those companions avoids duplicate findings and slower scans while retaining CVE coverage for the real kernel package.</p>}
-                <section aria-label="Native packages to scan" className="mt-6 border-t border-slate-600 pt-4">
-                    <h4 className="text-sm font-semibold text-white">Native packages to scan</h4>
-                    <p className="mt-1 text-xs leading-relaxed text-neutral-400">Select the Yocto build-host packages you want to scan. Unchecked packages ending in -native will be skipped; other packages are unaffected.</p>
-                    {configurationLoading && <p role="status" className="mt-4 text-sm text-neutral-400">Loading native package preferences...</p>}
-                    {configurationError && <p role="alert" className="mt-4 text-sm text-red-400">{configurationError}</p>}
+                <p className="mt-3 text-[13px] text-neutral-400">The main kernel package is always scanned.</p>
+                <section aria-label="Native packages to scan" className="mt-5">
+                    <h4 className="text-[14px] font-semibold text-neutral-100">Native packages to scan</h4>
+                    <p className="mt-1 text-[12px] leading-relaxed text-neutral-400">Select the Yocto build-host packages you want to scan. Unchecked packages ending in -native will be skipped; other packages are unaffected.</p>
+                    {configurationLoading && <p role="status" className="mt-4 flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading native package preferences...</p>}
+                    {configurationError && <p role="alert" className="mt-4 rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{configurationError}</p>}
                     {!configurationLoading && !configurationError && nativeGroups.map(projectId => {
                         const configuration = nativeConfigurations[projectId];
                         const packageNames = [...new Set([
@@ -207,25 +209,25 @@ export default function RunScansWizard({
                         const selectedNames = configuration.exclude_native
                             ? packageNames.filter(name => exceptions.has(name))
                             : packageNames;
-                        return <fieldset key={projectId} className="mt-4 min-w-0">
-                            <legend className="max-w-full break-words text-sm font-medium text-white">{nativeGroups.length > 1 ? projectLabel(projectId) : "Package selection"}</legend>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs text-neutral-400" aria-live="polite">{selectedNames.length} of {packageNames.length} selected</span>
-                                <div className="flex gap-3">
+                        return <fieldset key={projectId} className="mt-3 min-w-0">
+                            <legend className={nativeGroups.length > 1 ? "max-w-full break-words text-[13px] font-semibold text-neutral-100" : "sr-only"}>{nativeGroups.length > 1 ? projectLabel(projectId) : "Package selection"}</legend>
+                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[13px] text-neutral-400" aria-live="polite">{selectedNames.length} of {packageNames.length} selected</span>
+                                <div className="flex gap-4">
                                     <button type="button" disabled={!configuration.exclude_native}
                                         onClick={() => onNativeConfigurationChange(projectId, { ...configuration, exclude_native: false })}
-                                        className="text-xs font-medium text-sky-400 hover:text-sky-300 disabled:cursor-default disabled:text-neutral-500">Select all</button>
+                                        className={linkButtonClass}>Select all</button>
                                     <button type="button" disabled={selectedNames.length === 0}
                                         onClick={() => onNativeConfigurationChange(projectId, { ...configuration, exclude_native: true, native_package_exceptions: [] })}
-                                        className="text-xs font-medium text-sky-400 hover:text-sky-300 disabled:cursor-default disabled:text-neutral-500">Unselect all</button>
+                                        className={linkButtonClass}>Unselect all</button>
                                 </div>
                             </div>
-                            <ul aria-label="Native packages" className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-lg border border-slate-600 bg-slate-900/40 px-3 py-2">
+                            <ul aria-label="Native packages" className={`${dialogPanelClass} mt-3 max-h-48 space-y-0.5 overflow-y-auto px-4 py-2`}>
                                 {packageNames.map(name => {
                                     const selected = selectedNames.includes(name);
                                     return <li key={name}>
-                                        <label className="flex min-w-0 cursor-pointer items-start gap-2 py-1 text-sm text-zinc-300 hover:text-white">
-                                            <input type="checkbox" className="mt-1 shrink-0 accent-cyan-500"
+                                        <label className="flex min-w-0 cursor-pointer items-center gap-3 py-1 font-mono text-[13px] text-neutral-200 hover:text-white">
+                                            <input type="checkbox" className={checkClass}
                                                 checked={selected}
                                                 onChange={event => onNativeConfigurationChange(projectId, {
                                                     ...configuration,
@@ -245,62 +247,47 @@ export default function RunScansWizard({
             </>}
 
             {step === 4 && <>
-                <h3 className="text-base font-semibold text-white">Refresh data</h3>
-                <p className="mt-1 text-sm text-neutral-400">Optionally refresh data for vulnerabilities found by this scan.</p>
+                <h3 className={dialogHeadingClass}>Refresh data</h3>
+                <p className={dialogTextClass}>Optionally refresh data for vulnerabilities found by this scan.</p>
                 <div className="mt-4 grid grid-cols-2 gap-3">
                     {([
                         ["complete", "Complete refresh", "Refresh every source applicable to the selected scans."],
                         ["custom", "Custom refresh", "Choose which applicable sources to refresh."],
                     ] as const).map(([mode, label, description]) => (
-                        <label key={mode} className={[
-                            "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-3 transition-colors",
-                            refreshMode === mode ? "border-cyan-500 bg-cyan-950/40 text-white" : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                        ].join(" ")}>
-                            <input type="radio" name="refresh-mode" checked={refreshMode === mode} onChange={() => onRefreshModeChange(mode)} className="mt-0.5 accent-cyan-500" />
-                            <span className="flex flex-col"><span className="font-medium">{label}</span><span className="mt-1 text-xs text-zinc-400">{description}</span></span>
+                        <label key={mode} className={choiceCardClass(refreshMode === mode)}>
+                            <input type="radio" name="refresh-mode" checked={refreshMode === mode} onChange={() => onRefreshModeChange(mode)} className={`${checkClass} mt-0.5`} />
+                            <span className="flex flex-col"><span className="text-[14px] font-semibold text-neutral-50">{label}</span><span className="mt-0.5 text-[13px] text-neutral-300">{description}</span></span>
                         </label>
                     ))}
                 </div>
-                {availableRefreshTypes.size === 0 && <p className="mt-4 text-sm text-neutral-500">The selected scans do not produce CVEs that can be refreshed.</p>}
-                {refreshMode === "custom" && availableRefreshTypes.size > 0 && <div className="mt-4 grid grid-cols-1 gap-2">
+                {availableRefreshTypes.size === 0 && <p className="mt-4 text-[13px] text-neutral-400">The selected scans do not produce CVEs that can be refreshed.</p>}
+                {refreshMode === "custom" && availableRefreshTypes.size > 0 && <div className="mt-3 grid grid-cols-1 gap-3">
                     {refreshTypes.filter(({ key }) => availableRefreshTypes.has(key)).map(({ key, label, description }) => (
-                        <label key={key} className={[
-                            "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-3 text-sm transition-colors",
-                            selectedRefreshTypes.has(key)
-                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                        ].join(" ")}>
-                            <input type="checkbox" checked={selectedRefreshTypes.has(key)} onChange={() => onToggleRefreshType(key)} className="mt-0.5 accent-cyan-500" />
-                            <span className="flex flex-col"><span className="font-medium">{label}</span><span className="mt-1 text-xs text-zinc-400">{description}</span></span>
+                        <label key={key} className={choiceCardClass(selectedRefreshTypes.has(key))}>
+                            <input type="checkbox" checked={selectedRefreshTypes.has(key)} onChange={() => onToggleRefreshType(key)} className={`${checkClass} mt-0.5`} />
+                            <span className="flex flex-col"><span className="text-[14px] font-semibold text-neutral-50">{label}</span><span className="mt-0.5 text-[13px] text-neutral-300">{description}</span></span>
                         </label>
                     ))}
                 </div>}
             </>}
 
             {step === reviewStep && <>
-                <h3 className="text-base font-semibold text-white">Review and launch</h3>
-                <p className="mt-1 text-sm text-neutral-400">Check the launch configuration before starting the scan queue.</p>
-                <div className="mt-5 space-y-3 text-sm">
-                    <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
-                        <div className="flex items-start justify-between gap-4"><div><h4 className="font-semibold text-white">Scans</h4><p className="mt-1 text-zinc-300">{scanTypes.filter(({ key }) => selectedScanTypes.has(key)).map(({ label }) => label).join(", ")}</p></div><button type="button" onClick={() => setStep(1)} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200" aria-label="Edit scans">Edit</button></div>
-                    </section>
-                    <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
-                        <div className="flex items-start justify-between gap-4"><div><h4 className="font-semibold text-white">Context variants</h4><p className="mt-1 text-zinc-300">{variants.filter(variant => selectedVariantIds.has(variant.id)).map(variant => variant.name).join(", ")}</p></div><button type="button" onClick={() => setStep(2)} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200" aria-label="Edit context variants">Edit</button></div>
-                    </section>
-                    <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
-                        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h4 className="font-semibold text-white">Package filters</h4><p className="mt-1 text-zinc-300">Kernel companions: {excludeKernel ? "Excluded" : "Included"}</p>
-                            {nativeGroups.map(projectId => {
-                                const configuration = nativeConfigurations[projectId];
-                                return <p key={projectId} className="mt-2 break-words text-zinc-300">
-                                    {nativeGroups.length > 1 && <>{projectLabel(projectId)}: </>}
-                                    Native packages to scan: {configuration.exclude_native ? configuration.native_package_exceptions.join(", ") || "None" : "All"}
-                                </p>;
-                            })}
-                        </div><button type="button" onClick={() => setStep(3)} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200" aria-label="Edit package filters">Edit</button></div>
-                    </section>
-                    <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
-                        <div className="flex items-start justify-between gap-4"><div><h4 className="font-semibold text-white">Vulnerability data refresh</h4><p className="mt-1 text-zinc-300">{refreshTypes.filter(({ key }) => effectiveRefreshTypes.has(key)).map(({ label }) => label).join(", ") || "No refresh selected"}</p></div><button type="button" onClick={() => setStep(4)} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200" aria-label="Edit vulnerability data refresh">Edit</button></div>
-                    </section>
+                <h3 className={dialogHeadingClass}>Review and launch</h3>
+                <p className={dialogTextClass}>Check the launch configuration before starting the scan queue.</p>
+                <div className="mt-4 space-y-3">
+                    {reviewRow("Scans", "Edit scans", 1, scanTypes.filter(({ key }) => selectedScanTypes.has(key)).map(({ label }) => label).join(", "))}
+                    {reviewRow("Context variants", "Edit context variants", 2, variants.filter(variant => selectedVariantIds.has(variant.id)).map(variant => variant.name).join(", "))}
+                    {reviewRow("Package filters", "Edit package filters", 3, <>
+                        <p>Kernel companions: {excludeKernel ? "Excluded" : "Included"}</p>
+                        {nativeGroups.map(projectId => {
+                            const configuration = nativeConfigurations[projectId];
+                            return <p key={projectId} className="mt-0.5">
+                                {nativeGroups.length > 1 && <>{projectLabel(projectId)}: </>}
+                                Native packages to scan: {configuration.exclude_native ? configuration.native_package_exceptions.join(", ") || "None" : "All"}
+                            </p>;
+                        })}
+                    </>)}
+                    {reviewRow("Vulnerability data refresh", "Edit vulnerability data refresh", 4, refreshTypes.filter(({ key }) => effectiveRefreshTypes.has(key)).map(({ label }) => label).join(", ") || "No refresh selected")}
                 </div>
             </>}
         </ModalShell>

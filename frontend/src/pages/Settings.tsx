@@ -1,27 +1,27 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faFolderOpen,
-  faFileImport,
-  faFileLines,
-  faPlus,
-  faCheck,
-  faSpinner,
-  faTriangleExclamation,
-  faTrash,
-  faXmark,
-  faPenToSquare,
-  faPen,
-  faBug,
-  faChevronDown,
-  faChevronRight,
-  faFolder,
-  faGear,
-  faRightLeft,
-  faCircleQuestion,
-  faFileExport,
-} from "@fortawesome/free-solid-svg-icons";
+  AlertTriangle,
+  ArrowLeftRight,
+  Bug,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Download,
+  File,
+  FileText,
+  Folder,
+  KeyRound,
+  Layers,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
 import Projects from "../handlers/project";
 import type { Project } from "../handlers/project";
 import Variants from "../handlers/variant";
@@ -35,7 +35,32 @@ import ConfirmationModal from "../components/ConfirmationModal";
 import InlineAddInput from "../components/InlineAddInput";
 import InlineRenameInput from "../components/InlineRenameInput";
 import MessageBanner from "../components/MessageBanner";
-import ModalShell from "../components/ModalShell";
+import ModalShell, { ModalActions, ModalButton } from "../components/ModalShell";
+import { Badge } from "../components/HistoryWidgets";
+import { SettingsCard } from "../components/SettingsParts";
+import {
+  dangerOutlineButtonClass,
+  fieldHintClass,
+  fieldLabelClass,
+  iconButtonClass,
+  inputClass,
+  outlineButtonClass,
+  primaryButtonClass,
+} from "../helpers/overviewStyles";
+import {
+  codeChipClass,
+  envHintClass,
+  pageTagClass,
+  settingsCountPillClass,
+  settingsDashedButtonClass,
+  settingsListRowClass,
+  settingsNavItemClass,
+  settingsOverlineClass,
+  settingsRenameButtonClass,
+  settingsTreeButtonClass,
+  settingsTreeRowClass,
+  settingsVariantRowClass,
+} from "../helpers/settingsStyles";
 import Transfer from "./Transfer";
 import NotFound from "./NotFound";
 import { ROUTES, SETTINGS_PATHS, parseSettingsPath, settingsProjectPath, settingsVariantPath } from "../routes";
@@ -702,39 +727,23 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
     }
   }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- Styles ----
-  const inputClass =
-    "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400";
-  const btnPrimary =
-    "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
-  // ---- Card styles: gradient header + slate body with ring & shadow ----
-  const cardHeader =
-    "bg-gradient-to-r from-slate-700 to-slate-800 px-4 py-2.5 flex items-center gap-2 rounded-t-lg border-b border-slate-600/60";
-  const cardBody =
-    "bg-slate-800/60 p-4 rounded-b-lg ring-1 ring-slate-700/70 shadow-lg shadow-black/20";
-  // ---- Danger zone card styles: red-tinted header for destructive actions ----
-  const dangerCardHeader =
-    "bg-gradient-to-r from-red-950 to-slate-800 px-4 py-2.5 flex items-center gap-2 rounded-t-lg border-b border-red-900/60";
-  const dangerCardBody =
-    "bg-slate-800/60 p-4 rounded-b-lg ring-1 ring-red-900/50 shadow-lg shadow-black/20";
-
   if (notFound) return <NotFound />;
 
   // ---- Breadcrumb / title context, driven by the route ----
   const crumbs: { label: string; to?: string }[] = [];
   let pageTitle = "General Settings";
-  let pageTag: { label: string; className: string } | null = null;
+  let pageTag: { label: string; tone: "cyan" | "violet" } | null = null;
   if (route.kind === "project" || route.kind === "variant") {
     crumbs.push({ label: "Settings", to: ROUTES.settings });
     if (route.kind === "project") {
       pageTitle = contextProject?.name ?? "";
       crumbs.push({ label: pageTitle });
-      pageTag = { label: "Project", className: "bg-cyan-950 text-cyan-300" };
+      pageTag = { label: "Project", tone: "cyan" };
     } else {
       crumbs.push({ label: contextProject?.name ?? "", to: settingsProjectPath(route.projectId) });
       pageTitle = contextVariant?.name ?? "";
       crumbs.push({ label: pageTitle });
-      pageTag = { label: "Variant", className: "bg-violet-950 text-violet-300" };
+      pageTag = { label: "Variant", tone: "violet" };
     }
   } else if (route.kind === "transfer") {
     crumbs.push({ label: "Settings" }, { label: "Transfer" });
@@ -745,54 +754,52 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
   } else {
     crumbs.push({ label: "Settings" }, { label: "General Settings" });
   }
-  const sidebarItemClass = (active: boolean) => `flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-    active ? "bg-sky-900 text-white" : "text-slate-300 hover:bg-slate-700 hover:text-white"
-  }`;
-  const sidebarRenameButtonClass =
-    "mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded text-xs text-slate-400 opacity-0 transition-opacity hover:text-sky-300 focus-visible:opacity-100 group-hover:opacity-100";
+  const sidebarIconClass = "h-4 w-4 shrink-0 text-cyan-300";
 
   return (
     <div className="w-full">
       <div className="grid items-start gap-6 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
-        <aside className="overflow-hidden rounded-lg border border-slate-700 bg-slate-800 shadow-lg shadow-black/20 xl:sticky xl:top-4">
-          <div className="flex items-center justify-between border-b border-slate-700 px-4 py-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Settings</span>
+        <aside className="overflow-hidden rounded-[14px] border border-white/[0.06] bg-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.35),0_8px_24px_-12px_rgba(0,0,0,0.5)] xl:sticky xl:top-4">
+          <div className="border-b border-white/10 px-4 py-3">
+            <span className={settingsOverlineClass}>Settings</span>
           </div>
           <nav aria-label="Settings navigation" className="p-2">
-            <button
-              type="button"
-              onClick={() => navigate(ROUTES.settings)}
-              aria-current={route.kind === "general" ? "page" : undefined}
-              className={sidebarItemClass(route.kind === "general")}
-            >
-              <FontAwesomeIcon icon={faGear} className="w-4 text-sky-400" aria-hidden="true" />
-              General Settings
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(SETTINGS_PATHS.transfer)}
-              aria-current={route.kind === "transfer" ? "page" : undefined}
-              className={"mt-1 " + sidebarItemClass(route.kind === "transfer")}
-            >
-              <FontAwesomeIcon icon={faRightLeft} className="w-4 text-sky-400" aria-hidden="true" />
-              Transfer Assessments
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(SETTINGS_PATHS.customExport)}
-              aria-current={route.kind === "custom-export" ? "page" : undefined}
-              className={"mt-1 " + sidebarItemClass(route.kind === "custom-export")}
-            >
-              <FontAwesomeIcon icon={faFileExport} className="w-4 text-sky-400" aria-hidden="true" />
-              Custom reports &amp; assets
-            </button>
-
-            <div className="my-3 border-t border-slate-700" />
-            <div className="flex items-center justify-between px-3 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Projects</span>
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => navigate(ROUTES.settings)}
+                aria-current={route.kind === "general" ? "page" : undefined}
+                className={settingsNavItemClass(route.kind === "general")}
+              >
+                <SlidersHorizontal className={sidebarIconClass} aria-hidden="true" />
+                General Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(SETTINGS_PATHS.transfer)}
+                aria-current={route.kind === "transfer" ? "page" : undefined}
+                className={settingsNavItemClass(route.kind === "transfer")}
+              >
+                <ArrowLeftRight className={sidebarIconClass} aria-hidden="true" />
+                Transfer Assessments
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(SETTINGS_PATHS.customExport)}
+                aria-current={route.kind === "custom-export" ? "page" : undefined}
+                className={settingsNavItemClass(route.kind === "custom-export")}
+              >
+                <FileText className={sidebarIconClass} aria-hidden="true" />
+                Custom reports &amp; assets
+              </button>
             </div>
 
-            <div className="space-y-1">
+            <div className="mx-1 my-3 border-t border-white/10" />
+            <div className="px-3 pb-2">
+              <span className={settingsOverlineClass}>Projects</span>
+            </div>
+
+            <div className="space-y-0.5">
               {projects.map((project) => {
                 const variants = projectVariants[project.id] ?? [];
                 const isExpanded = expandedProjectIds.has(project.id);
@@ -800,15 +807,17 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
 
                 return (
                   <div key={project.id}>
-                    <div className={`group flex items-center rounded-md ${isSelected ? "bg-sky-900" : "hover:bg-slate-700"}`}>
+                    <div className={settingsTreeRowClass(isSelected)}>
                       <button
                         type="button"
                         onClick={() => toggleProject(project.id)}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center text-slate-400 hover:text-sky-300"
+                        className={`flex h-9 w-8 shrink-0 items-center justify-center text-neutral-400 hover:text-neutral-100 ${settingsTreeButtonClass}`}
                         aria-label={`${isExpanded ? "Collapse" : "Expand"} ${project.name}`}
                         aria-expanded={isExpanded}
                       >
-                        <FontAwesomeIcon icon={isExpanded ? faChevronDown : faChevronRight} className="text-xs" aria-hidden="true" />
+                        {isExpanded
+                          ? <ChevronDown size={16} aria-hidden="true" />
+                          : <ChevronRight size={16} aria-hidden="true" />}
                       </button>
                       {renamingKey === `project:${project.id}` ? (
                         <InlineRenameInput
@@ -826,26 +835,26 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                             onClick={() => navigate(settingsProjectPath(project.id))}
                             onDoubleClick={() => setRenamingKey(`project:${project.id}`)}
                             aria-current={isSelected ? "page" : undefined}
-                            className="flex min-w-0 flex-1 items-center gap-2 py-2 pr-1 text-left text-sm text-slate-200"
+                            className={`flex min-w-0 flex-1 items-center gap-2 py-2 pr-1 text-left text-[14px] font-medium text-neutral-100 ${settingsTreeButtonClass}`}
                           >
-                            <FontAwesomeIcon icon={faFolder} className="text-sky-400" aria-hidden="true" />
+                            <Folder size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />
                             <span className="truncate">{project.name}</span>
-                            <span className="ml-auto rounded-full bg-slate-700 px-2 py-0.5 text-xs text-sky-200">{variants.length}</span>
+                            <span className={settingsCountPillClass}>{variants.length}</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => setRenamingKey(`project:${project.id}`)}
-                            className={sidebarRenameButtonClass}
+                            className={settingsRenameButtonClass}
                             aria-label={`Rename project ${project.name}`}
                             title="Rename project"
                           >
-                            <FontAwesomeIcon icon={faPen} aria-hidden="true" />
+                            <Pencil size={14} aria-hidden="true" />
                           </button>
                         </>
                       )}
                     </div>
                     {isExpanded && (
-                      <div className="ml-4 border-l border-slate-700 pl-2">
+                      <div className="ml-4 border-l border-white/10 pb-1 pl-2">
                         {variants.map((variant) => {
                           const isVariantSelected =
                             route.kind === "variant" && selectedProjectId === project.id && selectedVariantId === variant.id;
@@ -863,20 +872,13 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                             );
                           }
                           return (
-                          <div
-                            key={variant.id}
-                            className={`group mt-1 flex items-center rounded-md transition-colors ${
-                              isVariantSelected
-                                ? "bg-violet-950 text-white"
-                                : "text-slate-400 hover:bg-slate-700 hover:text-white"
-                            }`}
-                          >
+                          <div key={variant.id} className={settingsVariantRowClass(isVariantSelected)}>
                             <button
                               type="button"
                               onClick={() => navigate(settingsVariantPath(project.id, variant.id))}
                               onDoubleClick={() => setRenamingKey(`variant:${variant.id}`)}
                               aria-current={isVariantSelected ? "page" : undefined}
-                              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 pr-1 text-left text-sm"
+                              className={`flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3 pr-1 text-left text-[14px] ${settingsTreeButtonClass}`}
                             >
                               <span className="h-2 w-2 shrink-0 rounded-full bg-violet-400" aria-hidden="true" />
                               <span className="truncate">{variant.name}</span>
@@ -884,11 +886,11 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                             <button
                               type="button"
                               onClick={() => setRenamingKey(`variant:${variant.id}`)}
-                              className={sidebarRenameButtonClass}
+                              className={settingsRenameButtonClass}
                               aria-label={`Rename variant ${variant.name}`}
                               title="Rename variant"
                             >
-                              <FontAwesomeIcon icon={faPen} aria-hidden="true" />
+                              <Pencil size={14} aria-hidden="true" />
                             </button>
                           </div>
                           );
@@ -900,10 +902,10 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                           inputAriaLabel="New variant name"
                           submitAriaLabel="Create variant"
                           placeholder="New variant name"
-                          buttonClassName="mt-1 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-1.5 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                          buttonClassName={`mt-1 ${settingsDashedButtonClass}`}
                           className="mt-1"
                         >
-                          <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
+                          <Plus size={14} aria-hidden="true" />
                           Add variant…
                         </InlineAddInput>
                       </div>
@@ -918,17 +920,17 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 inputAriaLabel="New project name"
                 submitAriaLabel="Create project"
                 placeholder="New project name"
-                buttonClassName="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-2 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                buttonClassName={`mt-2 ${settingsDashedButtonClass}`}
                 className="mt-2"
               >
-                <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
+                <Plus size={14} aria-hidden="true" />
                 New Project
               </InlineAddInput>
             </div>
           </nav>
         </aside>
 
-        <main className="min-w-0 space-y-6">
+        <main className="min-w-0 space-y-5">
           {flash && (
             <MessageBanner
               type="success"
@@ -938,25 +940,28 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             />
           )}
           {contextLoadError ? (
-            <p role="alert" className="text-sm text-red-400">{contextLoadError}</p>
+            <p role="alert" className="flex items-center gap-2 text-[14px] text-red-300">
+              <AlertTriangle size={16} aria-hidden="true" />
+              {contextLoadError}
+            </p>
           ) : contextLoading ? (
-            <div aria-busy="true" className="text-sm text-slate-400">
-              <FontAwesomeIcon icon={faSpinner} spin className="mr-2" aria-hidden="true" />
+            <div aria-busy="true" className="flex items-center gap-2 text-[14px] text-neutral-300">
+              <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
               Loading…
             </div>
           ) : (
           <>
-          <header className="border-b border-slate-700 pb-4">
-            <p className="text-xs font-medium text-slate-500">
+          <header>
+            <p className="text-[13px] text-neutral-400">
               {crumbs.map((crumb, index) => (
                 <span key={index}>
-                  {index > 0 && " / "}
+                  {index > 0 && <span aria-hidden="true" className="mx-1.5 text-neutral-500">›</span>}
                   {crumb.to ? (
                     <button
                       type="button"
                       aria-label={`Go to ${crumb.label}`}
                       onClick={() => navigate(crumb.to!)}
-                      className="hover:text-sky-300 hover:underline"
+                      className="rounded text-neutral-300 underline decoration-neutral-500 underline-offset-2 hover:text-cyan-200 hover:decoration-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
                       {crumb.label}
                     </button>
@@ -964,29 +969,27 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 </span>
               ))}
             </p>
-            <h1 className="mt-1 flex items-center gap-3 text-2xl font-bold text-white">
+            <h1 className="mt-1 flex items-center gap-3 text-[20px] font-bold leading-7 text-neutral-50">
               {pageTitle}
-              {pageTag && (
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pageTag.className}`}>
-                  {pageTag.label}
-                </span>
-              )}
+              {pageTag && <span className={pageTagClass(pageTag.tone)}>{pageTag.label}</span>}
             </h1>
+            {route.kind === "custom-export" && (
+              <p className="mt-1 text-[14px] text-neutral-300">Upload report templates and the image assets used by those templates.</p>
+            )}
           </header>
 
         {/* ======== General Settings tab ======== */}
         {route.kind === "general" && (
         <>
         {/* ======== Report Metadata ======== */}
-        <div>
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faFileLines} className="text-cyan-400" />
-            <h2 className="text-xl font-bold text-white">Report Metadata</h2>
-          </div>
-          <div className={cardBody + " space-y-3"}>
+        <SettingsCard icon={<FileText size={18} strokeWidth={2} />} title="Report Metadata" headingId="settings-heading-report-metadata">
+          <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
             <div>
-              <label className="block text-sm text-zinc-300 mb-1">PRODUCT_NAME</label>
+              <label htmlFor="product-name" className={fieldLabelClass}>
+                Product name<span className={envHintClass}>PRODUCT_NAME</span>
+              </label>
               <input
+                id="product-name"
                 type="text"
                 value={configForm.product_name}
                 onChange={(e) => {
@@ -1000,26 +1003,28 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             </div>
 
             <div ref={authorHintRef}>
-              <div className="flex items-center gap-1 mb-1">
-                <label htmlFor="author-name" className="text-sm text-zinc-300">AUTHOR_NAME</label>
+              <div className="mb-1.5 flex items-center gap-1.5">
+                <label htmlFor="author-name" className={fieldLabelClass + " !mb-0"}>
+                  Author name<span className={envHintClass}>AUTHOR_NAME</span>
+                </label>
                 <div className="relative">
                   <button
                     type="button"
                     aria-label="Author name helper"
                     title="Show author name hint"
-                    className="text-cyan-300 hover:text-cyan-100 transition-colors"
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-cyan-300 transition-colors hover:text-cyan-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     onClick={() => setShowAuthorHint((current) => !current)}
                   >
-                    <FontAwesomeIcon icon={faCircleQuestion} />
+                    <CircleHelp size={15} aria-hidden="true" />
                   </button>
                   {showAuthorHint && (
                     <div
                       role="tooltip"
-                      className="absolute top-full mt-1 left-0 bg-sky-900 border border-sky-700 rounded-lg shadow-lg p-3 z-50 w-[360px] text-sm text-left"
+                      className="absolute left-0 top-full z-50 mt-1.5 w-[360px] rounded-[12px] border border-white/10 bg-neutral-900 p-3 text-left text-[13px] shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <h3 className="font-bold text-white mb-2">Author Name</h3>
-                      <div className="space-y-1 text-gray-100">
+                      <h3 className="mb-1.5 text-[14px] font-semibold text-neutral-50">Author Name</h3>
+                      <div className="space-y-1 text-neutral-300">
                         <p>Identifies the person or organization responsible for the report metadata.</p>
                         <p>Also defines the author of custom CVE data entries.</p>
                       </div>
@@ -1042,8 +1047,11 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             </div>
 
             <div>
-              <label className="block text-sm text-zinc-300 mb-1">CLIENT_NAME</label>
+              <label htmlFor="client-name" className={fieldLabelClass}>
+                Client name<span className={envHintClass}>CLIENT_NAME</span>
+              </label>
               <input
+                id="client-name"
                 type="text"
                 value={configForm.client_name}
                 onChange={(e) => {
@@ -1057,8 +1065,11 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             </div>
 
             <div>
-              <label className="block text-sm text-zinc-300 mb-1">CONTACT_EMAIL</label>
+              <label htmlFor="contact-email" className={fieldLabelClass}>
+                Contact email<span className={envHintClass}>CONTACT_EMAIL</span>
+              </label>
               <input
+                id="contact-email"
                 type="email"
                 value={configForm.contact_email}
                 onChange={(e) => {
@@ -1070,43 +1081,48 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 className={inputClass}
               />
             </div>
-
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                onClick={handleSaveConfig}
-                disabled={configBusy}
-                className={btnPrimary}
-              >
-                {configBusy ? (
-                  <FontAwesomeIcon icon={faSpinner} spin className="mr-1" />
-                ) : (
-                  <FontAwesomeIcon icon={faCheck} className="mr-1" />
-                )}
-                Save
-              </button>
-              {configSaved && <span className="text-emerald-400 text-sm">{configSaved}</span>}
-              {configError && (
-                <span className="text-red-400 text-sm">
-                  <FontAwesomeIcon icon={faTriangleExclamation} className="mr-1" />
-                  {configError}
-                </span>
-              )}
-            </div>
           </div>
-        </div>
 
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleSaveConfig}
+              disabled={configBusy}
+              className={primaryButtonClass}
+            >
+              {configBusy
+                ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                : <Check size={16} aria-hidden="true" />}
+              Save
+            </button>
+            {configSaved && (
+              <span className="flex items-center gap-1.5 text-[13px] text-emerald-300">
+                <Check size={14} aria-hidden="true" />
+                {configSaved}
+              </span>
+            )}
+            {configError && (
+              <span className="flex items-center gap-1.5 text-[13px] text-red-300">
+                <AlertTriangle size={14} aria-hidden="true" />
+                {configError}
+              </span>
+            )}
+          </div>
+        </SettingsCard>
+
+        <div className="grid items-stretch gap-5 xl:grid-cols-2">
         {/* ======== NVD API Key ======== */}
-        <section aria-labelledby="settings-heading-nvd">
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faFolderOpen} className="text-cyan-400" aria-hidden="true" />
-            <h2 id="settings-heading-nvd" className="text-xl font-bold text-white">NVD API Key</h2>
-          </div>
-          <div className={cardBody + " space-y-3"}>
-            <p id="nvd-key-description" className="text-zinc-400 text-sm">
+        <SettingsCard
+          icon={<KeyRound size={18} strokeWidth={2} />}
+          title="NVD API Key"
+          headingId="settings-heading-nvd"
+          actions={nvdHasKey ? <Badge tone="green" dot="bg-emerald-400">Configured</Badge> : undefined}
+        >
+          <div className="space-y-4">
+            <p id="nvd-key-description" className="text-[14px] leading-6 text-neutral-300">
               An NVD API key increases the rate limit for vulnerability enrichment from 5 to 50 requests per 30 seconds
-              when using NVD REST API mode. Required only when NVD data source is set to <strong>NVD REST API</strong>.{' '}
+              when using NVD REST API mode. Required only when NVD data source is set to <strong className="text-neutral-100">NVD REST API</strong>.{' '}
               <a
-                className="text-cyan-400 hover:text-cyan-300 underline"
+                className="text-sfl-link underline underline-offset-2 hover:text-cyan-200"
                 href="https://nvd.nist.gov/developers/request-an-api-key"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1115,19 +1131,22 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               </a>
             </p>
             {nvdMsg && (
-              <div className={`text-sm rounded px-3 py-2 ${nvdMsg.type === "success" ? "bg-green-900/40 text-green-300" : "bg-red-900/40 text-red-300"}`}>
+              <div className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[13px] ${nvdMsg.type === "success" ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-200" : "border-red-500/30 bg-red-950/40 text-red-200"}`}>
+                {nvdMsg.type === "success"
+                  ? <Check size={14} className="shrink-0" aria-hidden="true" />
+                  : <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />}
                 {nvdMsg.text}
               </div>
             )}
             {nvdHasKey && !nvdEditing ? (
-              <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-sm text-zinc-300">NVD API key:</span>
-                <code className="text-sm text-zinc-300 bg-slate-900 px-2 py-0.5 rounded font-mono">{nvdMaskedKey}</code>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-[14px] text-neutral-200">NVD API key:</span>
+                <code className="rounded-[8px] bg-zinc-800 px-2.5 py-1 font-mono text-[13px] text-neutral-100">{nvdMaskedKey}</code>
                 <button
                   type="button"
                   onClick={() => { setNvdEditing(true); setNvdMsg(null); }}
                   disabled={nvdBusy}
-                  className={btnPrimary + " text-xs py-1 px-3"}
+                  className={primaryButtonClass}
                 >
                   Change
                 </button>
@@ -1135,14 +1154,14 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                   type="button"
                   onClick={() => setConfirmRemoveNvdKey(true)}
                   disabled={nvdBusy}
-                  className="px-3 py-1 rounded text-xs font-semibold bg-red-800 hover:bg-red-700 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  className={dangerOutlineButtonClass}
                 >
                   Remove
                 </button>
               </div>
             ) : (
-              <div className="space-y-2">
-                <label htmlFor="nvd-api-key-input" className="block text-sm text-zinc-300 font-semibold">
+              <div>
+                <label htmlFor="nvd-api-key-input" className={fieldLabelClass}>
                   {nvdEditing ? "New API Key" : "API Key"}
                 </label>
                 <input
@@ -1155,19 +1174,17 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                   disabled={nvdBusy}
                   aria-describedby="nvd-key-description"
                 />
-                <div className="flex items-center gap-2">
+                <div className="mt-3 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleSaveNvdKey}
                     disabled={nvdBusy || !nvdKeyInput.trim()}
-                    className={btnPrimary}
+                    className={primaryButtonClass}
                     aria-busy={nvdBusy}
                   >
-                    {nvdBusy ? (
-                      <FontAwesomeIcon icon={faSpinner} spin className="mr-1" aria-hidden="true" />
-                    ) : (
-                      <FontAwesomeIcon icon={faCheck} className="mr-1" aria-hidden="true" />
-                    )}
+                    {nvdBusy
+                      ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                      : <Check size={16} aria-hidden="true" />}
                     Save key
                   </button>
                   {nvdEditing && (
@@ -1175,7 +1192,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                       type="button"
                       onClick={() => { setNvdEditing(false); setNvdKeyInput(""); setNvdMsg(null); }}
                       disabled={nvdBusy}
-                      className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold disabled:opacity-40 transition-colors"
+                      className={outlineButtonClass}
                     >
                       Cancel
                     </button>
@@ -1184,28 +1201,21 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               </div>
             )}
           </div>
-        </section>
-
-        <NativePackageSettings />
+        </SettingsCard>
 
         {/* ======== Grype Scanner ======== */}
-        <section aria-labelledby="settings-heading-grype">
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faBug} className="text-cyan-400" aria-hidden="true" />
-            <h2 id="settings-heading-grype" className="text-xl font-bold text-white">Grype Scanner</h2>
-          </div>
-          <div className={cardBody + " space-y-4"}>
-
+        <SettingsCard icon={<Bug size={18} strokeWidth={2} />} title="Grype Scanner" headingId="settings-heading-grype">
+          <div className="space-y-4">
             {/* ---- GRYPE_MEMLIMIT ---- */}
-            <div className="space-y-2">
-              <label htmlFor="grype-memlimit-input" className="block text-sm text-zinc-300 font-semibold">
-                Memory Limit <span className="font-normal text-zinc-500">(GRYPE_MEMLIMIT)</span>
+            <div>
+              <label htmlFor="grype-memlimit-input" className={fieldLabelClass + " !mb-1"}>
+                Memory limit<span className={envHintClass}>GRYPE_MEMLIMIT</span>
               </label>
-              <p className="text-zinc-400 text-sm">
-                Caps the RAM used by the Grype binary via Go's soft memory limit (<code className="text-zinc-300 bg-slate-900 px-1 rounded text-xs">GOMEMLIMIT</code>).
-                Leave blank to use the auto-default: <strong className="text-zinc-300">~80 % of the container/cgroup memory limit</strong>,
+              <p className="text-[14px] leading-6 text-neutral-300">
+                Caps the RAM used by the Grype binary via Go's soft memory limit (<code className={codeChipClass}>GOMEMLIMIT</code>).
+                Leave blank to use the auto-default: <strong className="text-neutral-100">~80 % of the container/cgroup memory limit</strong>,
                 which prevents OOM kills in CI without any configuration.
-                Set to <code className="text-zinc-300 bg-slate-900 px-1 rounded text-xs">off</code> to disable the cap entirely.
+                Set to <code className={codeChipClass}>off</code> to disable the cap entirely.
               </p>
               <input
                 id="grype-memlimit-input"
@@ -1213,17 +1223,17 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 value={grypeMemlimitInput}
                 onChange={(e) => { setGrypeMemlimitInput(e.target.value); setGrypeMemlimitMsg(null); }}
                 placeholder="auto (leave blank) · e.g. 4GiB · 512MiB · 1073741824 · off"
-                className={inputClass}
+                className={`${inputClass} mt-3 font-mono text-[13px]`}
                 disabled={grypeMemlimitBusy}
                 autoComplete="off"
                 spellCheck={false}
                 aria-describedby="grype-memlimit-hint"
               />
-              <p id="grype-memlimit-hint" className="text-zinc-500 text-xs">
-                Valid values: Go memory strings (<code className="bg-slate-900 px-0.5 rounded">4GiB</code>,{" "}
-                <code className="bg-slate-900 px-0.5 rounded">512MiB</code>,{" "}
-                <code className="bg-slate-900 px-0.5 rounded">1073741824</code>),{" "}
-                <code className="bg-slate-900 px-0.5 rounded">off</code> / <code className="bg-slate-900 px-0.5 rounded">disabled</code> to remove the cap,
+              <p id="grype-memlimit-hint" className={fieldHintClass + " leading-5"}>
+                Valid values: Go memory strings (<code className={codeChipClass}>4GiB</code>,{" "}
+                <code className={codeChipClass}>512MiB</code>,{" "}
+                <code className={codeChipClass}>1073741824</code>),{" "}
+                <code className={codeChipClass}>off</code> / <code className={codeChipClass}>disabled</code> to remove the cap,
                 or blank to restore the auto-default.
               </p>
             </div>
@@ -1239,54 +1249,55 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             )}
 
             {/* ---- Submit ---- */}
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                onClick={handleSaveGrypeSetting}
-                disabled={grypeMemlimitBusy}
-                className={btnPrimary}
-                aria-busy={grypeMemlimitBusy}
-              >
-                {grypeMemlimitBusy ? (
-                  <FontAwesomeIcon icon={faSpinner} spin className="mr-1" aria-hidden="true" />
-                ) : (
-                  <FontAwesomeIcon icon={faCheck} className="mr-1" aria-hidden="true" />
-                )}
-                Save
-              </button>
-            </div>
+            <button
+              onClick={handleSaveGrypeSetting}
+              disabled={grypeMemlimitBusy}
+              className={primaryButtonClass}
+              aria-busy={grypeMemlimitBusy}
+            >
+              {grypeMemlimitBusy
+                ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                : <Check size={16} aria-hidden="true" />}
+              Save
+            </button>
           </div>
-        </section>
+        </SettingsCard>
+        </div>
 
-        <section aria-labelledby="settings-heading-outdated-data" aria-busy={maintenanceBusy}>
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
-            <h2 id="settings-heading-outdated-data" className="text-xl font-bold text-white">Data Maintenance</h2>
-          </div>
-          <div className={cardBody + " space-y-3"}>
-            <p className="text-sm text-zinc-400">Permanently remove redundant or unreferenced records across every project and variant.</p>
+        <NativePackageSettings />
+
+        <SettingsCard
+          icon={<Trash2 size={18} strokeWidth={2} />}
+          iconTone="red"
+          title="Data Maintenance"
+          headingId="settings-heading-outdated-data"
+          busy={maintenanceBusy}
+        >
+          <div className="space-y-4">
+            <p className="text-[14px] text-neutral-300">Permanently remove redundant or unreferenced records across every project and variant.</p>
             {outdatedDataMessage && (
               <MessageBanner type={outdatedDataMessage.type} message={outdatedDataMessage.text} isVisible={true} onClose={() => setOutdatedDataMessage(null)} />
             )}
             {maintenanceStatus && (
-              <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-cyan-300">
-                <FontAwesomeIcon icon={faSpinner} spin aria-hidden="true" />
+              <div role="status" aria-live="polite" className="flex items-center gap-2 text-[14px] font-medium text-cyan-200">
+                <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
                 <span>Maintenance Scan</span>
-                <span className="text-zinc-400">{maintenanceStatus}</span>
+                <span className="text-neutral-400">{maintenanceStatus}</span>
               </div>
             )}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={openDeleteOutdatedDataConfirmation} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze outdated data
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={openDeleteOutdatedDataConfirmation} disabled={maintenanceBusy} className={dangerOutlineButtonClass}>
+                <Trash2 size={16} aria-hidden="true" /> Analyze outdated data
               </button>
-              <button type="button" onClick={() => openAdditionalCleanupConfirmation("empty-scans")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze empty scans
+              <button type="button" onClick={() => openAdditionalCleanupConfirmation("empty-scans")} disabled={maintenanceBusy} className={dangerOutlineButtonClass}>
+                <Trash2 size={16} aria-hidden="true" /> Analyze empty scans
               </button>
-              <button type="button" onClick={() => openAdditionalCleanupConfirmation("orphaned-vulnerabilities")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
-                <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze orphaned CVEs
+              <button type="button" onClick={() => openAdditionalCleanupConfirmation("orphaned-vulnerabilities")} disabled={maintenanceBusy} className={dangerOutlineButtonClass}>
+                <Trash2 size={16} aria-hidden="true" /> Analyze orphaned CVEs
               </button>
             </div>
           </div>
-        </section>
+        </SettingsCard>
 
         </>)
         }
@@ -1295,10 +1306,18 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "project" && contextProject && (
         <>
         {/* ======== Variants overview ======== */}
-        <section aria-labelledby="settings-heading-project-variants">
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faFolder} className="text-cyan-400" aria-hidden="true" />
-            <h2 id="settings-heading-project-variants" className="text-xl font-bold text-white">Variants</h2>
+        <SettingsCard
+          icon={<Layers size={18} strokeWidth={2} />}
+          title={
+            <span className="flex items-center gap-2">
+              Variants
+              <span aria-hidden="true" className={settingsCountPillClass.replace("ml-auto ", "")}>
+                {(projectVariants[contextProject.id] ?? []).length}
+              </span>
+            </span>
+          }
+          headingId="settings-heading-project-variants"
+          actions={
             <InlineAddInput
               isOpen={openAddKey === "page-variant"}
               onOpenChange={(open) => setOpenAddKey(open ? "page-variant" : null)}
@@ -1306,14 +1325,15 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               inputAriaLabel="New variant name"
               submitAriaLabel="Create variant"
               placeholder="New variant name"
-              buttonClassName={btnPrimary + " ml-auto py-1.5 text-xs"}
-              className="ml-auto w-64"
+              buttonClassName={primaryButtonClass}
+              className="w-64"
             >
-              <FontAwesomeIcon icon={faPlus} className="mr-1" aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               Add Variant
             </InlineAddInput>
-          </div>
-          <div className={cardBody + " space-y-2"}>
+          }
+        >
+          <div className="space-y-2">
             {deleteVariantMsg && (
               <MessageBanner
                 type={deleteVariantMsg.type}
@@ -1323,11 +1343,8 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               />
             )}
             {(projectVariants[contextProject.id] ?? []).map((v) => (
-              <div
-                key={v.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm text-zinc-200"
-              >
-                <span className="flex min-w-0 items-center gap-2">
+              <div key={v.id} className={settingsListRowClass}>
+                <span className="flex min-w-0 items-center gap-2.5">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-violet-400" aria-hidden="true" />
                   <span className="truncate">{v.name}</span>
                 </span>
@@ -1335,49 +1352,50 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                   <button
                     type="button"
                     onClick={() => navigate(settingsVariantPath(contextProject.id, v.id))}
-                    className="flex h-8 w-8 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-slate-700 hover:text-sky-300"
+                    className={iconButtonClass}
                     aria-label={`Edit ${v.name}`}
                     title="Edit variant"
                   >
-                    <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
+                    <SquarePen size={16} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setPendingDeleteVariant({ projectId: contextProject.id, id: v.id, name: v.name })}
-                    className="flex h-8 w-8 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-red-950 hover:text-red-400"
+                    className={`${iconButtonClass} hover:!bg-red-950/60 hover:!text-red-300`}
                     aria-label={`Delete ${v.name}`}
                     title="Delete variant"
                   >
-                    <FontAwesomeIcon icon={faTrash} aria-hidden="true" />
+                    <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </div>
               </div>
             ))}
             {(projectVariants[contextProject.id] ?? []).length === 0 && (
-              <span className="text-sm text-zinc-500">No variants yet.</span>
+              <p className="text-[14px] text-neutral-400">No variants yet.</p>
             )}
           </div>
-        </section>
+        </SettingsCard>
 
         {/* ======== Danger Zone ======== */}
-        <section aria-labelledby="settings-heading-project-delete">
-          <div className={dangerCardHeader}>
-            <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
-            <h2 id="settings-heading-project-delete" className="text-xl font-bold text-red-300">Danger Zone</h2>
-          </div>
-          <div className={dangerCardBody + " space-y-3"}>
-            <div className="flex items-center gap-4 flex-wrap">
-              <div className="flex-1 min-w-[16rem]">
-                <p className="text-sm font-semibold text-red-300">Delete Project</p>
-                <p className="text-xs text-zinc-400">
-                  Permanently removes <strong className="text-zinc-300">{contextProject.name}</strong> and all its variants.
+        <SettingsCard
+          icon={<Trash2 size={18} strokeWidth={2} />}
+          tone="danger"
+          title="Danger Zone"
+          headingId="settings-heading-project-delete"
+        >
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="min-w-[16rem] flex-1">
+                <p className="text-[14px] font-semibold text-red-200">Delete Project</p>
+                <p className="text-[13px] text-neutral-300">
+                  Permanently removes <strong className="text-neutral-100">{contextProject.name}</strong> and all its variants.
                 </p>
               </div>
               <button
                 onClick={() => setConfirmDeleteProject(true)}
-                className="px-4 py-2 rounded-lg bg-red-900 hover:bg-red-800 text-white text-sm font-medium transition-colors duration-150"
+                className={dangerOutlineButtonClass}
               >
-                <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" />
+                <Trash2 size={16} aria-hidden="true" />
                 Delete Project
               </button>
             </div>
@@ -1392,7 +1410,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               />
             )}
           </div>
-        </section>
+        </SettingsCard>
         </>
         )}
 
@@ -1408,72 +1426,65 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "variant" && contextVariant && (
         <>
         {/* ======== Import SBOM ======== */}
-        <section aria-labelledby="settings-heading-import">
-          <div className={cardHeader}>
-            <FontAwesomeIcon icon={faFileImport} className="text-cyan-400" aria-hidden="true" />
-            <h2 id="settings-heading-import" className="text-xl font-bold text-white">Import SBOM</h2>
-          </div>
-          <div className={cardBody + " space-y-3"}>
-            <p className="text-sm text-zinc-400">
-              Files are imported into <strong className="text-zinc-300">{contextVariant.name}</strong>.
+        <SettingsCard icon={<Download size={18} strokeWidth={2} />} title="Import SBOM" headingId="settings-heading-import">
+          <div className="space-y-4">
+            <p className="text-[14px] text-neutral-300">
+              Files are imported into <strong className="text-neutral-100">{contextVariant.name}</strong>.
             </p>
 
             {/* ---- File picker(s) ---- */}
             <div className="space-y-2">
-              <label className="block text-sm text-zinc-300 mb-1" id="sbom-files-label">SBOM Files</label>
-              {/* Existing files */}
+              <label className={fieldLabelClass} id="sbom-files-label">SBOM Files</label>
               {importFiles.map((file, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <span className="flex-1 truncate text-sm text-zinc-200 bg-slate-900/60 border border-slate-600 rounded px-2 py-1.5">
-                    {file.name}
+                <div key={idx} className={settingsListRowClass + " !py-1.5"}>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <File size={16} className="shrink-0 text-cyan-300" aria-hidden="true" />
+                    <span className="truncate font-mono text-[13px]">{file.name}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => handleRemoveFile(idx)}
                     disabled={importBusy}
-                    className="p-1.5 rounded text-zinc-400 hover:text-red-400 hover:bg-slate-600 disabled:opacity-40 transition-colors"
+                    className={`${iconButtonClass} hover:!text-red-300`}
                     aria-label={`Remove file ${file.name}`}
                   >
-                    <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </div>
               ))}
-              {/* New file browse row */}
-              <div className={inputClass}>
-                <FileInputButton
-                  key={importFiles.length}
-                  accept=".json,.jsonld,.spdx,.cdx,.xml,.tar,.tar.gz,.tgz,.tar.xz,.tar.zst"
-                  onChange={(e) => handleFileSelected(importFiles.length, e.target.files?.[0] ?? null)}
-                  disabled={importBusy}
-                  aria-labelledby="sbom-files-label"
-                  buttonLabel="Choose file"
-                  status="No file chosen"
-                  buttonClassName="px-3 py-1 rounded-lg text-sm font-semibold bg-cyan-900 text-cyan-300 hover:bg-cyan-800 disabled:opacity-50 disabled:cursor-not-allowed"
-                />
-              </div>
-              <p className="text-xs text-zinc-400">
+              <FileInputButton
+                key={importFiles.length}
+                accept=".json,.jsonld,.spdx,.cdx,.xml,.tar,.tar.gz,.tgz,.tar.xz,.tar.zst"
+                onChange={(e) => handleFileSelected(importFiles.length, e.target.files?.[0] ?? null)}
+                disabled={importBusy}
+                aria-labelledby="sbom-files-label"
+                buttonLabel="Choose file"
+                status="No file chosen"
+                buttonClassName={outlineButtonClass}
+              />
+              <p className={fieldHintClass + " leading-5"}>
                 Accepts JSON SBOMs (SPDX, CycloneDX, OpenVEX, Grype, Yocto), SPDX 3 JSON-LD
-                (<code>.jsonld</code>), or tar archives
-                (<code>.tar</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.xz</code>, <code>.tar.zst</code>)
+                (<code className={codeChipClass}>.jsonld</code>), or tar archives
+                (<code className={codeChipClass}>.tar</code>, <code className={codeChipClass}>.tar.gz</code>, <code className={codeChipClass}>.tgz</code>, <code className={codeChipClass}>.tar.xz</code>, <code className={codeChipClass}>.tar.zst</code>)
                 containing SPDX 2 JSON or SPDX 3 JSON-LD companion documents.
               </p>
             </div>
 
             {/* ---- Submit ---- */}
-            <div className="space-y-2 pt-1">
-              <button
-                onClick={handleUploadSBOM}
-                disabled={importBusy || importFiles.length === 0}
-                className={btnPrimary}
-                aria-busy={importBusy}
-              >
-                {importBusy ? (
-                  <FontAwesomeIcon icon={faSpinner} spin className="mr-1" aria-hidden="true" />
-                ) : (
-                  <FontAwesomeIcon icon={faFileImport} className="mr-1" aria-hidden="true" />
-                )}
-                Import
-              </button>
+            <div className="space-y-3 border-t border-white/10 pt-4">
+              <div className="flex justify-end">
+                <button
+                  onClick={handleUploadSBOM}
+                  disabled={importBusy || importFiles.length === 0}
+                  className={primaryButtonClass}
+                  aria-busy={importBusy}
+                >
+                  {importBusy
+                    ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                    : <Download size={16} aria-hidden="true" />}
+                  Import
+                </button>
+              </div>
               {importMsg && (
                 <MessageBanner
                   type="error"
@@ -1484,7 +1495,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               )}
             </div>
           </div>
-        </section>
+        </SettingsCard>
 
         </>
         )}
@@ -1530,27 +1541,38 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         title={pendingCleanup?.kind === "empty-scans" ? "Delete Empty Scans" : "Delete Orphaned CVEs"}
         onClose={() => setPendingCleanup(null)}
         size="compact"
+        footer={pendingCleanup ? (
+          <ModalActions>
+            <ModalButton onClick={() => setPendingCleanup(null)}>Cancel</ModalButton>
+            <ModalButton variant="danger" onClick={handleAdditionalCleanup}>
+              {pendingCleanup.kind === "empty-scans" ? "Delete empty scans" : "Delete orphaned CVEs"}
+            </ModalButton>
+          </ModalActions>
+        ) : undefined}
       >
         {pendingCleanup?.kind === "empty-scans" ? (
           <div className="space-y-4">
-            <p className="text-sm text-zinc-300">The following scans will be permanently deleted.</p>
+            <p className="text-[14px] text-neutral-200">The following scans will be permanently deleted.</p>
             <ul className="max-h-[45vh] space-y-2 overflow-y-auto" aria-label="Empty scans deletion plan">
               {pendingCleanup.scans.map((scan) => (
-                <li key={scan.id} className="rounded border border-slate-600 p-3 text-sm text-zinc-200">
+                <li key={scan.id} className="rounded-[10px] border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[14px] text-neutral-100">
                   <div className="font-semibold">{scan.project} / {scan.variant}</div>
-                  <div className="mt-1 text-zinc-400">{scan.description || "No description"}</div>
+                  <div className="mt-0.5 text-[13px] text-neutral-400">{scan.description || "No description"}</div>
                 </li>
               ))}
             </ul>
-            <div className="flex justify-end gap-3"><button type="button" onClick={() => setPendingCleanup(null)} className="px-4 py-2 text-sm text-zinc-300">Cancel</button><button type="button" onClick={handleAdditionalCleanup} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Delete empty scans</button></div>
           </div>
         ) : pendingCleanup ? (
           <div className="space-y-4">
-            <p className="text-sm text-zinc-300">The following CVEs and their assessments will be permanently deleted.</p>
+            <p className="text-[14px] text-neutral-200">The following CVEs and their assessments will be permanently deleted.</p>
             <ul className="max-h-[45vh] space-y-2 overflow-y-auto" aria-label="Orphaned CVEs deletion plan">
-              {pendingCleanup.vulnerabilities.map((vulnerability) => <li key={vulnerability.id} className="rounded border border-slate-600 p-3 text-sm text-zinc-200">{vulnerability.id} ({vulnerability.assessments} assessments)</li>)}
+              {pendingCleanup.vulnerabilities.map((vulnerability) => (
+                <li key={vulnerability.id} className="rounded-[10px] border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[14px] text-neutral-100">
+                  <span className="font-mono text-sfl-link">{vulnerability.id}</span>{" "}
+                  <span className="text-neutral-400">({vulnerability.assessments} assessments)</span>
+                </li>
+              ))}
             </ul>
-            <div className="flex justify-end gap-3"><button type="button" onClick={() => setPendingCleanup(null)} className="px-4 py-2 text-sm text-zinc-300">Cancel</button><button type="button" onClick={handleAdditionalCleanup} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Delete orphaned CVEs</button></div>
           </div>
         ) : null}
       </ModalShell>
@@ -1564,13 +1586,14 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         onConfirm={handleDeleteOutdatedData}
         onCancel={() => { setConfirmDeleteOutdatedData(false); setOutdatedDataPreview(null); }}
       >
-        <p className="text-sm text-zinc-400">
+        <p className="text-[14px] text-neutral-200">
           {loadingOutdatedDataPreview ? "Loading deletion plan..." : outdatedDataPreview
             ? `Delete ${outdatedDataPreview.packages.length} outdated package records and ${outdatedDataPreview.assessments.length} outdated assessments?`
             : "No outdated data was found."}
         </p>
-        <label className="mt-4 flex items-start gap-2 text-sm text-zinc-300">
+        <label className="mt-4 flex items-start gap-2.5 rounded-[10px] border border-white/10 bg-white/[0.03] p-3 text-[13px] leading-5 text-neutral-300">
           <input
+            className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-600"
             type="checkbox"
             checked={clearVulnerabilityHistory}
             onChange={(event) => setClearVulnerabilityHistory(event.target.checked)}

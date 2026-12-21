@@ -836,7 +836,7 @@ test('the conversations view lists every conversation and opens each one in the 
         expect(animation).toHaveAttribute('dur', '1.6s');
         expect(animation).toHaveAttribute('repeatCount', 'indefinite');
     }
-    expect(walker.querySelector('.agent-walker-still')).toHaveAttribute('data-icon', 'person-walking');
+    expect(walker.querySelector('.agent-walker-still')).toHaveClass('lucide-person-walking');
     expect(screen.getByRole('combobox', { name: 'Agent model' })).toBeDisabled();
 
     // Bulk assessment requests open the list, not an arbitrary CVE conversation.
@@ -923,7 +923,7 @@ test('lists conversations by status with remove and clear controls', async () =>
     expect(routes).toEqual(['DELETE /api/agent/queue/requests/q1']);
     fireEvent.click(list.getByRole('button', { name: 'Clear waiting' }));
     await waitFor(() => expect(getAgentQueue()).toEqual([]));
-    expect(screen.getByTestId('ai-queue-idle')).toHaveAttribute('data-icon', 'person');
+    expect(screen.getByTestId('ai-queue-idle')).toHaveClass('lucide-person');
     expect(screen.queryByTestId('ai-queue-walking')).not.toBeInTheDocument();
     summaries = summaries.filter(item => item.id === 'main');
     publish();

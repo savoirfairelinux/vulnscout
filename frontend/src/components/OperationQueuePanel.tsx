@@ -7,7 +7,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBan, faCheck, faChevronRight, faDownload, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Ban, Check, ChevronRight, Download, X } from "lucide-react";
 import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import type { Operation } from "../types/operation";
 import { isActive, percentOf } from "../types/operation";
@@ -63,27 +63,26 @@ export default function OperationQueuePanel({
     else statusText = "complete";
 
     return (
-        <section className="bg-neutral-900">
-            <div className={`px-4 py-2 flex items-center gap-3 ${colors.headerBg}`}>
+        <section className="rounded-[14px] border border-white/[0.06] bg-white/[0.04] p-4">
+            <div className="flex items-center gap-2">
                 <button
                     type="button"
                     onClick={() => setIsOpen(open => !open)}
                     aria-expanded={isOpen}
                     aria-controls={contentId}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                 >
-                    <FontAwesomeIcon
-                        icon={faChevronRight}
-                        className={`w-3 text-neutral-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
+                    <ChevronRight aria-hidden="true" size={15}
+                        className={`shrink-0 text-neutral-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
                     />
                     <FontAwesomeIcon icon={icon} className={colors.iconText} />
-                    <span className={`text-sm font-semibold ${colors.titleText}`}>
+                    <span className="text-[14px] font-semibold text-neutral-50">
                         {label} – {title} {statusText}{positionLabel}
                     </span>
                     {status === "done" && (
-                        <FontAwesomeIcon icon={faCheck} className="text-green-400" aria-label="Complete" />
+                        <Check size={15} strokeWidth={2.5} className="shrink-0 text-green-400" aria-label="Complete" role="img" />
                     )}
-                    <span className={`text-xs ${colors.subtitleText} ml-auto`}>
+                    <span className="ml-auto truncate text-[12px] text-neutral-400">
                         {progress.message ?? ""}
                         {progress.total > 0 && ` (${pct}%)`}
                     </span>
@@ -94,15 +93,15 @@ export default function OperationQueuePanel({
                         onClick={onCancel}
                         title="Cancel"
                         aria-label={`Cancel ${label} – ${title}`}
-                        className="text-neutral-400 hover:text-red-400 transition-colors ml-1"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
-                        <FontAwesomeIcon icon={faBan} className="text-sm" />
+                        <Ban aria-hidden="true" size={15} />
                     </button>
                 )}
                 {status === "done" && onDownload && (
                     <button type="button" onClick={onDownload} title="Download export" aria-label={`Download ${label}`}
-                        className="text-neutral-400 hover:text-cyan-400 transition-colors ml-1">
-                        <FontAwesomeIcon icon={faDownload} className="text-sm" />
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">
+                        <Download aria-hidden="true" size={15} />
                     </button>
                 )}
                 {!isActive(operation) && onDismiss && (
@@ -110,23 +109,23 @@ export default function OperationQueuePanel({
                         type="button"
                         onClick={onDismiss}
                         title="Close"
-                        className="text-neutral-400 hover:text-white transition-colors ml-1"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
-                        <FontAwesomeIcon icon={faXmark} className="text-sm" />
+                        <X aria-hidden="true" size={16} />
                     </button>
                 )}
             </div>
 
             {isOpen && (
-                <div id={contentId}>
-                    <div className="w-full h-2 bg-neutral-800">
+                <div id={contentId} className="mt-3 space-y-3">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                         {!isActivelyRunning && status !== "done" && status !== "error" && status !== "cancelled" ? (
-                            <div className="h-full w-full bg-neutral-600 animate-pulse" />
+                            <div className="h-full w-full animate-pulse bg-white/20" />
                         ) : (
                             <div
                                 className={[
                                     "h-full transition-all duration-500 ease-out",
-                                    status === "done" ? "bg-green-500" : colors.bar,
+                                    status === "done" ? "bg-emerald-400" : status === "error" ? "bg-red-500" : "bg-cyan-400",
                                 ].join(" ")}
                                 style={{ width: `${pct}%` }}
                             />
@@ -135,7 +134,7 @@ export default function OperationQueuePanel({
 
                     <div
                         ref={logBoxRef}
-                        className="max-h-52 overflow-y-auto px-4 py-2 font-mono text-xs text-neutral-300 space-y-0.5"
+                        className="max-h-52 space-y-0.5 overflow-y-auto rounded-[10px] border border-white/[0.06] bg-black/70 px-3 py-2.5 font-mono text-[12px] text-neutral-300"
                     >
                         {logs.map((line, i) => {
                             let tone = "";

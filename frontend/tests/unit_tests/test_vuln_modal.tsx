@@ -81,7 +81,7 @@ describe('Vulnerability Modal', () => {
 
         // ACT
         const id = await screen.getByText(/^\s*CVE-2010-1234\s*$/i);
-        const severity = await screen.getByText(/low/i);
+        const [severity] = await screen.getAllByText(/^low$/i);
         const epss_score = await screen.getByText(/35\.6[78]/i);
         const packages = await screen.getAllByText(/aaabbbccc@1\.0\.0/i);
         const status = await screen.getAllByText(/active/i);
@@ -322,7 +322,7 @@ describe('Vulnerability Modal', () => {
         render(<VulnModal vuln={vulnerability} onClose={closeBtn} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const closeBtns = await screen.getAllByText(/Close/i);
+        const closeBtns = screen.getAllByRole('button', { name: /^Close/i });
 
         // ACT
         for (const btn of closeBtns) {
@@ -1863,7 +1863,7 @@ describe('Vulnerability Modal', () => {
         const editBtn = screen.getByTitle(/edit assessment/i);
         await user.click(editBtn);
         const saveBtn = screen.getByText(/save changes/i);
-        const editPanel = saveBtn.closest('.bg-gray-800');
+        const editPanel = saveBtn.closest('fieldset');
         expect(editPanel).not.toBeNull();
         await user.click(within(editPanel as HTMLElement).getByRole(
             'checkbox', { name: 'Variant A / aaabbbccc@1.0.0' }));
@@ -2575,10 +2575,6 @@ describe('Vulnerability Modal', () => {
         );
         expect(screen.getByRole('heading', { name: vulnerability.id }).closest('.border-b')).toHaveClass('!border-gray-600');
         expect(document.getElementById('vulnerability_modal_body')?.parentElement?.parentElement).toHaveClass('!bg-gray-700');
-        expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
-            '!border-gray-600', '!bg-gray-800', '!text-gray-400',
-            'hover:!bg-gray-700', 'hover:!text-white',
-        );
     });
 
     test('renders yocto description when available', () => {
@@ -3016,7 +3012,7 @@ describe('Vulnerability Modal', () => {
         await userEvent.setup().click(await screen.findByTitle('Edit assessment'));
         const exactTargetSections = await screen.findAllByText('Apply to exact targets:');
         const editSection = exactTargetSections
-            .map(element => element.closest('.rounded-lg') as HTMLElement | null)
+            .map(element => element.closest('fieldset') as HTMLElement | null)
             .find(section => section && within(section).queryByRole<HTMLInputElement>(
                 'checkbox', {name: 'Production / pkgA@1.0.0'})?.checked);
         expect(editSection).toBeDefined();
@@ -3095,7 +3091,7 @@ describe('Vulnerability Modal', () => {
     test('renders pending AI review panel at all times, with approve and reject actions only in edit mode', async () => {
         renderWithPendingAiAssessment();
 
-        const aiPanel = (await screen.findByText(/AI-generated/i)).closest('.mb-6');
+        const aiPanel = (await screen.findByText(/AI-generated/i)).closest('[data-assessment-id]');
         expect(aiPanel).toBeInTheDocument();
         expect(screen.getByText(/Pending review/i)).toBeInTheDocument();
         expect(aiPanel).toHaveTextContent('ai notes');
@@ -3478,7 +3474,7 @@ describe('Vulnerability Modal', () => {
             await user.click(within(aiPanel()).getByRole('button', { name: 'Edit' }));
             await user.type(within(aiPanel()).getByPlaceholderText(/Free text notes/), ' revised');
             await user.click(within(aiPanel()).getByRole('button', { name: 'Confirm and approve' }));
-            const controls = ['Close', 'Close modal', 'Previous vulnerability', 'Next vulnerability']
+            const controls = ['Close modal', 'Previous vulnerability', 'Next vulnerability']
                 .map(name => screen.getByRole('button', { name }));
             for (const control of controls) {
                 expect(control).toBeDisabled();
