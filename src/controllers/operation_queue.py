@@ -39,6 +39,7 @@ from .operation_registry import (
     STATUS_DONE,
     STATUS_ERROR,
     STATUS_RUNNING,
+    is_vulnerability_refresh,
     registry,
 )
 
@@ -160,7 +161,7 @@ class OperationQueue:
             pending = lane.take_pending(op_id)
             if pending is not None:
                 pending.ctx.request_cancel()
-                if operation.get("kind") == "refresh" and operation.get("queue_id") and self._app:
+                if is_vulnerability_refresh(operation) and operation.get("queue_id") and self._app:
                     from ..helpers.refresh_runs import finish_source
                     with self._app.app_context():
                         finish_source(operation["queue_id"], operation["source"], "cancelled",
@@ -195,7 +196,7 @@ class OperationQueue:
         try:
             if job.ctx.is_cancelled():
                 operation = registry.get(job.op_id) or {}
-                if operation.get("kind") == "refresh" and operation.get("queue_id") and self._app:
+                if is_vulnerability_refresh(operation) and operation.get("queue_id") and self._app:
                     from ..helpers.refresh_runs import finish_source
                     with self._app.app_context():
                         finish_source(operation["queue_id"], operation["source"], "cancelled",
@@ -222,7 +223,7 @@ class OperationQueue:
             with self._app.app_context(), history_source(operation.get("source")), history_operation(
                 operation.get("queue_id"), job.op_id
             ):
-                if operation.get("kind") == "refresh":
+                if is_vulnerability_refresh(operation):
                     from ..helpers.refresh_runs import tracked_refresh
                     job.ctx.queue_id = operation.get("queue_id") or job.ctx.queue_id
                     tracked_refresh(operation["source"])(job.runner)(job.ctx)

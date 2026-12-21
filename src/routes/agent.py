@@ -34,6 +34,7 @@ READ_TOOLS = (
     "list_codebase_children", "list_codebase_files", "search_codebase", "search_codebase_file", "read_codebase_file",
     "read_codebase_files", "run_codebase_shell",
     "list_dependency_documents", "list_dependency_packages", "get_package_dependencies", "get_package_source_files",
+    "get_package_health",
     "get_ai_context_form_guide", "read_import_source",
 )
 WRITE_TOOLS = (

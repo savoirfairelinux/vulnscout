@@ -48,6 +48,10 @@ TERMINAL_STATUSES = frozenset({STATUS_DONE, STATUS_ERROR, STATUS_CANCELLED})
 ACTIVE_STATUSES = frozenset({STATUS_QUEUED, STATUS_RUNNING})
 
 
+def is_vulnerability_refresh(operation: dict) -> bool:
+    return operation.get("kind") == KIND_REFRESH and operation.get("source") != "scorecard"
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
