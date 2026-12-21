@@ -70,6 +70,28 @@ describe('TableGeneric component (direct tests to raise coverage)', () => {
     expect(screen.getAllByRole('cell')[0]).toHaveTextContent('0');
   });
 
+  test('refreshed appearance pages with numbered buttons and keeps the classic footer by default', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <TableGeneric columns={columns} data={DATA} tableHeight="auto" appearance="refreshed" rowNoun="packages" />
+    );
+
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '1–50 of 600 packages')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Page 12' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Page 12' }));
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '551–600 of 600 packages')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    unmount();
+
+    render(<TableGeneric columns={columns} data={DATA} tableHeight="auto" />);
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+  });
+
   test('renders non-virtualized rows and hover panel (lines 247-279)', async () => {
     render(
       <TableGeneric

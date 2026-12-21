@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner, faFileExport, faFileImport, faChevronDown } from "@fortawesome/free-solid-svg-icons";
+import { ChevronDown, Download, Loader2, Upload } from "lucide-react";
 import type { Project } from "../../handlers/project";
 import type { Variant } from "../../handlers/variant";
 import Variants from "../../handlers/variant";
@@ -30,6 +29,8 @@ function downloadJson(document_: ContextExport, filename: string) {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 }
+
+const MENU_LINK = "rounded px-1.5 py-0.5 font-semibold text-sfl-link hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light";
 
 /** Import and Export buttons, the export variant menu and the import help. */
 function ContextTransferControls({ projects, beforeImport, onImported, notify }: Readonly<Props>) {
@@ -131,7 +132,7 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
                 disabled={ioBusy}
                 className={BUTTON_TRANSFER}
             >
-                <FontAwesomeIcon icon={faFileImport} />
+                <Download aria-hidden="true" className="h-4 w-4" />
                 Import
             </button>
             <input
@@ -152,35 +153,36 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
                     disabled={ioBusy}
                     className={BUTTON_TRANSFER}
                 >
-                    <FontAwesomeIcon icon={faFileExport} />
+                    <Upload aria-hidden="true" className="h-4 w-4" />
                     Export
-                    <FontAwesomeIcon icon={faChevronDown} size="xs" />
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
                 {exportMenuOpen && (
                     <div
                         role="menu"
-                        className="absolute right-0 z-20 mt-2 w-72 max-h-96 overflow-auto rounded-lg bg-slate-800 border border-slate-600 shadow-xl shadow-black/40 p-3"
+                        className="absolute right-0 z-20 mt-2 max-h-96 w-72 overflow-auto rounded-[12px] border border-white/10 bg-neutral-900 p-3 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]"
                     >
-                        <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-semibold text-white">Select variants</span>
-                            <div className="flex gap-2 text-xs">
-                                <button type="button" onClick={selectAllExport} className="text-cyan-400 hover:text-cyan-300">All</button>
-                                <button type="button" onClick={clearAllExport} className="text-cyan-400 hover:text-cyan-300">None</button>
+                        <div className="mb-2 flex items-center justify-between">
+                            <span className="text-[13px] font-semibold text-neutral-50">Select variants</span>
+                            <div className="flex gap-1 text-[13px]">
+                                <button type="button" onClick={selectAllExport} className={MENU_LINK}>All</button>
+                                <button type="button" onClick={clearAllExport} className={MENU_LINK}>None</button>
                             </div>
                         </div>
                         {projects.length === 0 && (
-                            <p className="text-xs text-zinc-400">No projects available.</p>
+                            <p className="text-[13px] text-neutral-400">No projects available.</p>
                         )}
                         {projects.map(p => {
                             const pv = allVariants.filter(v => v.project_id === p.id);
                             return (
                                 <div key={p.id} className="mb-2">
-                                    <p className="text-xs font-semibold text-zinc-300 mb-1">{p.name}</p>
+                                    <p className="mb-1 mt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-neutral-400">{p.name}</p>
                                     {pv.length === 0 ? (
-                                        <p className="text-xs text-zinc-500 pl-2">No variants</p>
+                                        <p className="pl-2 text-[13px] text-neutral-500">No variants</p>
                                     ) : pv.map(v => (
-                                        <label key={v.id} className="flex items-center gap-2 pl-2 py-0.5 text-sm text-zinc-200 cursor-pointer">
+                                        <label key={v.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-[13px] text-neutral-200 hover:bg-white/5">
                                             <input
+                                                className="h-4 w-4 accent-cyan-600"
                                                 type="checkbox"
                                                 aria-label={`Export ${p.name} / ${v.name}`}
                                                 checked={exportSelection.has(v.id)}
@@ -196,15 +198,15 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
                             type="button"
                             onClick={handleExportSelected}
                             disabled={ioBusy || exportSelection.size === 0}
-                            className={BUTTON_PRIMARY + " w-full mt-2 justify-center"}
+                            className={`${BUTTON_PRIMARY} mt-2 w-full`}
                         >
-                            {ioBusy && <FontAwesomeIcon icon={faSpinner} spin />}
+                            {ioBusy && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                             Export selected ({exportSelection.size})
                         </button>
                     </div>
                 )}
             </div>
-            <HelpPopover ariaLabel="Import help" role="tooltip" buttonClassName="text-sky-300 hover:text-sky-100" surfaceClassName="w-[320px] p-3">
+            <HelpPopover ariaLabel="Import help" role="tooltip" buttonClassName="text-sfl-link hover:text-cyan-100" surfaceClassName="w-[320px] p-3">
                 Each successful import replaces the project description shared by all its variants.
                 It also replaces the matching variant’s context, except that unmarked entries
                 with only Context text replace the Context text fields and preserve System and STRIDE.
@@ -225,11 +227,11 @@ function ContextTransferControls({ projects, beforeImport, onImported, notify }:
 export function ImportDetails({ result }: Readonly<{ result: ImportResult | null }>) {
     if (!result || (result.ignored.length === 0 && result.failed.length === 0)) return null;
     return (
-        <div className="rounded-lg bg-slate-800/60 border border-slate-600 p-3 text-sm">
+        <div className="space-y-3 rounded-[12px] border border-white/10 bg-zinc-700 p-4 text-[13px]">
             {result.failed.length > 0 && (
-                <div className="mb-2">
-                    <p className="font-semibold text-red-400">Failed ({result.failed.length})</p>
-                    <ul className="list-disc list-inside text-zinc-300">
+                <div>
+                    <p className="mb-1 font-semibold text-red-300">Failed ({result.failed.length})</p>
+                    <ul className="list-inside list-disc text-neutral-300">
                         {result.failed.map((it, i) => (
                             <li key={`f-${i}`}>{it.project_name ?? '—'} / {it.variant_name ?? '—'}: {it.reason}</li>
                         ))}
@@ -238,8 +240,8 @@ export function ImportDetails({ result }: Readonly<{ result: ImportResult | null
             )}
             {result.ignored.length > 0 && (
                 <div>
-                    <p className="font-semibold text-yellow-400">Ignored ({result.ignored.length})</p>
-                    <ul className="list-disc list-inside text-zinc-300">
+                    <p className="mb-1 font-semibold text-amber-300">Ignored ({result.ignored.length})</p>
+                    <ul className="list-inside list-disc text-neutral-300">
                         {result.ignored.map((it, i) => (
                             <li key={`i-${i}`}>{it.project_name ?? '—'} / {it.variant_name ?? '—'}: {it.reason}</li>
                         ))}

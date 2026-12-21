@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import ScansHandler from "../handlers/scans";
 import type { Scan, ScanDiff, FindingDiffEntry, FindingUpgradeEntry, PackageDiffEntry, PackageUpgradeEntry, AssessmentDiffEntry, GlobalResult } from "../handlers/scans";
@@ -11,9 +11,12 @@ import { useDocUrl } from "../helpers/useDocUrl";
 import { extractSupplierName } from "../helpers/pkgId";
 import { formatSourceName } from "../helpers/sourceNames";
 import { downloadJson } from "../helpers/exportJson";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPencil, faCheck, faXmark, faBug, faFilter, faShieldHalved, faLeaf, faFile, faFileImport, faCrosshairs, faTrash, faPlay, faBook, faDownload, faMagnifyingGlass, faBox, faClipboardCheck, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
-import type { IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { Book, Check, Crosshair, Download, Filter, LoaderCircle, PencilLine, Plus, Trash2, Upload, X } from "lucide-react";
+import { SCANNER_COLORS, iconButtonClass, primaryButtonClass, segmentClass, segmentGroupClass, tabClass, tabCountClass, tabListClass, toolbarButtonClass, toolbarPrimaryButtonClass } from "../helpers/overviewStyles";
+import { chipClass, countBubbleClass, dialogRowClass, dialogTableClass, dialogTableWrapClass, dialogThClass, dialogTheadClass, smallInputClass } from "../helpers/dialogStyles";
+import { Badge, HistoryCard, Overline, PageToolbar, StatBlock, StatRow, TimelineItem, ToolbarToggle } from "../components/HistoryWidgets";
+import { ChangeSummary, HistoryEmptyState, ImportMarker, RunMarker, ScannerMarker, ScannerToggle } from "../components/ScanCards";
+import type { ChangeLineData } from "../components/ScanCards";
 import ConfirmationModal from "../components/ConfirmationModal";
 import MessageBanner from "../components/MessageBanner";
 import RunScansWizard from "../components/RunScansWizard";
@@ -25,7 +28,7 @@ import type { Variant } from "../handlers/variant";
 import Projects from "../handlers/project";
 import type { ScanConfiguration } from "../handlers/project";
 import Vulnerabilities from "../handlers/vulnerabilities";
-import ModalShell, { ModalActions, ModalButton } from "../components/ModalShell";
+import ModalShell from "../components/ModalShell";
 import type { AgentViewContext } from "../types/agent";
 
 type Props = {
@@ -55,6 +58,18 @@ function formatDate(iso: string): string {
     return d.toLocaleDateString(undefined, {
         year: 'numeric',
         month: 'short',
+        day: 'numeric',
+    }) + ' · ' + d.toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatFullDate(iso: string): string {
+    const d = new Date(iso);
+    return d.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
         day: '2-digit',
     }) + ' ' + d.toLocaleTimeString(undefined, {
         hour: '2-digit',
@@ -63,63 +78,19 @@ function formatDate(iso: string): string {
     });
 }
 
-// ---------------------------------------------------------------------------
-// Scan-card presentation helpers
-// ---------------------------------------------------------------------------
-
-type ChangeTone = 'total' | 'added' | 'removed' | 'upgraded' | 'neutral';
-
-const CHANGE_TEXT_CLASSES: Record<ChangeTone, string> = {
-    total: 'text-cyan-600 dark:text-cyan-400',
-    added: 'text-green-600 dark:text-green-400',
-    removed: 'text-red-600 dark:text-red-400',
-    upgraded: 'text-yellow-600 dark:text-yellow-400',
-    neutral: 'text-neutral-500 dark:text-neutral-400',
+const SCANNER_LABELS: Record<string, string> = {
+    grype: 'Grype',
+    osv: 'OSV',
+    nvd: 'NVD CPE',
+    scc: 'sbom-cve-check',
 };
 
-// Big highlighted number + muted label, used in the "Current result" summary.
-function BigStat({ count, label }: { count: number; label: string }) {
-    return (
-        <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-cyan-600 dark:text-cyan-400 tabular-nums">{count.toLocaleString()}</span>
-            <span className="text-sm font-medium text-neutral-500 dark:text-neutral-300">{label}</span>
-        </div>
-    );
+/** Unknown or missing sources are shown as Grype, the historical default scanner. */
+function scannerKey(source?: string | null): string {
+    return source && SCANNER_LABELS[source] ? source : 'grype';
 }
 
-// A single coloured "<n> <label>" segment within a change row.
-function ChangeStat({ count, label, tone }: { count: number; label: string; tone: ChangeTone }) {
-    return (
-        <span className={CHANGE_TEXT_CLASSES[tone]}>
-            <span className="font-bold tabular-nums">{count.toLocaleString()}</span> {label}
-        </span>
-    );
-}
-
-// Dot separator between change segments.
-function Dot() {
-    return <span className="text-neutral-300 dark:text-neutral-600 select-none">·</span>;
-}
-
-// Icon + label + inline change segments.
-function ChangeLine({ icon, label, children }: { icon: IconDefinition; label: string; children: ReactNode }) {
-    return (
-        <div className="flex items-center gap-2.5 text-sm">
-            <FontAwesomeIcon icon={icon} className="w-4 text-center text-neutral-400 dark:text-neutral-500 shrink-0" />
-            <span className="font-semibold text-neutral-600 dark:text-neutral-200 shrink-0">{label}:</span>
-            <div className="flex items-center gap-2 flex-wrap">{children}</div>
-        </div>
-    );
-}
-
-const TOOL_BADGES: Record<string, { label: string; icon: IconDefinition; className: string }> = {
-    grype: { label: 'Grype', icon: faBug, className: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' },
-    nvd: { label: 'NVD CPE', icon: faShieldHalved, className: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' },
-    osv: { label: 'OSV', icon: faLeaf, className: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' },
-    scc: { label: 'sbom-cve-check', icon: faBook, className: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300' },
-};
-
-const primaryScanActionClass = "inline-flex min-h-10 min-w-36 items-center justify-center rounded-md bg-cyan-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-cyan-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-500";
+const TOOLBAR_TOGGLE_ACTIVE = "border-white/40 bg-white/15 hover:bg-white/20";
 
 function scanHasChanges(s: Scan): boolean {
     if ((s.scan_type || 'sbom') === 'tool') {
@@ -166,41 +137,41 @@ function FindingDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({entries.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{entries.length}</span>
                 </h3>
                 <input
                     type="text"
                     placeholder="Filter…"
                     value={filter}
                     onChange={e => setFilter(e.target.value)}
-                    className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                    className={`${smallInputClass} w-48`}
                 />
             </div>
             {entries.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className="overflow-auto max-h-48 rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">Package</th>
-                                <th className="px-3 py-2">Version</th>
-                                <th className="px-3 py-2">Supplier</th>
-                                <th className="px-3 py-2">Vulnerability</th>
-                                {(hasSources || hasOrigin) && <th className="px-3 py-2">{hasSources ? 'Source' : 'Origin'}</th>}
+                                <th className={dialogThClass}>Package</th>
+                                <th className={dialogThClass}>Version</th>
+                                <th className={dialogThClass}>Supplier</th>
+                                <th className={dialogThClass}>Vulnerability</th>
+                                {(hasSources || hasOrigin) && <th className={dialogThClass}>{hasSources ? 'Source' : 'Origin'}</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((e) => (
-                                <tr key={e.finding_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{e.package_name}</td>
-                                    <td className="px-3 py-1.5 font-mono text-gray-400">{e.package_version}</td>
-                                    <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(e.package_supplier || '') || '—'}</td>
-                                    <td className="px-3 py-1.5 font-mono">{e.vulnerability_id}</td>
-                                    {(hasSources || hasOrigin) && <td className="px-3 py-1.5 text-gray-400">{hasSources ? e.sources?.join(', ') : e.origin ?? ''}</td>}
+                                <tr key={e.finding_id} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5">{e.package_name}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-neutral-300">{e.package_version}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(e.package_supplier || '') || '—'}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{e.vulnerability_id}</td>
+                                    {(hasSources || hasOrigin) && <td className="px-4 py-2.5 text-neutral-300">{hasSources ? e.sources?.join(', ') : e.origin ?? ''}</td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -230,43 +201,43 @@ function FindingUpgradeDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({entries.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{entries.length}</span>
                 </h3>
                 <input
                     type="text"
                     placeholder="Filter…"
                     value={filter}
                     onChange={e => setFilter(e.target.value)}
-                    className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                    className={`${smallInputClass} w-48`}
                 />
             </div>
             {entries.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className="overflow-auto max-h-48 rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">Package</th>
-                                <th className="px-3 py-2">Old Version</th>
-                                <th className="px-3 py-2">New Version</th>
-                                <th className="px-3 py-2">Supplier</th>
-                                <th className="px-3 py-2">Vulnerability</th>
-                                {hasOrigin && <th className="px-3 py-2">Origin</th>}
+                                <th className={dialogThClass}>Package</th>
+                                <th className={dialogThClass}>Old Version</th>
+                                <th className={dialogThClass}>New Version</th>
+                                <th className={dialogThClass}>Supplier</th>
+                                <th className={dialogThClass}>Vulnerability</th>
+                                {hasOrigin && <th className={dialogThClass}>Origin</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((e, i) => (
-                                <tr key={e.vulnerability_id + e.package_name + i} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{e.package_name}</td>
-                                    <td className="px-3 py-1.5 font-mono text-red-400">{e.old_version}</td>
-                                    <td className="px-3 py-1.5 font-mono text-green-400">{e.new_version}</td>
-                                    <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(e.package_supplier || '') || '—'}</td>
-                                    <td className="px-3 py-1.5 font-mono">{e.vulnerability_id}</td>
-                                    {hasOrigin && <td className="px-3 py-1.5 text-gray-400">{e.origin ?? ''}</td>}
+                                <tr key={e.vulnerability_id + e.package_name + i} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5">{e.package_name}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-red-300">{e.old_version}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-emerald-300">{e.new_version}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(e.package_supplier || '') || '—'}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{e.vulnerability_id}</td>
+                                    {hasOrigin && <td className="px-4 py-2.5 text-neutral-300">{e.origin ?? ''}</td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -292,10 +263,10 @@ function PackageDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({entries.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{entries.length}</span>
                 </h3>
                 {entries.length > 10 && (
                     <input
@@ -303,28 +274,28 @@ function PackageDiffTable({ entries, label, colorClass }: {
                         placeholder="Filter…"
                         value={filter}
                         onChange={e => setFilter(e.target.value)}
-                        className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                        className={`${smallInputClass} w-48`}
                     />
                 )}
             </div>
             {entries.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className="overflow-auto max-h-48 rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">Package</th>
-                                <th className="px-3 py-2">Version</th>
-                                <th className="px-3 py-2">Supplier</th>
+                                <th className={dialogThClass}>Package</th>
+                                <th className={dialogThClass}>Version</th>
+                                <th className={dialogThClass}>Supplier</th>
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((e) => (
-                                <tr key={e.package_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{e.package_name}</td>
-                                    <td className="px-3 py-1.5 font-mono text-gray-400">{e.package_version}</td>
-                                    <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(e.package_supplier || '') || '—'}</td>
+                                <tr key={e.package_id} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5">{e.package_name}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-neutral-300">{e.package_version}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(e.package_supplier || '') || '—'}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -351,10 +322,10 @@ function PackageUpgradeDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({entries.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{entries.length}</span>
                 </h3>
                 {entries.length > 10 && (
                     <input
@@ -362,30 +333,30 @@ function PackageUpgradeDiffTable({ entries, label, colorClass }: {
                         placeholder="Filter…"
                         value={filter}
                         onChange={e => setFilter(e.target.value)}
-                        className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                        className={`${smallInputClass} w-48`}
                     />
                 )}
             </div>
             {entries.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className="overflow-auto max-h-48 rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">Package</th>
-                                <th className="px-3 py-2">Old Version</th>
-                                <th className="px-3 py-2">New Version</th>
-                                <th className="px-3 py-2">Supplier</th>
+                                <th className={dialogThClass}>Package</th>
+                                <th className={dialogThClass}>Old Version</th>
+                                <th className={dialogThClass}>New Version</th>
+                                <th className={dialogThClass}>Supplier</th>
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((e) => (
-                                <tr key={e.old_package_id + e.new_package_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{e.package_name}</td>
-                                    <td className="px-3 py-1.5 font-mono text-red-400">{e.old_version}</td>
-                                    <td className="px-3 py-1.5 font-mono text-green-400">{e.new_version}</td>
-                                    <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(e.package_supplier || '') || '—'}</td>
+                                <tr key={e.old_package_id + e.new_package_id} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5">{e.package_name}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-red-300">{e.old_version}</td>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-emerald-300">{e.new_version}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(e.package_supplier || '') || '—'}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -422,41 +393,41 @@ function AssessmentDiffTable({ entries, label, colorClass = "text-white" }: {
     const hasTargets = entries.some(entry => entry.targets?.length);
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({entries.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{entries.length}</span>
                 </h3>
                 <input
                     type="text"
                     placeholder="Filter…"
                     value={filter}
                     onChange={e => setFilter(e.target.value)}
-                    className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                    className={`${smallInputClass} w-48`}
                 />
             </div>
             {entries.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                    <div className="overflow-auto max-h-[70vh] rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">Vulnerability</th>
-                                {hasTargets && <th className="px-3 py-2">Target</th>}
-                                <th className="px-3 py-2">Status</th>
-                                <th className="px-3 py-2">Justification</th>
-                                <th className="px-3 py-2">Impact</th>
-                                <th className="px-3 py-2">Notes</th>
-                                {hasSources && <th className="px-3 py-2">Source</th>}
+                                <th className={dialogThClass}>Vulnerability</th>
+                                {hasTargets && <th className={dialogThClass}>Target</th>}
+                                <th className={dialogThClass}>Status</th>
+                                <th className={dialogThClass}>Justification</th>
+                                <th className={dialogThClass}>Impact</th>
+                                <th className={dialogThClass}>Notes</th>
+                                {hasSources && <th className={dialogThClass}>Source</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((e, i) => (
-                                <tr key={e.assessment_id ?? `${e.vulnerability_id}:${i}`} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{e.vulnerability_id}</td>
+                                <tr key={e.assessment_id ?? `${e.vulnerability_id}:${i}`} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{e.vulnerability_id}</td>
                                     {hasTargets && (
-                                        <td className="px-3 py-1.5 text-gray-400">
+                                        <td className="px-4 py-2.5 text-neutral-300">
                                             <div className="flex flex-col gap-1">
                                                 {(e.targets ?? []).map(target => (
                                                     <span
@@ -470,11 +441,11 @@ function AssessmentDiffTable({ entries, label, colorClass = "text-white" }: {
                                             </div>
                                         </td>
                                     )}
-                                    <td className="px-3 py-1.5">{e.simplified_status}</td>
-                                    <td className="px-3 py-1.5 text-gray-400">{e.justification || '—'}</td>
-                                    <td className="px-3 py-1.5 text-gray-400 max-w-xs truncate" title={e.impact_statement}>{e.impact_statement || '—'}</td>
-                                    <td className="px-3 py-1.5 text-gray-400 max-w-xs truncate" title={e.status_notes}>{e.status_notes || '—'}</td>
-                                    {hasSources && <td className="px-3 py-1.5 text-gray-400">{e.sources?.join(', ') || '—'}</td>}
+                                    <td className="px-4 py-2.5">{e.simplified_status}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300">{e.justification || '—'}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300 max-w-xs truncate" title={e.impact_statement}>{e.impact_statement || '—'}</td>
+                                    <td className="px-4 py-2.5 text-neutral-300 max-w-xs truncate" title={e.status_notes}>{e.status_notes || '—'}</td>
+                                    {hasSources && <td className="px-4 py-2.5 text-neutral-300">{e.sources?.join(', ') || '—'}</td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -502,10 +473,10 @@ function VulnDiffList({ vulns, label, colorClass, originMap, sourceLabel = 'Orig
         : vulns;
 
     return (
-        <div className="mb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
-                <h3 className={["font-bold text-base", colorClass].join(' ')}>
-                    {label} ({vulns.length})
+                <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
+                    {label} <span className={countBubbleClass}>{vulns.length}</span>
                 </h3>
                 {vulns.length > 10 && (
                     <input
@@ -513,26 +484,26 @@ function VulnDiffList({ vulns, label, colorClass, originMap, sourceLabel = 'Orig
                         placeholder="Filter…"
                         value={filter}
                         onChange={e => setFilter(e.target.value)}
-                        className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                        className={`${smallInputClass} w-48`}
                     />
                 )}
             </div>
             {vulns.length === 0 ? (
-                <p className="text-sm text-gray-400 italic">None</p>
+                <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className="overflow-auto max-h-64 rounded border border-gray-600">
-                    <table className="w-full text-xs text-left">
-                        <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                    <table className={dialogTableClass}>
+                        <thead className={dialogTheadClass}>
                             <tr>
-                                <th className="px-3 py-2">CVE / Vulnerability ID</th>
-                                {hasOrigin && <th className="px-3 py-2">{sourceLabel}</th>}
+                                <th className={dialogThClass}>CVE / Vulnerability ID</th>
+                                {hasOrigin && <th className={dialogThClass}>{sourceLabel}</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.map((v) => (
-                                <tr key={v} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                    <td className="px-3 py-1.5 font-mono">{v}</td>
-                                    {hasOrigin && <td className="px-3 py-1.5 text-gray-400">{(originMap?.[v] || []).map(formatSourceName).join(', ')}</td>}
+                                <tr key={v} className={dialogRowClass}>
+                                    <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{v}</td>
+                                    {hasOrigin && <td className="px-4 py-2.5 text-neutral-300">{(originMap?.[v] || []).map(formatSourceName).join(', ')}</td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -567,10 +538,7 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
             .catch(() => { setError("Failed to load scan result."); setLoading(false); });
     }, [scanId]);
 
-    const tabCls = (s: GlobalSection) =>
-        ["px-4 py-2 text-sm font-semibold border-b-2 transition-colors",
-         section === s ? "border-cyan-500 text-cyan-400" : "border-transparent text-gray-400 hover:text-gray-200",
-        ].join(' ');
+    const tabCls = (s: GlobalSection) => tabClass(section === s);
 
     const lc = filter.toLowerCase();
     const filteredPkgs = data ? (lc ? data.packages.filter(p => p.package_name.toLowerCase().includes(lc) || p.package_version.toLowerCase().includes(lc) || p.sources.some(s => s.toLowerCase().includes(lc)) || extractSupplierName(p.package_supplier || '').toLowerCase().includes(lc)) : data.packages) : [];
@@ -586,72 +554,69 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
             onClose={onClose}
             testId="scan-result-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={
-                <ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>
-            }
         >
             {/* Tab bar */}
             {data && (
-                <div className="flex border-b dark:border-gray-600 px-4 flex-wrap items-center">
+                <div className={`${tabListClass} mx-6 mt-4`}>
                     <button className={tabCls('packages')} onClick={() => setSection('packages')}>
                         Packages
-                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-cyan-900/40 text-cyan-300">
+                        <span className={tabCountClass(section === 'packages')}>
                             {data.package_count.toLocaleString()}
                         </span>
                     </button>
                     <button className={tabCls('findings')} onClick={() => setSection('findings')}>
                         Findings
-                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-cyan-900/40 text-cyan-300">
+                        <span className={tabCountClass(section === 'findings')}>
                             {data.finding_count.toLocaleString()}
                         </span>
                     </button>
                     <button className={tabCls('vulnerabilities')} onClick={() => setSection('vulnerabilities')}>
                         Vulnerabilities
-                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-cyan-900/40 text-cyan-300">
+                        <span className={tabCountClass(section === 'vulnerabilities')}>
                             {data.vuln_count.toLocaleString()}
                         </span>
                     </button>
                     <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>
                         Assessments
-                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-cyan-900/40 text-cyan-300">
+                        <span className={tabCountClass(section === 'assessments')}>
                             {(data.assessment_count ?? 0).toLocaleString()}
                         </span>
                     </button>
-                    <div className="ml-auto">
+                    <div className="ml-auto pb-2">
                         <input
                             type="text"
                             placeholder="Filter…"
                             value={filter}
                             onChange={e => setFilter(e.target.value)}
-                            className="text-xs px-2 py-1 rounded border border-gray-600 bg-gray-800 text-gray-200 w-48"
+                            className={`${smallInputClass} w-48`}
                         />
                     </div>
                 </div>
             )}
 
             {/* Body */}
-            <div className="p-4 md:p-5 space-y-4 text-gray-300 flex-1 overflow-auto">
-                {loading && <p className="text-gray-400">Loading…</p>}
-                {error && <p className="text-red-400">{error}</p>}
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
+                {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
+                {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
 
                 {data && section === 'packages' && (
-                    <div className="overflow-auto max-h-[70vh] rounded border border-gray-600">
-                        <table className="w-full text-xs text-left">
-                            <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                        <table className={dialogTableClass}>
+                            <thead className={dialogTheadClass}>
                                 <tr>
-                                    <th className="px-3 py-2">Package</th>
-                                    <th className="px-3 py-2">Version</th>
-                                    <th className="px-3 py-2">Supplier</th>
-                                    <th className="px-3 py-2">Source</th>
+                                    <th className={dialogThClass}>Package</th>
+                                    <th className={dialogThClass}>Version</th>
+                                    <th className={dialogThClass}>Supplier</th>
+                                    <th className={dialogThClass}>Source</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {filteredPkgs.map(p => (
-                                    <tr key={p.package_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                        <td className="px-3 py-1.5 font-mono">{p.package_name}</td>
-                                        <td className="px-3 py-1.5 font-mono text-gray-400">{p.package_version}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(p.package_supplier || '') || '—'}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{p.sources.map(formatSourceName).join(', ')}</td>
+                                    <tr key={p.package_id} className={dialogRowClass}>
+                                        <td className="px-4 py-2.5">{p.package_name}</td>
+                                        <td className="px-4 py-2.5 font-mono text-[12px] text-neutral-300">{p.package_version}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(p.package_supplier || '') || '—'}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300"><span className={chipClass}>{p.sources.map(formatSourceName).join(', ')}</span></td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -660,25 +625,25 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'findings' && (
-                    <div className="overflow-auto max-h-[70vh] rounded border border-gray-600">
-                        <table className="w-full text-xs text-left">
-                            <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                        <table className={dialogTableClass}>
+                            <thead className={dialogTheadClass}>
                                 <tr>
-                                    <th className="px-3 py-2">Package</th>
-                                    <th className="px-3 py-2">Version</th>
-                                    <th className="px-3 py-2">Supplier</th>
-                                    <th className="px-3 py-2">Vulnerability</th>
-                                    <th className="px-3 py-2">Source</th>
+                                    <th className={dialogThClass}>Package</th>
+                                    <th className={dialogThClass}>Version</th>
+                                    <th className={dialogThClass}>Supplier</th>
+                                    <th className={dialogThClass}>Vulnerability</th>
+                                    <th className={dialogThClass}>Source</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {filteredFindings.map(f => (
-                                    <tr key={f.finding_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                        <td className="px-3 py-1.5 font-mono">{f.package_name}</td>
-                                        <td className="px-3 py-1.5 font-mono text-gray-400">{f.package_version}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{extractSupplierName(f.package_supplier || '') || '—'}</td>
-                                        <td className="px-3 py-1.5 font-mono">{f.vulnerability_id}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{f.sources.map(formatSourceName).join(', ')}</td>
+                                    <tr key={f.finding_id} className={dialogRowClass}>
+                                        <td className="px-4 py-2.5">{f.package_name}</td>
+                                        <td className="px-4 py-2.5 font-mono text-[12px] text-neutral-300">{f.package_version}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300">{extractSupplierName(f.package_supplier || '') || '—'}</td>
+                                        <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{f.vulnerability_id}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300"><span className={chipClass}>{f.sources.map(formatSourceName).join(', ')}</span></td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -687,19 +652,19 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'vulnerabilities' && (
-                    <div className="overflow-auto max-h-[70vh] rounded border border-gray-600">
-                        <table className="w-full text-xs text-left">
-                            <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                        <table className={dialogTableClass}>
+                            <thead className={dialogTheadClass}>
                                 <tr>
-                                    <th className="px-3 py-2">Vulnerability</th>
-                                    <th className="px-3 py-2">Source</th>
+                                    <th className={dialogThClass}>Vulnerability</th>
+                                    <th className={dialogThClass}>Source</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {filteredVulns.map(v => (
-                                    <tr key={v.vulnerability_id} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                        <td className="px-3 py-1.5 font-mono">{v.vulnerability_id}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{v.sources.map(formatSourceName).join(', ')}</td>
+                                    <tr key={v.vulnerability_id} className={dialogRowClass}>
+                                        <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{v.vulnerability_id}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300"><span className={chipClass}>{v.sources.map(formatSourceName).join(', ')}</span></td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -708,25 +673,25 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'assessments' && (
-                    <div className="overflow-auto max-h-[70vh] rounded border border-gray-600">
-                        <table className="w-full text-xs text-left">
-                            <thead className="sticky top-0 bg-gray-800 text-gray-300 uppercase">
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
+                        <table className={dialogTableClass}>
+                            <thead className={dialogTheadClass}>
                                 <tr>
-                                    <th className="px-3 py-2">Vulnerability</th>
-                                    <th className="px-3 py-2">Status</th>
-                                    <th className="px-3 py-2">Justification</th>
-                                    <th className="px-3 py-2">Impact</th>
-                                    <th className="px-3 py-2">Notes</th>
+                                    <th className={dialogThClass}>Vulnerability</th>
+                                    <th className={dialogThClass}>Status</th>
+                                    <th className={dialogThClass}>Justification</th>
+                                    <th className={dialogThClass}>Impact</th>
+                                    <th className={dialogThClass}>Notes</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {filteredAssessments.map((assessment, index) => (
-                                    <tr key={`${assessment.vulnerability_id}:${index}`} className="border-t border-gray-600 hover:bg-gray-600/40">
-                                        <td className="px-3 py-1.5 font-mono">{assessment.vulnerability_id}</td>
-                                        <td className="px-3 py-1.5">{assessment.simplified_status}</td>
-                                        <td className="px-3 py-1.5 text-gray-400">{assessment.justification || '—'}</td>
-                                        <td className="px-3 py-1.5 text-gray-400 max-w-xs truncate" title={assessment.impact_statement}>{assessment.impact_statement || '—'}</td>
-                                        <td className="px-3 py-1.5 text-gray-400 max-w-xs truncate" title={assessment.status_notes}>{assessment.status_notes || '—'}</td>
+                                    <tr key={`${assessment.vulnerability_id}:${index}`} className={dialogRowClass}>
+                                        <td className="px-4 py-2.5 font-mono text-[12px] text-sfl-link">{assessment.vulnerability_id}</td>
+                                        <td className="px-4 py-2.5">{assessment.simplified_status}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300">{assessment.justification || '—'}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300 max-w-xs truncate" title={assessment.impact_statement}>{assessment.impact_statement || '—'}</td>
+                                        <td className="px-4 py-2.5 text-neutral-300 max-w-xs truncate" title={assessment.status_notes}>{assessment.status_notes || '—'}</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -737,6 +702,165 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
 
         </ModalShell>
     );
+}
+
+type DiffTone = 'added' | 'removed' | 'upgraded' | 'unchanged';
+type DiffGroup = { key: string; label: string; count: number; tone: DiffTone; content: ReactNode };
+type DiffView = { label: string; intro?: ReactNode; groups: DiffGroup[] };
+
+const DIFF_TONE_COUNT_CLASS: Record<DiffTone, string> = {
+    added: 'bg-emerald-500/15 text-emerald-300',
+    removed: 'bg-red-500/15 text-red-300',
+    upgraded: 'bg-amber-500/15 text-amber-300',
+    unchanged: 'bg-white/10 text-neutral-400',
+};
+
+/** Segmented sub-tabs: one diff group (added, removed, …) is shown at a time. */
+function DiffGroupTabs({ label, groups, selected, onSelect }: {
+    label: string;
+    groups: DiffGroup[];
+    selected: string;
+    onSelect: (key: string) => void;
+}) {
+    return (
+        <div className={`${segmentGroupClass} flex-wrap self-start`} role="group" aria-label={label}>
+            {groups.map(g => (
+                <button key={g.key} type="button" aria-pressed={g.key === selected} className={segmentClass(g.key === selected)} onClick={() => onSelect(g.key)}>
+                    {g.label}
+                    <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${DIFF_TONE_COUNT_CLASS[g.count > 0 ? g.tone : 'unchanged']}`}>
+                        {g.count.toLocaleString()}
+                    </span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function buildDiffView(diff: ScanDiff, section: Section, isToolScan: boolean): DiffView {
+    const assessmentsAdded = Array.isArray(diff.assessments_added) ? diff.assessments_added : [];
+    const assessmentsRemoved = Array.isArray(diff.assessments_removed) ? diff.assessments_removed : [];
+    const assessmentsUnchanged = Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged : [];
+    const showsAll = diff.is_first || isToolScan;
+
+    switch (section) {
+    case 'packages':
+        if (diff.is_first) return {
+            label: 'Package changes',
+            intro: `This is the first scan — all ${diff.package_count.toLocaleString()} packages are new.`,
+            groups: [{ key: 'all', label: 'All', count: diff.packages_added.length, tone: 'added',
+                content: <PackageDiffTable entries={diff.packages_added} label="All packages" colorClass="text-cyan-300" /> }],
+        };
+        return { label: 'Package changes', groups: [
+            { key: 'added', label: 'Added', count: diff.packages_added.length, tone: 'added',
+                content: <PackageDiffTable entries={diff.packages_added} label="Added packages" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.packages_removed.length, tone: 'removed',
+                content: <PackageDiffTable entries={diff.packages_removed} label="Removed packages" colorClass="text-red-300" /> },
+            { key: 'upgraded', label: 'Upgraded', count: diff.packages_upgraded.length, tone: 'upgraded',
+                content: <PackageUpgradeDiffTable entries={diff.packages_upgraded} label="Upgraded packages" colorClass="text-amber-300" /> },
+            { key: 'unchanged', label: 'Unchanged', count: diff.packages_unchanged.length, tone: 'unchanged',
+                content: <PackageDiffTable entries={diff.packages_unchanged} label="Unchanged packages" colorClass="text-neutral-300" /> },
+        ] };
+    case 'findings': {
+        if (showsAll) {
+            const entries = diff.all_findings ?? diff.findings_added;
+            return {
+                label: 'Finding changes',
+                intro: diff.is_first
+                    ? `This is the first scan — all ${diff.finding_count.toLocaleString()} findings are listed below.`
+                    : `All ${diff.finding_count.toLocaleString()} findings detected by this scan.`,
+                groups: [{ key: 'all', label: 'All', count: entries.length, tone: 'added',
+                    content: <FindingDiffTable entries={entries} label="All findings" colorClass="text-cyan-300" /> }],
+            };
+        }
+        const groups: DiffGroup[] = [
+            { key: 'added', label: 'Added', count: diff.findings_added.length, tone: 'added',
+                content: <FindingDiffTable entries={diff.findings_added} label="Added findings" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.findings_removed.length, tone: 'removed',
+                content: <FindingDiffTable entries={diff.findings_removed} label="Removed findings" colorClass="text-red-300" /> },
+        ];
+        if (diff.findings_upgraded.length > 0) groups.push(
+            { key: 'upgraded', label: 'Upgraded', count: diff.findings_upgraded.length, tone: 'upgraded',
+                content: <FindingUpgradeDiffTable entries={diff.findings_upgraded} label="Findings on upgraded packages" colorClass="text-amber-300" /> },
+        );
+        groups.push(
+            { key: 'unchanged', label: 'Unchanged', count: diff.findings_unchanged.length, tone: 'unchanged',
+                content: <FindingDiffTable entries={diff.findings_unchanged} label="Unchanged findings" colorClass="text-neutral-300" /> },
+        );
+        return { label: 'Finding changes', groups };
+    }
+    case 'vulnerabilities': {
+        if (showsAll) {
+            const vulns = diff.all_vulns ?? diff.vulns_added;
+            return {
+                label: 'Vulnerability changes',
+                intro: diff.is_first
+                    ? `This is the first scan — all ${diff.vuln_count.toLocaleString()} vulnerabilities are listed below.`
+                    : `All ${diff.vuln_count.toLocaleString()} vulnerabilities detected by this scan.`,
+                groups: [{ key: 'all', label: 'All', count: vulns.length, tone: 'added',
+                    content: <VulnDiffList vulns={vulns} label="All vulnerabilities" colorClass="text-cyan-300" /> }],
+            };
+        }
+        const originMap: Record<string, string[]> = {};
+        for (const f of diff.findings_removed) {
+            if (f.origin) {
+                const origins = originMap[f.vulnerability_id] || [];
+                if (!origins.includes(f.origin)) origins.push(f.origin);
+                originMap[f.vulnerability_id] = origins;
+            }
+        }
+        return { label: 'Vulnerability changes', groups: [
+            { key: 'added', label: 'New', count: diff.vulns_added.length, tone: 'added',
+                content: <VulnDiffList vulns={diff.vulns_added} label="New vulnerabilities" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.vulns_removed.length, tone: 'removed',
+                content: <VulnDiffList vulns={diff.vulns_removed} label="Removed vulnerabilities" colorClass="text-red-300" originMap={originMap} /> },
+            { key: 'unchanged', label: 'Unchanged', count: diff.vulns_unchanged.length, tone: 'unchanged',
+                content: <VulnDiffList vulns={diff.vulns_unchanged} label="Unchanged vulnerabilities" colorClass="text-neutral-300" /> },
+        ] };
+    }
+    case 'assessments': {
+        if (diff.is_first) return {
+            label: 'Assessment changes',
+            intro: `This is the first scan — all ${(diff.assessment_count ?? 0).toLocaleString()} assessments were created during this import.`,
+            groups: [{ key: 'all', label: 'All', count: assessmentsAdded.length, tone: 'added',
+                content: <AssessmentDiffTable entries={assessmentsAdded} label="All assessments" colorClass="text-cyan-300" /> }],
+        };
+        return {
+            label: 'Assessment changes',
+            intro: `${assessmentsAdded.length.toLocaleString()} new, ${assessmentsRemoved.length.toLocaleString()} removed, ${assessmentsUnchanged.length.toLocaleString()} unchanged assessment(s).`,
+            groups: [
+                { key: 'added', label: 'New', count: assessmentsAdded.length, tone: 'added',
+                    content: <AssessmentDiffTable entries={assessmentsAdded} label="New assessments" colorClass="text-emerald-300" /> },
+                { key: 'removed', label: 'Removed', count: assessmentsRemoved.length, tone: 'removed',
+                    content: <AssessmentDiffTable entries={assessmentsRemoved} label="Removed assessments" colorClass="text-red-300" /> },
+                { key: 'unchanged', label: 'Unchanged', count: assessmentsUnchanged.length, tone: 'unchanged',
+                    content: <AssessmentDiffTable entries={assessmentsUnchanged} label="Unchanged assessments" colorClass="text-neutral-300" /> },
+            ],
+        };
+    }
+    case 'newly_detected': {
+        const findings = diff.newly_detected_findings_list ?? [];
+        const vulns = diff.newly_detected_vulns_list ?? [];
+        const assessments = diff.newly_detected_assessments_list ?? [];
+        return {
+            label: 'New discoveries',
+            intro: <>Findings and vulnerabilities discovered by the tool scan that were <strong className="font-semibold text-purple-300">not previously known</strong> — they are new items not found in the SBOM or any earlier tool scan.</>,
+            groups: [
+                { key: 'findings', label: 'New findings', count: findings.length, tone: 'added',
+                    content: findings.length > 0
+                        ? <FindingDiffTable entries={findings} label="New findings discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new findings discovered.</p> },
+                { key: 'vulnerabilities', label: 'New vulnerabilities', count: vulns.length, tone: 'added',
+                    content: vulns.length > 0
+                        ? <VulnDiffList vulns={vulns} label="New vulnerabilities discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new vulnerabilities discovered.</p> },
+                { key: 'assessments', label: 'New assessments', count: assessments.length, tone: 'added',
+                    content: assessments.length > 0
+                        ? <AssessmentDiffTable entries={assessments} label="New assessments discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new assessments discovered.</p> },
+            ],
+        };
+    }
+    }
 }
 
 function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: string; onClose: () => void }) {
@@ -759,13 +883,17 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             });
     }, [scanId]);
 
-    const tabCls = (s: Section) =>
-        [
-            "px-4 py-2 text-sm font-semibold border-b-2 transition-colors",
-            section === s
-                ? "border-blue-500 text-blue-400"
-                : "border-transparent text-gray-400 hover:text-gray-200",
-        ].join(' ');
+    const [group, setGroup] = useState<string | null>(null);
+    const selectSection = (next: Section) => {
+        setSection(next);
+        setGroup(null);
+    };
+    const view = diff ? buildDiffView(diff, section, isToolScan) : null;
+    const activeGroup = view
+        ? view.groups.find(g => g.key === group) ?? view.groups.find(g => g.count > 0) ?? view.groups[0]
+        : undefined;
+
+    const tabCls = (s: Section) => tabClass(section === s);
 
     return (
         <ModalShell
@@ -775,111 +903,108 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             onClose={onClose}
             testId="scan-diff-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={
-                <ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>
-            }
         >
             {/* Tab bar */}
             {diff && (
-                <div className="flex border-b dark:border-gray-600 px-4 flex-wrap">
+                <div className={`${tabListClass} mx-6 mt-4`}>
                     {!isToolScan && (
-                    <button className={tabCls('packages')} onClick={() => setSection('packages')}>
+                    <button className={tabCls('packages')} onClick={() => selectSection('packages')}>
                         Packages
                         {diff.is_first ? (
-                            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-blue-900/40 text-blue-300">
+                            <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
                                 {diff.package_count.toLocaleString()}
                             </span>
                         ) : (
                             <>
-                                <span className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.packages_added.length > 0 ? 'bg-green-900/40 text-green-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.packages_added.length > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-neutral-400'}`}>
                                     +{diff.packages_added.length.toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.packages_removed.length > 0 ? 'bg-red-900/40 text-red-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.packages_removed.length > 0 ? 'bg-red-500/15 text-red-300' : 'bg-white/10 text-neutral-400'}`}>
                                     −{diff.packages_removed.length.toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.packages_upgraded.length > 0 ? 'bg-yellow-900/40 text-yellow-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.packages_upgraded.length > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-white/10 text-neutral-400'}`}>
                                     ↑{diff.packages_upgraded.length.toLocaleString()}
                                 </span>
-                                <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-gray-600 text-gray-400">
+                                <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-white/10 text-neutral-400">
                                     ={diff.packages_unchanged.length.toLocaleString()}
                                 </span>
                             </>
                         )}
                     </button>
                     )}
-                    <button className={tabCls('findings')} onClick={() => setSection('findings')}>
+                    <button className={tabCls('findings')} onClick={() => selectSection('findings')}>
                         Findings
                         {(diff.is_first || isToolScan) ? (
-                            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-blue-900/40 text-blue-300">
+                            <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
                                 {diff.finding_count.toLocaleString()}
                             </span>
                         ) : (
                             <>
-                                <span className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.findings_added.length > 0 ? 'bg-green-900/40 text-green-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.findings_added.length > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-neutral-400'}`}>
                                     +{diff.findings_added.length.toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.findings_removed.length > 0 ? 'bg-red-900/40 text-red-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.findings_removed.length > 0 ? 'bg-red-500/15 text-red-300' : 'bg-white/10 text-neutral-400'}`}>
                                     −{diff.findings_removed.length.toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.findings_upgraded.length > 0 ? 'bg-yellow-900/40 text-yellow-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.findings_upgraded.length > 0 ? 'bg-amber-500/15 text-amber-300' : 'bg-white/10 text-neutral-400'}`}>
                                     ↑{diff.findings_upgraded.length.toLocaleString()}
                                 </span>
-                                <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-gray-600 text-gray-400">
+                                <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-white/10 text-neutral-400">
                                     ={diff.findings_unchanged.length.toLocaleString()}
                                 </span>
                             </>
                         )}
                     </button>
-                    <button className={tabCls('vulnerabilities')} onClick={() => setSection('vulnerabilities')}>
+                    <button className={tabCls('vulnerabilities')} onClick={() => selectSection('vulnerabilities')}>
                         Vulnerabilities
                         {(diff.is_first || isToolScan) ? (
-                            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-blue-900/40 text-blue-300">
+                            <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
                                 {diff.vuln_count.toLocaleString()}
                             </span>
                         ) : (
                             <>
-                                <span className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.vulns_added.length > 0 ? 'bg-green-900/40 text-green-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.vulns_added.length > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-neutral-400'}`}>
                                     +{diff.vulns_added.length.toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${diff.vulns_removed.length > 0 ? 'bg-red-900/40 text-red-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${diff.vulns_removed.length > 0 ? 'bg-red-500/15 text-red-300' : 'bg-white/10 text-neutral-400'}`}>
                                     −{diff.vulns_removed.length.toLocaleString()}
                                 </span>
-                                <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-gray-600 text-gray-400">
+                                <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-white/10 text-neutral-400">
                                     ={diff.vulns_unchanged.length.toLocaleString()}
                                 </span>
                             </>
                         )}
                     </button>
-                    <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>
+                    <button className={tabCls('assessments')} onClick={() => selectSection('assessments')}>
                         Assessments
                         {diff.is_first ? (
-                            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-blue-900/40 text-blue-300">
+                            <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
                                 {(diff.assessment_count ?? 0).toLocaleString()}
                             </span>
                         ) : (
                             <>
-                                <span className={`ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${(Array.isArray(diff.assessments_added) ? diff.assessments_added.length : 0) > 0 ? 'bg-green-900/40 text-green-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${(Array.isArray(diff.assessments_added) ? diff.assessments_added.length : 0) > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/10 text-neutral-400'}`}>
                                     +{(Array.isArray(diff.assessments_added) ? diff.assessments_added.length : 0).toLocaleString()}
                                 </span>
-                                <span className={`ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold ${(Array.isArray(diff.assessments_removed) ? diff.assessments_removed.length : 0) > 0 ? 'bg-red-900/40 text-red-300' : 'bg-gray-600 text-gray-400'}`}>
+                                <span className={`-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${(Array.isArray(diff.assessments_removed) ? diff.assessments_removed.length : 0) > 0 ? 'bg-red-500/15 text-red-300' : 'bg-white/10 text-neutral-400'}`}>
                                     −{(Array.isArray(diff.assessments_removed) ? diff.assessments_removed.length : 0).toLocaleString()}
                                 </span>
-                                <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-gray-600 text-gray-400">
+                                <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-white/10 text-neutral-400">
                                     ={(Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged.length : 0).toLocaleString()}
                                 </span>
                             </>
                         )}
                     </button>
                     {isToolScan && diff.newly_detected_findings != null && (
-                    <button className={tabCls('newly_detected')} onClick={() => setSection('newly_detected')}>
+                    <button className={tabCls('newly_detected')} onClick={() => selectSection('newly_detected')}>
                         New Discovered
-                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-green-900/40 text-green-300">
+                        <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-300">
                             {(diff.newly_detected_findings ?? 0).toLocaleString()} findings
                         </span>
-                        <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-green-900/40 text-green-300">
+                        <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-300">
                             {(diff.newly_detected_vulns ?? 0).toLocaleString()} vulns
                         </span>
-                        <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-bold bg-green-900/40 text-green-300">
+                        <span className="-ml-1 rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-300">
                             {(diff.newly_detected_assessments_list ?? []).length.toLocaleString()} assessments
                         </span>
                     </button>
@@ -888,197 +1013,16 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             )}
 
             {/* Body */}
-            <div className="p-4 md:p-5 space-y-4 text-gray-300 flex-1 overflow-auto">
-                {loading && <p className="text-gray-400">Loading…</p>}
-                {error && <p className="text-red-400">{error}</p>}
-                {diff && section === 'packages' && (
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
+                {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
+                {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
+                {view && activeGroup && (
                     <>
-                        {diff.is_first && (
-                            <p className="text-sm text-gray-400 mb-4 italic">
-                                This is the first scan — all {diff.package_count.toLocaleString()} packages are new.
-                            </p>
+                        {view.groups.length > 1 && (
+                            <DiffGroupTabs label={view.label} groups={view.groups} selected={activeGroup.key} onSelect={setGroup} />
                         )}
-                        <PackageDiffTable
-                            entries={diff.packages_added}
-                            label={diff.is_first ? "All packages" : "Added packages"}
-                            colorClass={diff.is_first ? "text-cyan-400" : "text-green-400"}
-                        />
-                        {!diff.is_first && (
-                            <PackageDiffTable
-                                entries={diff.packages_removed}
-                                label="Removed packages"
-                                colorClass="text-red-400"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <PackageUpgradeDiffTable
-                                entries={diff.packages_upgraded}
-                                label="Upgraded packages"
-                                colorClass="text-yellow-400"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <PackageDiffTable
-                                entries={diff.packages_unchanged}
-                                label="Unchanged packages"
-                                colorClass="text-gray-400"
-                            />
-                        )}
-                    </>
-                )}
-                {diff && section === 'findings' && (
-                    <>
-                        {(diff.is_first || isToolScan) ? (
-                            <>
-                                <p className="text-sm text-gray-400 mb-4 italic">
-                                    {diff.is_first
-                                        ? `This is the first scan — all ${diff.finding_count.toLocaleString()} findings are listed below.`
-                                        : `All ${diff.finding_count.toLocaleString()} findings detected by this scan.`}
-                                </p>
-                                <FindingDiffTable
-                                    entries={diff.all_findings ?? diff.findings_added}
-                                    label="All findings"
-                                    colorClass="text-cyan-400"
-                                />
-                            </>
-                        ) : (
-                            <>
-                                <FindingDiffTable
-                                    entries={diff.findings_added}
-                                    label="Added findings"
-                                    colorClass="text-green-400"
-                                />
-                                <FindingDiffTable
-                                    entries={diff.findings_removed}
-                                    label="Removed findings"
-                                    colorClass="text-red-400"
-                                />
-                                {diff.findings_upgraded.length > 0 && (
-                                    <FindingUpgradeDiffTable
-                                        entries={diff.findings_upgraded}
-                                        label="Findings on upgraded packages"
-                                        colorClass="text-yellow-400"
-                                    />
-                                )}
-                                <FindingDiffTable
-                                    entries={diff.findings_unchanged}
-                                    label="Unchanged findings"
-                                    colorClass="text-gray-400"
-                                />
-                            </>
-                        )}
-                    </>
-                )}
-                {diff && section === 'vulnerabilities' && (
-                    <>
-                        {(diff.is_first || isToolScan) ? (
-                            <>
-                                <p className="text-sm text-gray-400 mb-4 italic">
-                                    {diff.is_first
-                                        ? `This is the first scan — all ${diff.vuln_count.toLocaleString()} vulnerabilities are listed below.`
-                                        : `All ${diff.vuln_count.toLocaleString()} vulnerabilities detected by this scan.`}
-                                </p>
-                                <VulnDiffList
-                                    vulns={diff.all_vulns ?? diff.vulns_added}
-                                    label="All vulnerabilities"
-                                    colorClass="text-cyan-400"
-                                />
-                            </>
-                        ) : (
-                            <>
-                                <VulnDiffList
-                                    vulns={diff.vulns_added}
-                                    label="New vulnerabilities"
-                                    colorClass="text-green-400"
-                                />
-                                {(() => {
-                                    const originMap: Record<string, string[]> = {};
-                                    for (const f of diff.findings_removed) {
-                                        if (f.origin) {
-                                            const origins = originMap[f.vulnerability_id] || [];
-                                            if (!origins.includes(f.origin)) origins.push(f.origin);
-                                            originMap[f.vulnerability_id] = origins;
-                                        }
-                                    }
-                                    return (
-                                        <VulnDiffList
-                                            vulns={diff.vulns_removed}
-                                            label="Removed vulnerabilities"
-                                            colorClass="text-red-400"
-                                            originMap={originMap}
-                                        />
-                                    );
-                                })()}
-                                <VulnDiffList
-                                    vulns={diff.vulns_unchanged}
-                                    label="Unchanged vulnerabilities"
-                                    colorClass="text-gray-400"
-                                />
-                            </>
-                        )}
-                    </>
-                )}
-                {diff && section === 'assessments' && (
-                    <>
-                        <p className="text-sm text-gray-400 mb-4 italic">
-                            {diff.is_first
-                                ? `This is the first scan — all ${(diff.assessment_count ?? 0).toLocaleString()} assessments were created during this import.`
-                                : `${(Array.isArray(diff.assessments_added) ? diff.assessments_added.length : 0).toLocaleString()} new, ${(Array.isArray(diff.assessments_removed) ? diff.assessments_removed.length : 0).toLocaleString()} removed, ${(Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged.length : 0).toLocaleString()} unchanged assessment(s).`
-                            }
-                        </p>
-                        <AssessmentDiffTable
-                            entries={Array.isArray(diff.assessments_added) ? diff.assessments_added : []}
-                            label={diff.is_first ? "All assessments" : "New assessments"}
-                            colorClass={diff.is_first ? "text-cyan-400" : "text-green-400"}
-                        />
-                        {!diff.is_first && (
-                            <AssessmentDiffTable
-                                entries={Array.isArray(diff.assessments_removed) ? diff.assessments_removed : []}
-                                label="Removed assessments"
-                                colorClass="text-red-400"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <AssessmentDiffTable
-                                entries={Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged : []}
-                                label="Unchanged assessments"
-                                colorClass="text-gray-400"
-                            />
-                        )}
-                    </>
-                )}
-                {diff && section === 'newly_detected' && isToolScan && (
-                    <>
-                        <p className="text-sm text-gray-400 mb-4 italic">
-                            Findings and vulnerabilities discovered by the tool scan that were <strong className="text-purple-300">not previously known</strong> — they are new items not found in the SBOM or any earlier tool scan.
-                        </p>
-                        {diff.newly_detected_findings_list && diff.newly_detected_findings_list.length > 0 ? (
-                            <FindingDiffTable
-                                entries={diff.newly_detected_findings_list}
-                                label="New findings discovered"
-                                colorClass="text-green-400"
-                            />
-                        ) : (
-                            <p className="text-sm text-gray-400 italic mb-4">No new findings discovered.</p>
-                        )}
-                        {diff.newly_detected_vulns_list && diff.newly_detected_vulns_list.length > 0 ? (
-                            <VulnDiffList
-                                vulns={diff.newly_detected_vulns_list}
-                                label="New vulnerabilities discovered"
-                                colorClass="text-green-400"
-                            />
-                        ) : (
-                            <p className="text-sm text-gray-400 italic">No new vulnerabilities discovered.</p>
-                        )}
-                        {diff.newly_detected_assessments_list && diff.newly_detected_assessments_list.length > 0 ? (
-                            <AssessmentDiffTable
-                                entries={diff.newly_detected_assessments_list}
-                                label="New assessments discovered"
-                                colorClass="text-green-400"
-                            />
-                        ) : (
-                            <p className="text-sm text-gray-400 italic">No new assessments discovered.</p>
-                        )}
+                        {view.intro && <p className="text-[13px] text-neutral-400">{view.intro}</p>}
+                        <Fragment key={`${section}:${activeGroup.key}`}>{activeGroup.content}</Fragment>
                     </>
                 )}
             </div>
@@ -1121,7 +1065,7 @@ function ScanRunDiffModal({ steps, onClose }: { steps: Scan[]; onClose: () => vo
                 const assessmentMap = new Map<string, AssessmentDiffEntry>();
                 items.forEach(({step, diff}) => {
                     if (!diff) return;
-                    const source = TOOL_BADGES[step.scan_source ?? '']?.label ?? formatSourceName(step.scan_source ?? 'Vulnerability Scan');
+                    const source = SCANNER_LABELS[step.scan_source ?? ''] ?? formatSourceName(step.scan_source ?? 'Vulnerability Scan');
                     (diff.all_findings ?? diff.newly_detected_findings_list ?? []).forEach(finding => {
                         const key = finding.finding_id || `${finding.package_id}:${finding.vulnerability_id}`;
                         if (!runNewFindingIds.has(key)) return;
@@ -1176,10 +1120,7 @@ function ScanRunDiffModal({ steps, onClose }: { steps: Scan[]; onClose: () => vo
         return () => { cancelled = true; };
     }, [steps]);
 
-    const tabCls = (tab: typeof section) => [
-        'px-4 py-2 text-sm font-semibold border-b-2 transition-colors',
-        section === tab ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-gray-400 hover:text-gray-200',
-    ].join(' ');
+    const tabCls = (tab: typeof section) => tabClass(section === tab);
 
     return (
         <ModalShell
@@ -1189,21 +1130,20 @@ function ScanRunDiffModal({ steps, onClose }: { steps: Scan[]; onClose: () => vo
             onClose={onClose}
             testId="scan-run-diff-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={<ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>}
         >
             {result && (
-                <div className="flex border-b dark:border-gray-600 px-4 flex-wrap">
-                    <button className={tabCls('findings')} onClick={() => setSection('findings')}>Findings <span className="ml-2 rounded-full bg-cyan-900/40 px-1.5 py-0.5 text-xs text-cyan-300">{result.findings.length.toLocaleString()}</span></button>
-                    <button className={tabCls('vulnerabilities')} onClick={() => setSection('vulnerabilities')}>Vulnerabilities <span className="ml-2 rounded-full bg-cyan-900/40 px-1.5 py-0.5 text-xs text-cyan-300">{result.vulnerabilities.length.toLocaleString()}</span></button>
-                    <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>Assessments <span className="ml-2 rounded-full bg-cyan-900/40 px-1.5 py-0.5 text-xs text-cyan-300">{result.assessments.length.toLocaleString()}</span></button>
+                <div className={`${tabListClass} mx-6 mt-4`}>
+                    <button className={tabCls('findings')} onClick={() => setSection('findings')}>Findings <span className={tabCountClass(section === 'findings')}>{result.findings.length.toLocaleString()}</span></button>
+                    <button className={tabCls('vulnerabilities')} onClick={() => setSection('vulnerabilities')}>Vulnerabilities <span className={tabCountClass(section === 'vulnerabilities')}>{result.vulnerabilities.length.toLocaleString()}</span></button>
+                    <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>Assessments <span className={tabCountClass(section === 'assessments')}>{result.assessments.length.toLocaleString()}</span></button>
                 </div>
             )}
-            <div className="p-4 md:p-5 text-gray-300 flex-1 overflow-auto">
-                {loading && <p className="text-gray-400">Loading…</p>}
-                {error && <p className="text-red-400">{error}</p>}
-                {result && section === 'findings' && <FindingDiffTable entries={result.findings} label="New findings" colorClass="text-green-400" />}
-                {result && section === 'vulnerabilities' && <VulnDiffList vulns={result.vulnerabilities} label="New vulnerabilities" colorClass="text-green-400" originMap={result.vulnerabilitySources} sourceLabel="Source" />}
-                {result && section === 'assessments' && <AssessmentDiffTable entries={result.assessments} label="New assessments" colorClass="text-green-400" />}
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
+                {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
+                {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
+                {result && section === 'findings' && <FindingDiffTable entries={result.findings} label="New findings" colorClass="text-emerald-300" />}
+                {result && section === 'vulnerabilities' && <VulnDiffList vulns={result.vulnerabilities} label="New vulnerabilities" colorClass="text-emerald-300" originMap={result.vulnerabilitySources} sourceLabel="Source" />}
+                {result && section === 'assessments' && <AssessmentDiffTable entries={result.assessments} label="New assessments" colorClass="text-emerald-300" />}
             </div>
         </ModalShell>
     );
@@ -1711,240 +1651,283 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Linear timeline — source-to-color mapping for tool scan squares
-    // -----------------------------------------------------------------------
-    const sourceSquareColor: Record<string, string> = {
-        grype: "bg-purple-400",
-        osv: "bg-green-400",
-        nvd: "bg-orange-400",
-        scc: "bg-sky-400",
-    };
-
-    // Column sizing — single lane
-    const LANE_W = 36;            // px – timeline column
-    const mainCX = LANE_W / 2;    // center-x of the lane
-
     const deletingRun = (deletingIds?.length ?? 0) > 1;
 
-    const renderDescription = (scan: Scan) => editingDescId === scan.id ? (
-        <div className="mt-2 flex items-center gap-2 min-w-0 flex-1">
-            <input
-                autoFocus
-                type="text"
-                value={editingDescValue}
-                onChange={e => setEditingDescValue(e.target.value)}
-                onKeyDown={e => {
-                    if (e.key === 'Enter') saveDescription(scan.id);
-                    if (e.key === 'Escape') setEditingDescId(null);
-                }}
-                placeholder="Add a description…"
-                className="flex-1 min-w-0 text-sm px-2 py-1 rounded border border-neutral-500 bg-neutral-800 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
-            />
+    const toolbarIconLinkClass = [
+        "inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-white transition-colors hover:bg-white/10",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-sky-800",
+    ].join(' ');
+    const cardFocusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-700";
+    const noteInputClass = `h-8 min-w-0 flex-1 rounded-lg border border-white/15 bg-neutral-800 px-2.5 text-[14px] text-neutral-100 placeholder-neutral-500 ${cardFocusRing}`;
+
+    const renderScope = (scan: Scan) => (
+        <p className="min-w-0 max-w-full text-[14px] text-neutral-300 [overflow-wrap:anywhere]">
+            {scan.project_name && <><span>{scan.project_name}</span><span className="mx-1">/</span></>}
+            <span>{scan.variant_name ?? scan.variant_id}</span>
+        </p>
+    );
+
+    const renderDate = (iso: string) => (
+        <time dateTime={iso} title={formatFullDate(iso)}>{formatDate(iso)}</time>
+    );
+
+    const renderExportMenu = (menuKey: string, title: string, exporting: boolean, items: { key: string; label: string; onClick: () => void }[]) => (
+        <div className="relative" ref={exportMenuScanId === menuKey ? exportMenuRef : undefined}>
             <button
-                onClick={() => saveDescription(scan.id)}
-                title="Save"
-                className="text-green-400 hover:text-green-300 transition-colors"
+                type="button"
+                onClick={() => setExportMenuScanId(exportMenuScanId === menuKey ? null : menuKey)}
+                disabled={exporting}
+                title={title}
+                aria-label={title}
+                aria-haspopup="true"
+                aria-expanded={exportMenuScanId === menuKey}
+                className={`${iconButtonClass} ${exporting ? 'cursor-wait text-cyan-300' : ''}`}
             >
-                <FontAwesomeIcon icon={faCheck} />
+                <Download aria-hidden="true" size={17} />
             </button>
-            <button
-                onClick={() => setEditingDescId(null)}
-                title="Cancel"
-                className="text-neutral-400 hover:text-neutral-200 transition-colors"
-            >
-                <FontAwesomeIcon icon={faXmark} />
-            </button>
-        </div>
-    ) : (
-        <div className="mt-1.5 flex items-center gap-2 group/desc min-w-0 flex-1">
-            <span className="text-sm text-neutral-400 dark:text-neutral-400 italic flex-1 min-w-0 break-words">
-                {scan.description ?? ''}
-            </span>
-            <button
-                onClick={() => { setEditingDescId(scan.id); setEditingDescValue(scan.description ?? ''); }}
-                title="Edit description"
-                className="opacity-60 group-hover/desc:opacity-100 focus-visible:opacity-100 text-neutral-400 hover:text-cyan-400 transition-all"
-            >
-                <FontAwesomeIcon icon={faPencil} className="text-xs" />
-            </button>
+            {exportMenuScanId === menuKey && (
+                <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-[10px] border border-white/10 bg-neutral-900 p-1.5 shadow-xl">
+                    {items.map(item => (
+                        <button
+                            key={item.key}
+                            type="button"
+                            onClick={item.onClick}
+                            className="w-full rounded-md px-3 py-1.5 text-left text-[13px] text-neutral-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                        >
+                            {item.label}
+                        </button>
+                    ))}
+                </div>
+            )}
         </div>
     );
 
-    const renderRun = (entry: Extract<ScanTimelineEntry, { kind: 'run' }>, lane: (dot: ReactNode) => ReactNode) => {
+    const renderDeleteButton = (title: string, onClick: () => void) => (
+        <button type="button" onClick={onClick} title={title} aria-label={title} className={`${iconButtonClass} hover:text-red-400`}>
+            <Trash2 aria-hidden="true" size={17} />
+        </button>
+    );
+
+    const renderNote = ({ editorId, note, editTitle, saveTitle, onSave }: {
+        editorId: string; note: string; editTitle: string; saveTitle: string; onSave: () => void;
+    }) => (
+        <div className="mt-3 flex min-h-8 min-w-0 items-center gap-2 text-[14px]">
+            <span className="shrink-0 font-semibold text-neutral-100">Scan note</span>
+            {editingDescId === editorId ? (
+                <>
+                    <input
+                        autoFocus
+                        type="text"
+                        aria-label="Scan note"
+                        value={editingDescValue}
+                        onChange={event => setEditingDescValue(event.target.value)}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter') onSave();
+                            if (event.key === 'Escape') setEditingDescId(null);
+                        }}
+                        placeholder="Add a description…"
+                        className={noteInputClass}
+                    />
+                    <button type="button" onClick={onSave} title={saveTitle} aria-label={saveTitle} className={`${iconButtonClass} text-green-400 hover:text-green-300`}>
+                        <Check aria-hidden="true" size={17} />
+                    </button>
+                    <button type="button" onClick={() => setEditingDescId(null)} title="Cancel" aria-label="Cancel" className={iconButtonClass}>
+                        <X aria-hidden="true" size={17} />
+                    </button>
+                </>
+            ) : (
+                <>
+                    <span className={`min-w-0 break-words ${note ? 'text-neutral-200' : 'text-neutral-400'}`}>{note || 'No note'}</span>
+                    <button
+                        type="button"
+                        onClick={() => { setEditingDescId(editorId); setEditingDescValue(note); }}
+                        title={editTitle}
+                        aria-label={editTitle}
+                        className={iconButtonClass}
+                    >
+                        <PencilLine aria-hidden="true" size={16} />
+                    </button>
+                </>
+            )}
+        </div>
+    );
+
+    const renderStats = (packages?: number | null, vulns?: number | null, findings?: number | null, assessments?: number | null) => (
+        <StatRow>
+            <StatBlock value={packages ?? 0} label="packages" />
+            <StatBlock value={vulns ?? 0} label="unique vulnerabilities" />
+            <StatBlock value={findings ?? 0} label="vulnerability matches" />
+            <StatBlock value={assessments ?? 0} label="assessments" />
+        </StatRow>
+    );
+
+    const renderChanges = (onViewDiff: () => void, lines: ChangeLineData[]) => (
+        <div className="min-w-0 lg:border-l lg:border-white/10 lg:pl-6">
+            <div className="flex min-h-9 items-center justify-between gap-3">
+                <Overline>Changes since previous scan</Overline>
+                <button type="button" onClick={onViewDiff} className={primaryButtonClass}>View Scan Diff</button>
+            </div>
+            <ChangeSummary lines={lines} />
+        </div>
+    );
+
+    const detectedAndNew = (label: string, detected: number, added: number): ChangeLineData => ({
+        label,
+        segments: [
+            { count: detected, label: 'detected', tone: 'neutral' },
+            { count: added, label: 'new', tone: 'added' },
+        ],
+    });
+
+    const sbomChangeLine = (label: string, detected: number, added: number, removed: number, unchanged: number, upgraded?: number): ChangeLineData => ({
+        label,
+        segments: [
+            { count: detected, label: 'detected', tone: 'neutral' },
+            { count: added, label: 'new', tone: 'added' },
+            { count: removed, label: 'no longer present', tone: 'removed' },
+            ...(upgraded === undefined ? [] : [{ count: upgraded, label: 'upgraded', tone: 'upgraded' as const }]),
+            { count: unchanged, label: 'still present', tone: 'neutral' },
+        ],
+    });
+
+    const scanChangeLines = (scan: Scan): ChangeLineData[] => (scan.scan_type || 'sbom') === 'tool' ? [
+        detectedAndNew('Unique vulnerabilities', scan.vuln_count ?? 0, scan.newly_detected_vulns ?? 0),
+        detectedAndNew('Vulnerability matches', scan.finding_count ?? 0, scan.newly_detected_findings ?? 0),
+        detectedAndNew('Assessments', scan.assessment_count ?? 0, scan.newly_detected_assessments ?? 0),
+    ] : [
+        sbomChangeLine('Packages', scan.package_count ?? 0, scan.packages_added ?? 0, scan.packages_removed ?? 0, scan.packages_unchanged ?? 0, scan.packages_upgraded ?? 0),
+        sbomChangeLine('Unique vulnerabilities', scan.vuln_count ?? 0, scan.vulns_added ?? 0, scan.vulns_removed ?? 0, scan.vulns_unchanged ?? 0),
+        sbomChangeLine('Vulnerability matches', scan.finding_count ?? 0, scan.findings_added ?? 0, scan.findings_removed ?? 0, scan.findings_unchanged ?? 0, scan.findings_upgraded ?? 0),
+        sbomChangeLine('Assessments', scan.assessment_count ?? 0, scan.assessments_added ?? 0, scan.assessments_removed ?? 0, scan.assessments_unchanged ?? 0),
+    ];
+
+    const renderRun = (entry: Extract<ScanTimelineEntry, { kind: 'run' }>) => {
         const { key, run, steps } = entry;
         const latest = steps[steps.length - 1];
         const exporting = steps.some(step => step.id === exportingScanId);
-        const badgeFor = (step: Scan) => TOOL_BADGES[step.scan_source ?? ''] ?? TOOL_BADGES.grype;
-        const menuItemClass = "w-full text-left px-3 py-1.5 text-xs text-neutral-200 hover:bg-sky-900/40 rounded transition-colors";
-        const noteEditorId = `run:${key}`;
+        const runSources = [...new Set(steps.map(step => scannerKey(step.scan_source)))];
         const runNote = steps.find(step => step.description?.trim())?.description ?? '';
 
         return (
-            <div key={key} className="flex items-stretch mb-0">
-                {lane(
-                    <span
-                        className="absolute grid grid-cols-2 gap-px p-px rounded-sm ring-2 ring-gray-200 dark:ring-neutral-800 bg-neutral-300 dark:bg-neutral-900"
-                        style={{ left: mainCX, top: "50%", transform: "translate(-50%, -50%)" }}
-                    >
-                        {steps.map(step => (
-                            <span key={step.id} className={`w-1.5 h-1.5 ${sourceSquareColor[step.scan_source ?? ""] ?? "bg-neutral-400"}`} />
+            <HistoryCard className="group/card">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h2 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
+                        {renderDate(steps[0].timestamp)}
+                        <span className="font-bold">Scan run · {steps.length} scanners</span>
+                        {runSources.map(source => (
+                            <Badge key={source} className={SCANNER_COLORS[source].tint}>{SCANNER_LABELS[source]} Scan</Badge>
                         ))}
-                    </span>
-                )}
-
-                <div className="flex-1 min-w-0 py-2 pl-3">
-                <div className="group/card relative p-4 bg-white dark:bg-neutral-700 rounded-lg shadow-sm border border-gray-100 dark:border-neutral-600">
-                    <div className="absolute top-2 right-2 z-10 flex items-center gap-1 opacity-0 group-hover/card:opacity-100 transition-all">
-                        <div className="relative" ref={exportMenuScanId === key ? exportMenuRef : undefined}>
-                            <button
-                                onClick={() => setExportMenuScanId(exportMenuScanId === key ? null : key)}
-                                disabled={exporting}
-                                title="Export scan run"
-                                className={[
-                                    "p-1 transition-colors",
-                                    exporting ? "text-cyan-400 cursor-wait" : "text-neutral-400 hover:text-cyan-400",
-                                ].join(' ')}
-                            >
-                                <FontAwesomeIcon icon={faDownload} className="text-sm" />
-                            </button>
-                            {exportMenuScanId === key && (
-                                <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-1.5">
-                                    <button onClick={() => handleExportScanResult(latest)} className={menuItemClass}>
-                                        Export Scan Result
-                                    </button>
-                                    {steps.map(step => (
-                                        <button key={step.id} onClick={() => handleExportScanDiff(step)} className={menuItemClass}>
-                                            Export {badgeFor(step).label} Diff
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                        <button
-                            onClick={() => openDeletion(steps.map(step => step.id))}
-                            title="Delete scan run"
-                            className="text-neutral-400 hover:text-red-400 transition-colors p-1"
-                        >
-                            <FontAwesomeIcon icon={faTrash} className="text-sm" />
-                        </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
-                            {formatDate(steps[0].timestamp)}
-                        </time>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                            <FontAwesomeIcon icon={faCrosshairs} className="mr-1" />
-                            Vulnerability Scan
-                        </span>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
-                            <FontAwesomeIcon icon={faLayerGroup} className="mr-1" />
-                            Scan run · {steps.length} scanners
-                        </span>
-                        {[...new Set(steps.map(step => step.scan_source ?? 'grype'))].map(source => {
-                            const badge = badgeFor(steps.find(step => (step.scan_source ?? 'grype') === source)!);
-                            return (
-                                <span key={source} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${badge.className}`}>
-                                    <FontAwesomeIcon icon={badge.icon} />
-                                    {badge.label}
-                                </span>
-                            );
-                        })}
-                    </div>
-
-                    <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
-                        {latest.project_name
-                            ? <><span className="text-neutral-500 dark:text-neutral-400">{latest.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{latest.variant_name ?? latest.variant_id}</span></>
-                            : <span>{latest.variant_name ?? latest.variant_id}</span>
-                        }
-                    </p>
-
-                    <div className="mt-3 flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h4>
-                            <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
-                                <BigStat count={latest.global_package_count ?? 0} label="packages" />
-                                <BigStat count={latest.global_vuln_count ?? 0} label="unique vulnerabilities" />
-                                <BigStat count={latest.global_finding_count ?? 0} label="vulnerability matches" />
-                                <BigStat count={latest.global_assessment_count ?? 0} label="assessments" />
-                            </div>
-                        </div>
-                        <button type="button" onClick={() => setOpenGlobalId(latest.id)} className={primaryScanActionClass}>
+                    </h2>
+                    {renderScope(latest)}
+                    <div className="ml-auto flex min-w-0 items-center gap-1">
+                        <button type="button" onClick={() => setOpenGlobalId(latest.id)} className={`${primaryButtonClass} mr-2`}>
                             View Scan Result
                         </button>
+                        {renderExportMenu(key, 'Export scan run', exporting, [
+                            { key: 'result', label: 'Export Scan Result', onClick: () => handleExportScanResult(latest) },
+                            ...steps.map(step => ({
+                                key: step.id,
+                                label: `Export ${SCANNER_LABELS[scannerKey(step.scan_source)]} Diff`,
+                                onClick: () => handleExportScanDiff(step),
+                            })),
+                        ])}
+                        {renderDeleteButton('Delete scan run', () => openDeletion(steps.map(step => step.id)))}
                     </div>
+                </div>
 
-                    <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
-                        <div className="mb-2 flex items-center justify-between gap-3">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
-                                Changes since previous scan
-                            </h4>
-                            <button type="button" onClick={() => setOpenRunDiffSteps(steps)} className={primaryScanActionClass}>
-                                View Scan Diff
+                {renderNote({
+                    editorId: `run:${key}`,
+                    note: runNote,
+                    editTitle: 'Edit scan run note',
+                    saveTitle: 'Save scan note',
+                    onSave: () => void saveRunDescription(steps),
+                })}
+
+                <div className="mt-4 grid gap-6 border-t border-white/10 pt-4 lg:grid-cols-2">
+                    <div className="min-w-0">
+                        {renderStats(latest.global_package_count, latest.global_vuln_count, latest.global_finding_count, latest.global_assessment_count)}
+                    </div>
+                    {renderChanges(() => setOpenRunDiffSteps(steps), [
+                        detectedAndNew('Unique vulnerabilities', run.vuln_count, run.newly_detected_vulns),
+                        detectedAndNew('Vulnerability matches', run.finding_count, run.newly_detected_findings),
+                        detectedAndNew('Assessments', run.assessment_count, run.newly_detected_assessments),
+                    ])}
+                </div>
+            </HistoryCard>
+        );
+    };
+
+    const renderScan = (scan: Scan) => {
+        const isTool = (scan.scan_type || 'sbom') === 'tool';
+        const source = scannerKey(scan.scan_source);
+        // The very first SBOM import has no previous scan to compare with; tool scans' `is_first`
+        // only means "first scan of this source", so they keep their changes.
+        const showChanges = !(scan.is_first && !isTool);
+
+        return (
+            <HistoryCard className="group/card">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h2 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
+                        {renderDate(scan.timestamp)}
+                        {isTool ? (
+                            <>
+                                <Badge tone="gray">Vulnerability Scan</Badge>
+                                <Badge className={SCANNER_COLORS[source].tint}>{SCANNER_LABELS[source]} Scan</Badge>
+                            </>
+                        ) : (
+                            <>
+                                <Badge tone="cyan">Import SBOM</Badge>
+                                {(scan.formats || []).map((fmt: string) => (
+                                    <Badge key={fmt} className="bg-cyan-400/10 text-cyan-300">{formatSourceName(fmt)}</Badge>
+                                ))}
+                            </>
+                        )}
+                    </h2>
+                    {renderScope(scan)}
+                    <div className="ml-auto flex min-w-0 items-center gap-1">
+                        {renderExportMenu(scan.id, 'Export scan', exportingScanId === scan.id, [
+                            { key: 'diff', label: 'Export Diff', onClick: () => handleExportScanDiff(scan) },
+                            { key: 'result', label: 'Export Scan Result', onClick: () => handleExportScanResult(scan) },
+                        ])}
+                        {renderDeleteButton('Delete scan', () => openDeletion([scan.id]))}
+                    </div>
+                </div>
+
+                {renderNote({
+                    editorId: scan.id,
+                    note: scan.description ?? '',
+                    editTitle: 'Edit description',
+                    saveTitle: 'Save',
+                    onSave: () => void saveDescription(scan.id),
+                })}
+
+                <div className={`mt-4 grid gap-6 border-t border-white/10 pt-4 ${showChanges ? 'lg:grid-cols-2' : ''}`}>
+                    <div className="min-w-0">
+                        <div className="flex min-h-9 items-center justify-between gap-3">
+                            <Overline>Scan result</Overline>
+                            <button type="button" onClick={() => setOpenGlobalId(scan.id)} className={primaryButtonClass}>
+                                View Scan Result
                             </button>
                         </div>
-                        <div className="space-y-1.5">
-                            <ChangeLine icon={faShieldHalved} label="Unique vulnerabilities">
-                                <ChangeStat count={run.vuln_count} label="detected" tone="total" />
-                                <Dot />
-                                <ChangeStat count={run.newly_detected_vulns} label="new" tone="added" />
-                            </ChangeLine>
-                            <ChangeLine icon={faMagnifyingGlass} label="Vulnerability matches">
-                                <ChangeStat count={run.finding_count} label="detected" tone="total" />
-                                <Dot />
-                                <ChangeStat count={run.newly_detected_findings} label="new" tone="added" />
-                            </ChangeLine>
-                            <ChangeLine icon={faClipboardCheck} label="Assessments">
-                                <ChangeStat count={run.assessment_count} label="detected" tone="total" />
-                                <Dot />
-                                <ChangeStat count={run.newly_detected_assessments} label="new" tone="added" />
-                            </ChangeLine>
-                        </div>
-                    </div>
-                    <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
-                        <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">Scan note</h4>
-                            {editingDescId !== noteEditorId && (
-                                <button
-                                    type="button"
-                                    onClick={() => { setEditingDescId(noteEditorId); setEditingDescValue(runNote); }}
-                                    title="Edit scan run note"
-                                    className="text-neutral-400 hover:text-cyan-400 transition-colors"
-                                >
-                                    <FontAwesomeIcon icon={faPencil} className="text-xs" />
-                                </button>
-                            )}
-                        </div>
-                        {editingDescId === noteEditorId ? (
-                            <div className="mt-2 flex items-center gap-2">
-                                <input
-                                    autoFocus
-                                    type="text"
-                                    value={editingDescValue}
-                                    onChange={event => setEditingDescValue(event.target.value)}
-                                    onKeyDown={event => {
-                                        if (event.key === 'Enter') void saveRunDescription(steps);
-                                        if (event.key === 'Escape') setEditingDescId(null);
-                                    }}
-                                    placeholder="Add a description…"
-                                    className="flex-1 min-w-0 text-sm px-2 py-1 rounded border border-neutral-500 bg-neutral-800 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-cyan-500"
-                                />
-                                <button type="button" onClick={() => void saveRunDescription(steps)} title="Save scan note" className="text-green-400 hover:text-green-300">
-                                    <FontAwesomeIcon icon={faCheck} />
-                                </button>
-                                <button type="button" onClick={() => setEditingDescId(null)} title="Cancel" className="text-neutral-400 hover:text-neutral-200">
-                                    <FontAwesomeIcon icon={faXmark} />
-                                </button>
-                            </div>
-                        ) : (
-                            <p className="mt-1 text-sm text-neutral-400 italic">{runNote || 'No note'}</p>
+                        {renderStats(
+                            scan.global_package_count ?? scan.package_count,
+                            scan.global_vuln_count ?? scan.vuln_count,
+                            scan.global_finding_count ?? scan.finding_count,
+                            scan.global_assessment_count ?? scan.assessment_count,
                         )}
                     </div>
+                    {showChanges && renderChanges(
+                        () => { setOpenDiffId(scan.id); setOpenDiffType(scan.scan_type || 'sbom'); },
+                        scanChangeLines(scan),
+                    )}
                 </div>
-                </div>
-            </div>
+            </HistoryCard>
         );
+    };
+
+    const markerFor = (entry: ScanTimelineEntry) => {
+        if (entry.kind === 'run') return <RunMarker sources={entry.steps.map(step => step.scan_source)} />;
+        return (entry.scan.scan_type || 'sbom') === 'tool' ? <ScannerMarker source={entry.scan.scan_source} /> : <ImportMarker />;
     };
 
     const importNoticeBanner = importNotice && (
@@ -1958,117 +1941,32 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
         </div>
     );
 
+    const hasScans = scans.length > 0;
     const menuBar = (
-        <div className="rounded-md mb-4 p-2 bg-sky-800 text-white w-full flex flex-row items-center gap-2 flex-wrap">
-            <h1 className="text-lg font-bold">Scan History</h1>
-
-            {/* Hide empty scans toggle */}
-            <button
-                onClick={() => setHideEmptyScans(h => !h)}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-sm font-semibold transition-colors",
-                    hideEmptyScans
-                        ? "bg-sky-950 text-white"
-                        : "bg-sky-900 hover:bg-sky-950 text-white",
-                ].join(' ')}
-                title={hideEmptyScans ? "Showing only scans with changes" : "Showing all scans"}
-            >
-                <FontAwesomeIcon icon={faFilter} />
-                Hide empty scans
-                {hideEmptyScans && <span className="ml-1 bg-sky-700 px-1 rounded text-xs">✓</span>}
-            </button>
-
-            {/* Hide every vulnerability scan while keeping SBOM imports visible. */}
-            <button
-                type="button"
-                onClick={() => setHideVulnerabilityScans(value => !value)}
-                aria-pressed={hideVulnerabilityScans}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-sm font-semibold transition-colors",
-                    hideVulnerabilityScans
-                        ? "bg-emerald-700 text-white"
-                        : "bg-sky-900 hover:bg-sky-950 text-white",
-                ].join(' ')}
-                title={hideVulnerabilityScans ? "Vulnerability scans hidden" : "Vulnerability scans visible"}
-            >
-                <FontAwesomeIcon icon={faCrosshairs} />
-                Hide Vulnerability Scan
-                {hideVulnerabilityScans && <span className="ml-1 bg-emerald-900 px-1 rounded text-xs">✓</span>}
-            </button>
-
-            {/* Scan source visibility toggles */}
-            <span className="text-xs text-sky-300 ml-2">Show:</span>
-            <button
-                onClick={() => setShowGrype(v => !v)}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showGrype ? "bg-purple-700 text-white" : "bg-sky-900/60 text-sky-400 line-through",
-                ].join(' ')}
-                title={showGrype ? "Grype scans visible" : "Grype scans hidden"}
-            >
-                <FontAwesomeIcon icon={faBug} />
-                Grype
-            </button>
-            <button
-                onClick={() => setShowOsv(v => !v)}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showOsv ? "bg-green-700 text-white" : "bg-sky-900/60 text-sky-400 line-through",
-                ].join(' ')}
-                title={showOsv ? "OSV scans visible" : "OSV scans hidden"}
-            >
-                <FontAwesomeIcon icon={faLeaf} />
-                OSV
-            </button>
-            <button
-                onClick={() => setShowNvd(v => !v)}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showNvd ? "bg-orange-700 text-white" : "bg-sky-900/60 text-sky-400 line-through",
-                ].join(' ')}
-                title={showNvd ? "NVD scans visible" : "NVD scans hidden"}
-            >
-                <FontAwesomeIcon icon={faShieldHalved} />
-                NVD
-            </button>
-            <button
-                onClick={() => setShowScc(v => !v)}
-                className={[
-                    "py-1 px-2 rounded flex items-center gap-1 text-xs font-semibold transition-colors",
-                    showScc ? "bg-sky-600 text-white" : "bg-sky-900/60 text-sky-400 line-through",
-                ].join(' ')}
-                title={showScc ? "sbom-cve-check scans visible" : "sbom-cve-check scans hidden"}
-            >
-                <FontAwesomeIcon icon={faCrosshairs} />
-                sbom-cve-check
-            </button>
-
-            {/* Right side: doc link + import/export + scan menu */}
-            <div className="ml-auto flex items-center gap-3">
-                <a
-                    href={docUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="documentation"
-                    title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
-                >
-                    <FontAwesomeIcon icon={faBook} />
-                </a>
+        <PageToolbar
+            title="Scan History"
+            actions={<>
+                {hasScans && (
+                    <a
+                        href={docUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="documentation"
+                        title="Open documentation"
+                        className={toolbarIconLinkClass}
+                    >
+                        <Book aria-hidden="true" size={18} />
+                    </a>
+                )}
 
                 <button
                     type="button"
                     onClick={() => importInputRef.current?.click()}
                     disabled={importing}
-                    className={[
-                        "flex items-center gap-1.5 px-3 py-1 rounded text-white border border-green-500",
-                        importing
-                            ? "bg-green-800/50 cursor-wait"
-                            : "bg-green-700 hover:bg-green-600",
-                    ].join(' ')}
+                    className={`${toolbarButtonClass} ${importing ? 'cursor-wait' : ''}`}
                     title="Import exported scan data (one or more VulnScout JSON exports)"
                 >
-                    <FontAwesomeIcon icon={faFileImport} />
+                    <Download aria-hidden="true" size={16} />
                     {importing ? 'Importing…' : 'Import'}
                 </button>
                 <input
@@ -2081,39 +1979,30 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                     onChange={handleImportFile}
                 />
 
-                {/* Export all scan diffs */}
                 {timeline.length > 0 && (
                     <button
                         type="button"
                         onClick={handleExportAll}
                         disabled={exportingAll}
-                        className={[
-                            "flex items-center gap-1.5 px-3 py-1 rounded text-white border border-green-500",
-                            exportingAll
-                                ? "bg-green-800/50 cursor-wait"
-                                : "bg-green-700 hover:bg-green-600",
-                        ].join(' ')}
+                        className={`${toolbarButtonClass} ${exportingAll ? 'cursor-wait' : ''}`}
                         title="Export all scan diffs"
                     >
-                        <FontAwesomeIcon icon={faDownload} />
+                        <Upload aria-hidden="true" size={16} />
                         {exportingAll ? 'Exporting…' : 'Export'}
                     </button>
                 )}
 
-                {/* Run scans wizard */}
                 {canTriggerScan && (
                     <>
                         <button
+                            type="button"
                             onClick={() => setScanWizardOpen(true)}
                             disabled={allRunning || loading || !variantsReady}
-                            className={[
-                                "inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm font-semibold transition-colors",
-                                allRunning
-                                    ? "bg-cyan-800/50 text-cyan-300 cursor-wait"
-                                    : "bg-cyan-700 hover:bg-cyan-600 text-white",
-                            ].join(' ')}
+                            className={`${toolbarPrimaryButtonClass} ${allRunning ? 'cursor-wait' : ''}`}
                         >
-                            <FontAwesomeIcon icon={faPlay} />
+                            {allRunning
+                                ? <LoaderCircle aria-hidden="true" size={16} className="animate-spin" />
+                                : <Plus aria-hidden="true" size={16} strokeWidth={2.5} />}
                             {allRunning ? 'Scanning…' : 'Run Scans'}
                         </button>
                         <RunScansWizard
@@ -2141,8 +2030,47 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                         />
                     </>
                 )}
-            </div>
-        </div>
+            </>}
+        >
+            {/* Filters only make sense once there is a history to filter. */}
+            {hasScans && (
+                <>
+                    <ToolbarToggle
+                        pressed={hideEmptyScans}
+                        onClick={() => setHideEmptyScans(h => !h)}
+                        icon={<Filter aria-hidden="true" size={16} />}
+                        title={hideEmptyScans ? "Showing only scans with changes" : "Showing all scans"}
+                        activeClassName={TOOLBAR_TOGGLE_ACTIVE}
+                    >
+                        Hide empty scans
+                    </ToolbarToggle>
+                    <ToolbarToggle
+                        pressed={hideVulnerabilityScans}
+                        onClick={() => setHideVulnerabilityScans(value => !value)}
+                        icon={<Crosshair aria-hidden="true" size={16} />}
+                        title={hideVulnerabilityScans ? "Vulnerability scans hidden" : "Vulnerability scans visible"}
+                        activeClassName={TOOLBAR_TOGGLE_ACTIVE}
+                    >
+                        Hide Vulnerability Scan
+                    </ToolbarToggle>
+
+                    <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-white/25 sm:block" />
+                    <span className="text-[13px] font-semibold text-sky-100">Show:</span>
+                    <ScannerToggle source="grype" pressed={showGrype} onClick={() => setShowGrype(v => !v)} title={showGrype ? "Grype scans visible" : "Grype scans hidden"}>
+                        Grype
+                    </ScannerToggle>
+                    <ScannerToggle source="osv" pressed={showOsv} onClick={() => setShowOsv(v => !v)} title={showOsv ? "OSV scans visible" : "OSV scans hidden"}>
+                        OSV
+                    </ScannerToggle>
+                    <ScannerToggle source="nvd" pressed={showNvd} onClick={() => setShowNvd(v => !v)} title={showNvd ? "NVD scans visible" : "NVD scans hidden"}>
+                        NVD
+                    </ScannerToggle>
+                    <ScannerToggle source="scc" pressed={showScc} onClick={() => setShowScc(v => !v)} title={showScc ? "sbom-cve-check scans visible" : "sbom-cve-check scans hidden"}>
+                        sbom-cve-check
+                    </ScannerToggle>
+                </>
+            )}
+        </PageToolbar>
     );
 
     if (loading) {
@@ -2157,23 +2085,19 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
     }
     if (error) {
         return (
-            <div className="w-full px-6 py-6">
+            <div className="w-full px-[18px] pb-6 font-sans">
                 {importNoticeBanner}
                 {menuBar}
-                <div className="flex items-center justify-center h-32 text-red-400">
-                    {error}
-                </div>
+                <HistoryEmptyState tone="error">{error}</HistoryEmptyState>
             </div>
         );
     }
-    if (scans.length === 0) {
+    if (!hasScans) {
         return (
-            <div className="w-full px-6 py-6">
+            <div className="w-full px-[18px] pb-6 font-sans">
                 {importNoticeBanner}
                 {menuBar}
-                <div className="flex items-center justify-center h-32 text-gray-400 dark:text-neutral-400">
-                    No scans found.
-                </div>
+                <HistoryEmptyState>No scans found.</HistoryEmptyState>
             </div>
         );
     }
@@ -2210,278 +2134,26 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                 onCancel={() => setDeletingIds(null)}
             />
 
-            <div className="w-full px-6 py-6">
+            <div className="w-full px-[18px] pb-6 font-sans">
                 {importNoticeBanner}
                 {menuBar}
 
-                {/* Timeline rows */}
-                <div className="relative">
-                    {timeline.map((entry, index) => {
-                        const isFirst = index === 0;
-                        const isLast = index === timeline.length - 1;
-                        // Lane indicator — single linear column
-                        const lane = (dot: ReactNode) => (
-                            <div className="flex-shrink-0 relative" style={{ width: LANE_W, minHeight: 80 }}>
-                                {/* Vertical line */}
-                                <div
-                                    className="absolute border-l-2 border-cyan-700 dark:border-cyan-600"
-                                    style={{ left: mainCX, top: isFirst ? "50%" : 0, bottom: isLast ? "50%" : 0 }}
-                                />
-                                {dot}
-                            </div>
-                        );
-                        if (entry.kind === 'run') return renderRun(entry, lane);
-                        const scan = entry.scan;
-                        const isTool = (scan.scan_type || "sbom") === "tool";
-
-                        return (
-                        <div key={scan.id} className="flex items-stretch mb-0">
-                            {/* Dot: circle for SBOM, colored square for tool scans */}
-                            {lane(!isTool ? (
-                                    <span
-                                        className={[
-                                            "absolute flex items-center justify-center",
-                                            "w-5 h-5 rounded-full ring-[3px]",
-                                            "ring-gray-200 dark:ring-neutral-800",
-                                            isFirst ? "bg-cyan-500" : "bg-cyan-700",
-                                        ].join(" ")}
-                                        style={{ left: mainCX, top: "50%", transform: "translate(-50%, -50%)" }}
-                                    />
-                                ) : (
-                                    <span
-                                        className={[
-                                            "absolute flex items-center justify-center",
-                                            "w-3 h-3 rounded-sm ring-2",
-                                            "ring-gray-200 dark:ring-neutral-800",
-                                            sourceSquareColor[scan.scan_source ?? ""] ?? "bg-neutral-400",
-                                        ].join(" ")}
-                                        style={{ left: mainCX, top: "50%", transform: "translate(-50%, -50%)" }}
-                                    />
-                                ))}
-
-                            {/* Scan card */}
-                            <div className="flex-1 min-w-0 py-2 pl-3">
-                            <div className="group/card relative p-4 bg-white dark:bg-neutral-700 rounded-lg shadow-sm border border-gray-100 dark:border-neutral-600">
-                                {/* Delete button — top-right corner */}
-                                <div className="absolute top-2 right-2 z-10 flex items-center gap-1 opacity-0 group-hover/card:opacity-100 transition-all">
-                                    {/* Export button */}
-                                    <div className="relative" ref={exportMenuScanId === scan.id ? exportMenuRef : undefined}>
-                                        <button
-                                            onClick={() => setExportMenuScanId(exportMenuScanId === scan.id ? null : scan.id)}
-                                            disabled={exportingScanId === scan.id}
-                                            title="Export scan"
-                                            className={[
-                                                "p-1 transition-colors",
-                                                exportingScanId === scan.id
-                                                    ? "text-cyan-400 cursor-wait"
-                                                    : "text-neutral-400 hover:text-cyan-400",
-                                            ].join(' ')}
-                                        >
-                                            <FontAwesomeIcon icon={faDownload} className="text-sm" />
-                                        </button>
-                                        {exportMenuScanId === scan.id && (
-                                            <div className="absolute right-0 top-full mt-1 z-50 w-48 rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-1.5">
-                                                <button
-                                                    onClick={() => handleExportScanDiff(scan)}
-                                                    className="w-full text-left px-3 py-1.5 text-xs text-neutral-200 hover:bg-sky-900/40 rounded transition-colors"
-                                                >
-                                                    Export Diff
-                                                </button>
-                                                <button
-                                                    onClick={() => handleExportScanResult(scan)}
-                                                    className="w-full text-left px-3 py-1.5 text-xs text-neutral-200 hover:bg-sky-900/40 rounded transition-colors"
-                                                >
-                                                    Export Scan Result
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                    <button
-                                        onClick={() => openDeletion([scan.id])}
-                                        title="Delete scan"
-                                        className="text-neutral-400 hover:text-red-400 transition-colors p-1"
-                                    >
-                                        <FontAwesomeIcon icon={faTrash} className="text-sm" />
-                                    </button>
-                                </div>
-                                {/* Row 1: timestamp + scan type badge */}
-                                <div className="flex items-center gap-2 mb-1">
-                                    <time className="text-sm font-semibold text-gray-500 dark:text-neutral-400">
-                                        {formatDate(scan.timestamp)}
-                                    </time>
-                                    {(scan.scan_type || 'sbom') === 'tool' && scan.scan_source === 'osv' ? (
-                                        <>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                                            <FontAwesomeIcon icon={faCrosshairs} className="mr-1" />
-                                            Vulnerability Scan
-                                        </span>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">
-                                            <FontAwesomeIcon icon={faLeaf} className="mr-1" />
-                                            OSV Scan
-                                        </span>
-                                        </>
-                                    ) : (scan.scan_type || 'sbom') === 'tool' && scan.scan_source === 'nvd' ? (
-                                        <>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                                            <FontAwesomeIcon icon={faCrosshairs} className="mr-1" />
-                                            Vulnerability Scan
-                                        </span>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
-                                            <FontAwesomeIcon icon={faShieldHalved} className="mr-1" />
-                                            NVD CPE Scan
-                                        </span>
-                                        </>
-                                    ) : (scan.scan_type || 'sbom') === 'tool' && scan.scan_source === 'scc' ? (
-                                        <>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                                            <FontAwesomeIcon icon={faCrosshairs} className="mr-1" />
-                                            Vulnerability Scan
-                                        </span>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">
-                                            <FontAwesomeIcon icon={faBook} className="mr-1" />
-                                            sbom-cve-check Scan
-                                        </span>
-                                        </>
-                                    ) : (scan.scan_type || 'sbom') === 'tool' ? (
-                                        <>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                                            <FontAwesomeIcon icon={faCrosshairs} className="mr-1" />
-                                            Vulnerability Scan
-                                        </span>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
-                                            <FontAwesomeIcon icon={faBug} className="mr-1" />
-                                            Grype Scan
-                                        </span>
-                                        </>
-                                    ) : (
-                                        <>
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">
-                                            <FontAwesomeIcon icon={faFile} className="mr-1" />
-                                            Import SBOM
-                                        </span>
-                                        {(scan.formats || []).map((fmt: string) => (
-                                            <span key={fmt} className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-600 dark:bg-cyan-900/20 dark:text-cyan-400">
-                                                {fmt}
-                                            </span>
-                                        ))}
-                                        </>
-                                    )}
-                                </div>
-
-                                {/* Project / Variant */}
-                                <p className="text-sm font-medium text-gray-800 dark:text-neutral-100 mb-1">
-                                    {scan.project_name
-                                        ? <><span className="text-neutral-500 dark:text-neutral-400">{scan.project_name}</span><span className="mx-1 text-neutral-400">/</span><span>{scan.variant_name ?? scan.variant_id}</span></>
-                                        : <span>{scan.variant_name ?? scan.variant_id}</span>
-                                    }
-                                </p>
-
-                                {/* ===== Current result (top) ===== */}
-                                <div className="mt-3 flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100 mb-1.5">Current result</h4>
-                                        <div className="flex items-baseline gap-x-10 gap-y-1.5 flex-wrap">
-                                            <BigStat count={scan.global_package_count ?? scan.package_count ?? 0} label="packages" />
-                                            <BigStat count={scan.global_vuln_count ?? scan.vuln_count ?? 0} label="unique vulnerabilities" />
-                                            <BigStat count={scan.global_finding_count ?? scan.finding_count ?? 0} label="vulnerability matches" />
-                                            <BigStat count={scan.global_assessment_count ?? scan.assessment_count ?? 0} label="assessments" />
-                                        </div>
-                                    </div>
-                                    <button onClick={() => setOpenGlobalId(scan.id)} className={primaryScanActionClass}>
-                                        View Scan Result
-                                    </button>
-                                </div>
-
-                                {/* ===== Changes since previous scan (skipped only for the very
-                                       first SBOM import, where the diff would simply mirror the
-                                       current result.  Tool scans always have meaningful changes —
-                                       their `is_first` only means "first scan of this source" — so
-                                       they keep showing the section.) ===== */}
-                                {!(scan.is_first && (scan.scan_type || 'sbom') !== 'tool') && (
-                                <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-600">
-                                    <div className="flex items-center justify-between mb-2">
-                                        <h4 className="text-sm font-bold text-neutral-700 dark:text-neutral-100">
-                                            Changes since previous scan
-                                        </h4>
-                                        <button onClick={() => { setOpenDiffId(scan.id); setOpenDiffType(scan.scan_type || 'sbom'); }} className={primaryScanActionClass}>
-                                            View Scan Diff
-                                        </button>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        {(scan.scan_type || 'sbom') === 'tool' ? (
-                                            <>
-                                                <ChangeLine icon={faShieldHalved} label="Unique vulnerabilities">
-                                                    <ChangeStat count={scan.vuln_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.newly_detected_vulns ?? 0} label="new" tone="added" />
-                                                </ChangeLine>
-                                                <ChangeLine icon={faMagnifyingGlass} label="Vulnerability matches">
-                                                    <ChangeStat count={scan.finding_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.newly_detected_findings ?? 0} label="new" tone="added" />
-                                                </ChangeLine>
-                                                <ChangeLine icon={faClipboardCheck} label="Assessments">
-                                                    <ChangeStat count={scan.assessment_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.newly_detected_assessments ?? 0} label="new" tone="added" />
-                                                </ChangeLine>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <ChangeLine icon={faShieldHalved} label="Unique vulnerabilities">
-                                                    <ChangeStat count={scan.vuln_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.vulns_added ?? 0} label="new" tone="added" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.vulns_removed ?? 0} label="no longer present" tone="removed" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.vulns_unchanged ?? 0} label="still present" tone="neutral" />
-                                                </ChangeLine>
-                                                <ChangeLine icon={faMagnifyingGlass} label="Vulnerability matches">
-                                                    <ChangeStat count={scan.finding_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.findings_added ?? 0} label="new" tone="added" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.findings_removed ?? 0} label="no longer present" tone="removed" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.findings_upgraded ?? 0} label="upgraded" tone="upgraded" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.findings_unchanged ?? 0} label="still present" tone="neutral" />
-                                                </ChangeLine>
-                                                <ChangeLine icon={faBox} label="Packages">
-                                                    <ChangeStat count={scan.package_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.packages_added ?? 0} label="new" tone="added" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.packages_removed ?? 0} label="no longer present" tone="removed" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.packages_upgraded ?? 0} label="upgraded" tone="upgraded" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.packages_unchanged ?? 0} label="still present" tone="neutral" />
-                                                </ChangeLine>
-                                                <ChangeLine icon={faClipboardCheck} label="Assessments">
-                                                    <ChangeStat count={scan.assessment_count ?? 0} label="detected" tone="total" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.assessments_added ?? 0} label="new" tone="added" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.assessments_removed ?? 0} label="no longer present" tone="removed" />
-                                                    <Dot />
-                                                    <ChangeStat count={scan.assessments_unchanged ?? 0} label="still present" tone="neutral" />
-                                                </ChangeLine>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-                                )}
-
-
-                                {renderDescription(scan)}
-                            </div>
-                            </div>
-                        </div>
-                        );
-                    })}
-                </div>
+                {timeline.length === 0 ? (
+                    <HistoryEmptyState>No scans match the current filters.</HistoryEmptyState>
+                ) : (
+                    <ol aria-label="Scan timeline" className="mt-5">
+                        {timeline.map((entry, index) => (
+                            <TimelineItem
+                                key={entry.kind === 'run' ? entry.key : entry.scan.id}
+                                marker={markerFor(entry)}
+                                first={index === 0}
+                                last={index === timeline.length - 1}
+                            >
+                                {entry.kind === 'run' ? renderRun(entry) : renderScan(entry.scan)}
+                            </TimelineItem>
+                        ))}
+                    </ol>
+                )}
             </div>
         </>
     );

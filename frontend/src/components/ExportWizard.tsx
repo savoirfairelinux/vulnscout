@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBoxArchive, faDownload, faFileLines, faLayerGroup, faShieldHalved } from "@fortawesome/free-solid-svg-icons";
+import { CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, Loader2, Package, RotateCw } from "lucide-react";
 import type { Project } from "../handlers/project";
 import type { Variant } from "../handlers/variant";
 import { queueExport } from "../handlers/exportQueue";
 import { downloadVulnerabilityHistory, sourceLabel } from "../handlers/vulnerabilityHistory";
 import ModalShell, { ModalActions, ModalButton } from "./ModalShell";
 import type { AgentViewContext } from "../types/agent";
+import { Notice, RadioMark, StepList, StepTrack } from "./ExportParts";
+import {
+    choiceCardClass, emptyStateClass, fieldErrorClass, fieldHintClass, fieldLabelClass, inputClass,
+    secondaryButtonClass, segmentClass, segmentGroupClass, selectClass,
+} from "../helpers/overviewStyles";
+import { checkboxClass, exportCardClass, linkActionClass, stepDescriptionClass, stepHeadingClass } from "../helpers/exportStyles";
 
 export type ExportDocument = {
     id: string;
@@ -47,6 +52,13 @@ const reportCategories = [
     ["built-in", "Built-in reports"],
     ["custom", "Custom reports"],
 ] as const;
+
+const documentCategoryLabel = (category: string[]) => {
+    if (category.includes("sbom")) return "SBOM format";
+    if (category.includes("custom")) return "Custom reports";
+    if (category.includes("built-in")) return "Built-in reports";
+    return category.join(", ");
+};
 
 export default function ExportWizard({ isOpen, embedded = false, historyOnly = false, scopeLoading = false, scopeError,
     onRetryScopeLoad, project, variants, documents, onClose, onAgentContextChange }: Readonly<Props>) {
@@ -274,213 +286,262 @@ export default function ExportWizard({ isOpen, embedded = false, historyOnly = f
         }
     };
 
-    const footer = (
-        <ModalActions align="between">
-            <ModalButton onClick={() => navigateToStep(activeSteps[stepIndex - 1])} disabled={stepIndex === 0 || exporting}>Back</ModalButton>
-            {step === "history" || step === "documents" ? (
-                <ModalButton
-                    variant="primary"
-                    onClick={step === "history" ? launchHistoryExport : launchExport}
-                    disabled={exporting || (step === "history"
-                        ? scopeLoading || !!scopeError || !project || selectedVariantIds.size === 0 || !historyRangeValid
-                        : selected.size === 0)}
-                >
-                    <FontAwesomeIcon icon={faDownload} className="mr-2" aria-hidden="true" />
-                    {exporting ? "Preparing export..." : step === "history" ? "Download history" : "Download export"}
-                </ModalButton>
-            ) : (
-                <ModalButton
-                    variant="primary"
-                    onClick={() => navigateToStep(activeSteps[stepIndex + 1])}
-                    disabled={(step === "scope" && (scopeLoading || !!scopeError || !project || selectedVariantIds.size === 0))
-                        || (step === "type" && exportType === null)}
-                >Next</ModalButton>
-            )}
-        </ModalActions>
+
+    const title = historyOnly ? "Export history" : "Generate export";
+    const stepCounter = `Step ${stepIndex + 1} of ${activeSteps.length}`;
+    const selectedVariantNames = variants.filter(variant => selectedVariantIds.has(variant.id)).map(variant => variant.name);
+    const stepItems = activeSteps.map(currentStep => ({
+        key: currentStep,
+        label: stepLabels[currentStep],
+        detail: currentStep === "scope" ? selectedVariantNames.join(", ") : undefined,
+    }));
+    const isFinalStep = step === "history" || step === "documents";
+
+    const backButton = stepIndex > 0
+        ? <ModalButton onClick={() => navigateToStep(activeSteps[stepIndex - 1])} disabled={exporting}>
+            <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />Back
+        </ModalButton>
+        : null;
+    const forwardButton = isFinalStep ? (
+        <ModalButton
+            variant="primary"
+            onClick={step === "history" ? launchHistoryExport : launchExport}
+            disabled={exporting || (step === "history"
+                ? scopeLoading || !!scopeError || !project || selectedVariantIds.size === 0 || !historyRangeValid
+                : selected.size === 0)}
+        >
+            {exporting
+                ? <Loader2 aria-hidden="true" size={16} strokeWidth={2} className="animate-spin" />
+                : <Download aria-hidden="true" size={16} strokeWidth={2} />}
+            {exporting ? "Preparing export..." : step === "history" ? "Download history" : "Download export"}
+        </ModalButton>
+    ) : (
+        <ModalButton
+            variant="primary"
+            onClick={() => navigateToStep(activeSteps[stepIndex + 1])}
+            disabled={(step === "scope" && (scopeLoading || !!scopeError || !project || selectedVariantIds.size === 0))
+                || (step === "type" && exportType === null)}
+        >Next<ChevronRight aria-hidden="true" size={16} strokeWidth={2} /></ModalButton>
     );
+
+    const body = <>
+        {step === "scope" && <>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className={stepHeadingClass}>Project scope</h3>
+            {scopeLoading ? <p role="status" className="mt-4 flex items-center gap-2 text-[14px] text-neutral-300">
+                <Loader2 aria-hidden="true" size={16} strokeWidth={2} className="animate-spin text-sfl-light" />Loading project and variant scope…
+            </p>
+                : scopeError ? <Notice tone="error" action={onRetryScopeLoad && <button type="button" onClick={onRetryScopeLoad} className={secondaryButtonClass + " h-8 border-white/30"}>
+                    <RotateCw aria-hidden="true" size={14} strokeWidth={2} />Retry loading scope
+                </button>}>{scopeError}</Notice>
+                    : project ? <>
+                <p className={stepDescriptionClass}>Choose the variants to export from <span className="font-semibold text-neutral-50">{project.name}</span>.</p>
+                <div className="mt-4">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <h4 className="text-[13px] font-semibold text-neutral-200">Variants ({selectedVariantIds.size} of {variants.length} selected)</h4>
+                        {variants.length > 1 && <div className="flex gap-1">
+                            <button type="button" onClick={() => setSelectedVariantIds(new Set(variants.map(variant => variant.id)))} className={linkActionClass}>Select all</button>
+                            <button type="button" onClick={() => setSelectedVariantIds(new Set())} className={linkActionClass}>Clear</button>
+                        </div>}
+                    </div>
+                    <div data-testid="export-variant-grid" className="mt-2 grid max-h-56 grid-cols-1 gap-0.5 overflow-y-auto pr-1">
+                        {variants.map(variant => <label key={variant.id} className="flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2 text-[14px] text-neutral-100 transition-colors hover:bg-white/5">
+                            <input type="checkbox" checked={selectedVariantIds.has(variant.id)} onChange={() => toggleVariant(variant.id)} className={checkboxClass} />
+                            <span className="truncate">{variant.name}</span>
+                        </label>)}
+                    </div>
+                    {variants.length === 0 && <p className={`${emptyStateClass} mt-2 py-6`}>This project has no variants.</p>}
+                </div>
+                <p className="mt-4 text-[13px] text-neutral-400">Use the project selector in the navigation bar to export another project.</p>
+            </> : <Notice tone="warning">Select a project from the navigation bar before creating an export.</Notice>}
+        </>}
+
+        {step === "type" && <>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className={stepHeadingClass}>What do you want to export?</h3>
+            <p className={stepDescriptionClass}>Choose one export family and configure its options in the final step.</p>
+            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {([
+                    ["reports", FileText, "Reports", "Built-in and custom reports, combined or generated separately for each variant."],
+                    ["sbom", Package, "SBOM files", "Generated per variant and downloaded together as a ZIP archive."],
+                ] as const).map(([value, Icon, label, description]) => (
+                    <label key={value} className={`${choiceCardClass(exportType === value)} flex-col p-5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-sfl-light`}>
+                        <input type="radio" name="export-type" checked={exportType === value} onChange={() => {
+                            setExportType(value);
+                            if (value === "sbom") setMode("per_variant");
+                            setSelected(new Set());
+                            setEnabledDocuments(new Set());
+                        }} className="sr-only" />
+                        <span className="flex w-full items-start justify-between">
+                            <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-white/10 text-neutral-100"><Icon size={20} strokeWidth={2} /></span>
+                            <RadioMark checked={exportType === value} />
+                        </span>
+                        <span>
+                            <span className="block text-[15px] font-semibold text-neutral-50">{label}</span>
+                            <span className="mt-1.5 block text-[14px] text-neutral-300">{description}</span>
+                        </span>
+                    </label>
+                ))}
+            </div>
+            {exportType === "reports" && <fieldset className="mt-6 rounded-[12px] border border-white/10 px-5 pb-5 pt-1">
+                <legend className="px-2"><h4 className="text-[14px] font-semibold text-neutral-50">Output layout</h4></legend>
+                <p className="text-[13px] text-neutral-300">Choose how project variants are represented in the archive.</p>
+                <div className="mt-3 space-y-3">
+                    {([
+                        ["consolidated", "One combined report per template", "Each selected template generates one report combining data from all selected variants."],
+                        ["per_variant", "One report per variant and template", "Each selected template generates a separate report for every selected variant."],
+                    ] as const).map(([value, label, description]) => (
+                        <label key={value} className="flex cursor-pointer items-start gap-3">
+                            <input type="radio" name="export-mode" checked={mode === value} onChange={() => setMode(value)} className={`${checkboxClass} mt-0.5`} />
+                            <span>
+                                <span className="block text-[14px] font-medium text-neutral-50">{label}</span>
+                                <span className="block text-[13px] text-neutral-300">{description}</span>
+                            </span>
+                        </label>
+                    ))}
+                </div>
+            </fieldset>}
+        </>}
+
+        {step === "history" && <>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className={stepHeadingClass}>Export vulnerability history</h3>
+            <p className={stepDescriptionClass}>Export recorded changes for vulnerabilities in the selected variants&apos; current active scope.</p>
+            <fieldset disabled={exporting} className="mt-4">
+                <legend className="mb-2 text-[14px] font-semibold text-neutral-50">History selection</legend>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {([
+                        ["window", "Time window", "Changes recorded between two dates."],
+                        ["last_refresh", "Latest refresh", "For each vulnerability, the changes from the most recent refresh that updated it."],
+                    ] as const).map(([value, label, description]) => (
+                        <label key={value} className={choiceCardClass(historyMode === value)}>
+                            <input type="radio" name="history-mode" checked={historyMode === value} onChange={() => {
+                                setHistoryMode(value);
+                                if (value === "last_refresh" && !REFRESH_SOURCES.includes(historySource)) setHistorySource("");
+                                setHistoryDownloaded(false);
+                            }} className={`${checkboxClass} mt-0.5`} />
+                            <span>
+                                <span className="block text-[14px] font-semibold text-neutral-50">{label}</span>
+                                <span className="mt-0.5 block text-[13px] text-neutral-300">{description}</span>
+                            </span>
+                        </label>
+                    ))}
+                </div>
+            </fieldset>
+            {historyMode === "window" && <p className={`${fieldHintClass} mt-3`}>Times use your local timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}) and are converted to UTC for export. The start is inclusive; the end is exclusive.</p>}
+            <fieldset disabled={exporting} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {historyMode === "window" && <>
+                    <label className="block">
+                        <span className={fieldLabelClass}>Since (required)</span>
+                        <input type="datetime-local" step="1" required value={historySince} onChange={event => { setHistorySince(event.target.value); setHistoryDownloaded(false); }} className={`${inputClass} [color-scheme:dark]`} />
+                    </label>
+                    <label className="block">
+                        <span className={fieldLabelClass}>Until (optional)</span>
+                        <input type="datetime-local" step="1" value={historyUntil} aria-invalid={historySince && historyUntil && !historyRangeValid ? true : undefined} onChange={event => { setHistoryUntil(event.target.value); setHistoryDownloaded(false); }} className={`${inputClass} [color-scheme:dark]`} />
+                    </label>
+                </>}
+                <label className="block">
+                    <span className={fieldLabelClass}>History format</span>
+                    <select value={historyFormat} onChange={event => { setHistoryFormat(event.target.value === "csv" ? "csv" : "json"); setHistoryDownloaded(false); }} className={selectClass}>
+                        <option value="json">JSON</option>
+                        <option value="csv">CSV</option>
+                    </select>
+                </label>
+                <label className="block">
+                    <span className={fieldLabelClass}>History source</span>
+                    <select value={historySource} onChange={event => { setHistorySource(event.target.value); setHistoryDownloaded(false); }} className={selectClass}>
+                        <option value="">All sources</option>
+                        {(historyMode === "last_refresh" ? REFRESH_SOURCES : HISTORY_SOURCES).map(source =>
+                            <option key={source} value={source}>{sourceLabel(source)}</option>)}
+                    </select>
+                </label>
+            </fieldset>
+            {historyMode === "window" && historySince && historyUntil && !historyRangeValid && <p role="alert" className={fieldErrorClass}>Until must be later than Since.</p>}
+            <p className={`${fieldHintClass} mt-3`}>{historyMode === "window"
+                ? "Leave Until empty to include all recorded changes since the start. An empty export is valid and does not prove a refresh completed successfully. Concurrent operations can contribute changes in the same window."
+                : "Only refreshes that changed a vulnerability are considered; a vulnerability left unchanged by every refresh is omitted."}</p>
+            {error && <Notice tone="error">{error}</Notice>}
+            {historyDownloaded && <p role="status" className="mt-3 flex items-center gap-2 text-[14px] font-medium text-emerald-300">
+                <CheckCircle2 aria-hidden="true" size={16} strokeWidth={2} />History download started.
+            </p>}
+        </>}
+
+        {step === "documents" && <>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className={stepHeadingClass}>Select {exportType === "sbom" ? "SBOM files" : "reports"}</h3>
+            <p className={stepDescriptionClass}>Choose every file to include in the export.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+                {exportType === "reports" && <div className={segmentGroupClass}>
+                    {reportCategories.map(([key, label]) => <button key={key} type="button" aria-pressed={category === key} onClick={() => setCategory(key)} className={segmentClass(category === key)}>{label}</button>)}
+                </div>}
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                    <span className="mr-2 text-[13px] text-neutral-300 tabular-nums">{selected.size} selected</span>
+                    <button type="button" onClick={selectVisible} className={linkActionClass}>Select visible</button>
+                    <button type="button" onClick={clearVisible} className={linkActionClass}>Clear visible</button>
+                </div>
+            </div>
+            <div className={`mt-4 grid grid-cols-1 gap-3 overflow-y-auto pr-1 ${embedded ? "max-h-96" : "max-h-56"}`}>
+                {selectionGroups.map(([name, documentSelections]) => {
+                    const documentEnabled = enabledDocuments.has(name);
+                    const multipleFormats = documentSelections.length > 1;
+                    return <fieldset key={name} className={`rounded-[12px] border px-4 py-3 transition-colors ${documentEnabled ? "border-sfl-light/70 bg-cyan-900/20" : "border-white/10 bg-white/[0.02]"}`}>
+                        <legend className="sr-only">{name}</legend>
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                            <label className="flex cursor-pointer items-center gap-2 text-[14px] text-neutral-100">
+                                <input type="checkbox" checked={documentEnabled} onChange={() => toggleDocument(name, documentSelections)} className={checkboxClass} />
+                                Include
+                            </label>
+                            <div className="min-w-0 flex-1">
+                                <p aria-hidden="true" className="truncate text-[14px] font-semibold text-neutral-50">{name}</p>
+                                <p className="text-[12px] text-neutral-400">{documentCategoryLabel(documentSelections[0].category)}</p>
+                            </div>
+                            <div className={`flex flex-wrap items-center gap-4 ${documentEnabled ? "" : "opacity-50"}`}>
+                                {documentSelections.map(selection => <label key={selection.key} className={`flex items-center gap-1.5 text-[13px] font-medium uppercase text-neutral-200 ${documentEnabled && multipleFormats ? "cursor-pointer" : "cursor-not-allowed"}`}>
+                                    <input type="checkbox" checked={selected.has(selection.key)} disabled={!documentEnabled || !multipleFormats} onChange={() => toggleSelection(selection.key)} className={checkboxClass} />
+                                    {selection.extension}
+                                </label>)}
+                            </div>
+                        </div>
+                    </fieldset>;
+                })}
+                {visibleSelections.length === 0 && <p className={`${emptyStateClass} py-8`}>No documents in this category.</p>}
+            </div>
+            {error && <Notice tone="error">{error}</Notice>}
+        </>}
+    </>;
+
+    if (embedded) {
+        return (
+            <div ref={dialogRef} role="region" aria-labelledby="export-wizard-title" tabIndex={-1} className={`${exportCardClass} text-neutral-100 outline-none`}>
+                <h2 id="export-wizard-title" className="sr-only">{title}</h2>
+                <div className="border-b border-white/10 px-6 py-4">
+                    <StepTrack steps={stepItems} current={stepIndex} />
+                </div>
+                <div className="px-6 py-6">{body}</div>
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-white/10 px-6 py-4">
+                    <div>{backButton}</div>
+                    <p className="text-[13px] text-neutral-400">{stepCounter}</p>
+                    <div className="flex justify-end">{forwardButton}</div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <ModalShell
             isOpen={isOpen}
-            embedded={embedded}
-            compactEmbedded={embedded}
-            title={historyOnly ? "Export history" : "Generate export"}
-            subtitle={`Step ${stepIndex + 1} of ${activeSteps.length}`}
+            title={title}
+            subtitle={stepCounter}
             titleId="export-wizard-title"
             onClose={() => onClose?.()}
             closeLabel="Close export wizard"
-            showCloseButton={!embedded}
             closeDisabled={exporting}
             closeOnEscape={!exporting}
             closeOnBackdrop={!exporting}
             size="large"
             panelRef={dialogRef}
             panelTabIndex={-1}
-            contentClassName={embedded ? "min-h-0 px-6 py-5 md:px-6 md:py-5" : "min-h-80 px-6 py-5 md:px-6 md:py-5"}
-            footer={footer}
-            headerContent={
-                <ol className={`${embedded ? "mt-3" : "mt-4"} grid ${activeSteps.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-3 text-xs`}>
-                    {activeSteps.map((currentStep, index) => (
-                        <li key={currentStep} className={index <= stepIndex ? "text-cyan-300" : "text-neutral-500"}>
-                            <span aria-hidden="true" className="mr-1 font-semibold">{index + 1}.</span>{stepLabels[currentStep]}
-                        </li>
-                    ))}
-                </ol>
-            }
+            contentClassName="min-h-80"
+            footer={<ModalActions align={backButton ? "between" : "end"}>{backButton}{forwardButton}</ModalActions>}
+            headerContent={<StepList steps={stepItems} current={stepIndex} />}
         >
-            {step === "scope" && <>
-                <h3 ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">Project scope</h3>
-                {scopeLoading ? <p role="status" className="mt-4 text-sm text-neutral-300">Loading project and variant scope…</p>
-                    : scopeError ? <div role="alert" className="mt-4 space-y-3 rounded border border-red-700 bg-red-950/40 p-3 text-sm text-red-300">
-                        <p>{scopeError}</p>
-                        {onRetryScopeLoad && <ModalButton onClick={onRetryScopeLoad}>Retry loading scope</ModalButton>}
-                    </div>
-                        : project ? <>
-                    <p className="mt-1 text-sm text-neutral-400">Choose the variants to export from <span className="font-semibold text-white">{project.name}</span>.</p>
-                    <p className="mt-1 text-xs text-neutral-500">Use the project selector in the navigation bar to export another project.</p>
-                    <div className="mt-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
-                        <div className="flex items-center justify-between gap-3">
-                            <h4 className="text-sm font-semibold text-white">Variants ({selectedVariantIds.size} of {variants.length} selected)</h4>
-                            {variants.length > 1 && <div className="flex gap-3 text-xs">
-                                <button type="button" onClick={() => setSelectedVariantIds(new Set(variants.map(variant => variant.id)))} className="rounded border border-cyan-700 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-950/40 hover:text-white">Select all</button>
-                                <button type="button" onClick={() => setSelectedVariantIds(new Set())} className="rounded border border-neutral-600 px-2.5 py-1 font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white">Clear</button>
-                            </div>}
-                        </div>
-                        <div data-testid="export-variant-grid" className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1">
-                            {variants.map(variant => <label key={variant.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors ${selectedVariantIds.has(variant.id) ? "border-cyan-500 bg-cyan-950/40 text-white" : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500"}`}>
-                                <input type="checkbox" checked={selectedVariantIds.has(variant.id)} onChange={() => toggleVariant(variant.id)} className="accent-cyan-500" />
-                                <span className="truncate font-medium">{variant.name}</span>
-                            </label>)}
-                        </div>
-                        {variants.length === 0 && <p className="mt-3 text-sm italic text-neutral-500">This project has no variants.</p>}
-                    </div>
-                </> : <p role="alert" className="mt-4 rounded border border-amber-700/60 bg-amber-950/30 p-3 text-sm text-amber-200">Select a project from the navigation bar before creating an export.</p>}
-            </>}
-
-            {step === "type" && <>
-                <h3 ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">What do you want to export?</h3>
-                <p className="mt-1 text-sm text-neutral-400">Choose one export family and configure its options in the final step.</p>
-                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${exportType === "reports" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-type" checked={exportType === "reports"} onChange={() => { setExportType("reports"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
-                        <FontAwesomeIcon icon={faFileLines} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">Reports</span><span className="mt-1 block text-xs text-gray-300">Built-in and custom reports, combined or generated separately for each variant.</span></span>
-                    </label>
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${exportType === "sbom" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-type" checked={exportType === "sbom"} onChange={() => { setExportType("sbom"); setMode("per_variant"); setSelected(new Set()); setEnabledDocuments(new Set()); }} className="mt-1 accent-cyan-500" />
-                        <FontAwesomeIcon icon={faShieldHalved} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">SBOM files</span><span className="mt-1 block text-xs text-gray-300">Generated per variant and downloaded together as a ZIP archive.</span></span>
-                    </label>
-                </div>
-                {exportType === "reports" && <section className="mt-4 border-t border-neutral-700 pt-4" aria-labelledby="output-layout-heading">
-                    <h4 id="output-layout-heading" className="text-sm font-semibold text-white">Output layout</h4>
-                    <p className="mt-1 text-xs text-neutral-400">Choose how project variants are represented in the archive.</p>
-                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${mode === "consolidated" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-mode" checked={mode === "consolidated"} onChange={() => setMode("consolidated")} className="mt-1 accent-cyan-500" />
-                        <FontAwesomeIcon icon={faLayerGroup} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">One combined report per template</span><span className="mt-1 block text-xs text-zinc-400">Each selected template generates one report combining data from all selected variants.</span></span>
-                    </label>
-                    <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${mode === "per_variant" ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                        <input type="radio" name="export-mode" checked={mode === "per_variant"} onChange={() => setMode("per_variant")} className="mt-1 accent-cyan-500" />
-                        <FontAwesomeIcon icon={faBoxArchive} className="mt-0.5 text-cyan-400" aria-hidden="true" />
-                        <span><span className="block font-medium text-white">One report per variant and template</span><span className="mt-1 block text-xs text-zinc-400">Each selected template generates a separate report for every selected variant.</span></span>
-                    </label>
-                    </div>
-                </section>}
-            </>}
-
-            {step === "history" && <>
-                <h3 ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">Export vulnerability history</h3>
-                <p className="mt-1 text-sm text-neutral-400">Export recorded changes for vulnerabilities in the selected variants&apos; current active scope.</p>
-                <fieldset disabled={exporting} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <legend className="sr-only">History selection</legend>
-                    {([
-                        ["window", "Time window", "Changes recorded between two dates."],
-                        ["last_refresh", "Latest refresh", "For each vulnerability, the changes from the most recent refresh that updated it."],
-                    ] as const).map(([value, label, description]) => (
-                        <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-4 ${historyMode === value ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40 hover:border-slate-500"}`}>
-                            <input type="radio" name="history-mode" checked={historyMode === value} onChange={() => {
-                                setHistoryMode(value);
-                                if (value === "last_refresh" && !REFRESH_SOURCES.includes(historySource)) setHistorySource("");
-                                setHistoryDownloaded(false);
-                            }} className="mt-1 accent-cyan-500" />
-                            <span><span className="block font-medium text-white">{label}</span><span className="mt-1 block text-xs text-gray-300">{description}</span></span>
-                        </label>
-                    ))}
-                </fieldset>
-                {historyMode === "window" && <p className="mt-4 text-xs text-neutral-400">Times use your local timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}) and are converted to UTC for export. The start is inclusive; the end is exclusive.</p>}
-                <fieldset disabled={exporting} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                    {historyMode === "window" && <>
-                    <label className="text-sm text-neutral-300">
-                        <span className="mb-1 block">Since (required)</span>
-                        <input type="datetime-local" step="1" required value={historySince} onChange={event => { setHistorySince(event.target.value); setHistoryDownloaded(false); }} className="w-full rounded-lg border border-neutral-600 bg-neutral-800 px-3 py-2 text-white" />
-                    </label>
-                    <label className="text-sm text-neutral-300">
-                        <span className="mb-1 block">Until (optional)</span>
-                        <input type="datetime-local" step="1" value={historyUntil} onChange={event => { setHistoryUntil(event.target.value); setHistoryDownloaded(false); }} className="w-full rounded-lg border border-neutral-600 bg-neutral-800 px-3 py-2 text-white" />
-                    </label>
-                    </>}
-                    <label className="text-sm text-neutral-300">
-                        <span className="mb-1 block">History format</span>
-                        <select value={historyFormat} onChange={event => { setHistoryFormat(event.target.value === "csv" ? "csv" : "json"); setHistoryDownloaded(false); }} className="w-full rounded-lg border border-neutral-600 bg-neutral-800 px-3 py-2 text-white">
-                            <option value="json">JSON</option>
-                            <option value="csv">CSV</option>
-                        </select>
-                    </label>
-                    <label className="text-sm text-neutral-300">
-                        <span className="mb-1 block">History source</span>
-                        <select value={historySource} onChange={event => { setHistorySource(event.target.value); setHistoryDownloaded(false); }} className="w-full rounded-lg border border-neutral-600 bg-neutral-800 px-3 py-2 text-white">
-                            <option value="">All sources</option>
-                            {(historyMode === "last_refresh" ? REFRESH_SOURCES : HISTORY_SOURCES).map(source =>
-                                <option key={source} value={source}>{sourceLabel(source)}</option>)}
-                        </select>
-                    </label>
-                </fieldset>
-                {historyMode === "window" && historySince && historyUntil && !historyRangeValid && <p role="alert" className="mt-3 text-sm text-red-300">Until must be later than Since.</p>}
-                <p className="mt-3 text-xs text-neutral-400">{historyMode === "window"
-                    ? "Leave Until empty to include all recorded changes since the start. An empty export is valid and does not prove a refresh completed successfully. Concurrent operations can contribute changes in the same window."
-                    : "Only refreshes that changed a vulnerability are considered; a vulnerability left unchanged by every refresh is omitted."}</p>
-                {error && <div role="alert" className="mt-3 rounded border border-red-700 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>}
-                {historyDownloaded && <p role="status" className="mt-3 text-sm text-green-300">History download started.</p>}
-            </>}
-
-            {step === "documents" && <>
-                <div className="flex items-start justify-between gap-4">
-                    <div><h3 ref={stepHeadingRef} tabIndex={-1} className="text-base font-semibold text-white">Select {exportType === "sbom" ? "SBOM files" : "reports"}</h3><p className="mt-1 text-sm text-neutral-400">Choose every file to include in the export.</p></div>
-                    <span className="text-sm font-semibold text-cyan-300">{selected.size} selected</span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-1 border-b border-neutral-700 pb-3">
-                    {exportType === "reports" && reportCategories.map(([key, label]) => <button key={key} type="button" onClick={() => setCategory(key)} className={`rounded px-2.5 py-1 text-xs font-medium ${category === key ? "bg-cyan-800 text-white" : "text-neutral-400 hover:bg-neutral-800 hover:text-white"}`}>{label}</button>)}
-                    <div className="ml-auto flex gap-2">
-                        <button type="button" onClick={selectVisible} className="rounded border border-cyan-700 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-950/40 hover:text-white">Select visible</button>
-                        <button type="button" onClick={clearVisible} className="rounded border border-neutral-600 px-2.5 py-1 text-xs font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white">Clear visible</button>
-                    </div>
-                </div>
-                <div className={`mt-3 grid grid-cols-1 gap-2 overflow-y-auto pr-1 ${embedded ? "max-h-96" : "max-h-56"}`}>
-                    {selectionGroups.map(([name, documentSelections]) => {
-                        const documentEnabled = enabledDocuments.has(name);
-                        return <fieldset key={name} className={`rounded-lg border text-sm ${embedded ? "px-5 py-4" : "px-3 py-2.5"} ${documentEnabled ? "border-cyan-500 bg-cyan-950/40" : "border-slate-600 bg-slate-900/40"}`}>
-                            <legend className="sr-only">{name}</legend>
-                            <div className="flex items-center gap-3">
-                                <FontAwesomeIcon icon={faFileLines} className="w-4 text-neutral-400" aria-hidden="true" />
-                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 font-medium text-white">
-                                    <input type="checkbox" aria-label="Include" checked={documentEnabled} onChange={() => toggleDocument(name, documentSelections)} className="accent-cyan-500" />
-                                    <span aria-hidden="true" className="truncate">{name}</span>
-                                </label>
-                            </div>
-                            <div className={`mt-2 flex flex-wrap items-center gap-4 border-t border-slate-700 pt-2 pl-7 ${documentEnabled ? "" : "opacity-40"}`}>
-                                {documentSelections.map(selection => <label key={selection.key} className={`flex items-center gap-1.5 text-xs font-medium uppercase text-neutral-300 ${documentEnabled && documentSelections.length > 1 ? "cursor-pointer" : "cursor-not-allowed"}`}>
-                                    <input type="checkbox" checked={selected.has(selection.key)} disabled={!documentEnabled || documentSelections.length === 1} onChange={() => toggleSelection(selection.key)} className="accent-cyan-500" />
-                                    {selection.extension}
-                                </label>)}
-                            </div>
-                        </fieldset>;
-                    })}
-                    {visibleSelections.length === 0 && <p className="py-8 text-center text-sm text-neutral-500">No documents in this category.</p>}
-                </div>
-                {error && <div role="alert" className="mt-3 rounded border border-red-700 bg-red-950/40 px-3 py-2 text-sm text-red-300">{error}</div>}
-            </>}
+            {body}
         </ModalShell>
     );
 }

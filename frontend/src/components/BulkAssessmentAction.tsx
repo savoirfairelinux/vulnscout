@@ -6,6 +6,7 @@ import { ACTIONS_PER_REQUEST, agentActionState, enqueueAgentActions, openAgentCh
 import useAgentQueue from '../hooks/useAgentQueue';
 import { agentErrorMessage } from '../handlers/agent';
 import AgentActionButton from './AgentActionButton';
+import { selectionBarButtonClass } from '../helpers/vulnerabilityStyles';
 
 const BULK_SOURCE = 'Vulnerability selection';
 
@@ -104,6 +105,6 @@ export default function BulkAssessmentAction({ vulnerabilities, selectedVulns, c
         disabled={disabled || !selectedVulns.length}
         title="Assess each selected vulnerability with AI in its own conversation"
         preparing={preparing ? 'Preparing AI assessments…' : undefined}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-semibold text-cyan-50 transition-colors hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+        className={selectionBarButtonClass()}
     />;
 }

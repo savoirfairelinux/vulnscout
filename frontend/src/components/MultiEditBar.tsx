@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faXmark, faPenToSquare, faClock } from '@fortawesome/free-solid-svg-icons';
+import { Clock, Loader2, PenLine, X } from 'lucide-react';
 import type { Vulnerability } from "../handlers/vulnerabilities";
 import StatusEditor from "./StatusEditor";
 import type { PostAssessment } from './StatusEditor';
@@ -10,6 +9,8 @@ import { asAssessment, Assessment } from "../handlers/assessments";
 import { patchEffort } from "../handlers/vulnerabilities";
 import Variants from '../handlers/variant';
 import BulkAssessmentAction from './BulkAssessmentAction';
+import { Badge } from './HistoryWidgets';
+import { selectionBarButtonClass } from '../helpers/vulnerabilityStyles';
 
 type Props = {
     vulnerabilities: Vulnerability[];
@@ -28,6 +29,8 @@ type Props = {
     variantIds?: string[];
     multiOperation?: string;
 };
+
+const PANEL_CLASS = 'absolute left-0 top-0 z-50 w-full max-w-4xl rounded-[14px] border border-white/10 bg-neutral-900 p-5 text-neutral-100 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.7)]';
 
 function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssessment, patchVuln, triggerBanner, hideBanner, projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation} : Readonly<Props>) {
 
@@ -239,130 +242,111 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
 
         {isLoading && (
             <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40">
-                <div className="flex flex-col items-center gap-3 text-white">
-                    <div className="w-10 h-10 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
-                    <span className="text-sm font-semibold">{loadingLabel}</span>
+                <div role="status" className="flex flex-col items-center gap-3 text-white">
+                    <Loader2 aria-hidden="true" size={36} className="animate-spin text-sfl-light" />
+                    <span className="text-[14px] font-semibold">{loadingLabel}</span>
                 </div>
             </div>
         )}
 
         <div className="relative mb-4 z-40 w-full">
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-cyan-600/40 bg-gradient-to-r from-cyan-800 via-sky-800 to-sky-900 px-3 py-2 shadow-lg ring-1 ring-black/10">
-
-                {/* Selection summary */}
-                <div className="flex items-center gap-2 pr-3 mr-1 border-r border-white/15">
+            <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-cyan-500/30 bg-gradient-to-r from-cyan-800 via-sky-800 to-sky-900 px-3 py-2.5 text-white shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+                <div className="mr-1 flex items-center gap-2.5">
                     <span className={[
-                        "inline-flex items-center justify-center min-w-[1.75rem] h-7 px-2 rounded-full text-sm font-bold transition-colors",
+                        "inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-[14px] font-bold tabular-nums transition-colors",
                         hasSelection ? "bg-cyan-400 text-cyan-950" : "bg-white/15 text-white/70"
                     ].join(' ')} data-testid="selected-vulns-count">
                         {selectedVulns.length}
                     </span>
-                    <span className="text-sm font-medium text-cyan-50 whitespace-nowrap">
+                    <span className="whitespace-nowrap text-[14px] font-medium text-cyan-50">
                         Selected vulnerabilities
                     </span>
                 </div>
 
-                {/* Reset selection */}
-                <button
-                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-white bg-white/10 hover:bg-white/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white/10"
-                    disabled={!hasSelection}
-                    onClick={() => { hideBanner(); resetVulns(); }}
-                >
-                    <FontAwesomeIcon icon={faXmark} />
-                    Reset selection
-                </button>
+                {/* Phones collapse the idle bar to its count so it doesn't take half the screen. */}
+                <div className={hasSelection ? "contents" : "contents max-sm:hidden"}>
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass()}
+                        disabled={!hasSelection}
+                        onClick={() => { hideBanner(); resetVulns(); }}
+                    >
+                        <X aria-hidden="true" size={16} />
+                        Reset selection
+                    </button>
 
-                <div className="w-px h-6 bg-white/15 mx-1"></div>
+                    <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/15" />
 
-                <BulkAssessmentAction
-                    key={JSON.stringify([projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation])}
-                    vulnerabilities={vulnerabilities}
-                    selectedVulns={selectedVulns}
-                    context={{ page: 'vulnerabilities', projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation }}
-                    disabled={isLoading}
-                    onPrepare={() => { hideBanner(); setPanelOpened(0); }}
-                    onError={message => triggerBanner(message, 'error')}
-                />
-
-                {/* Change status */}
-                <button
-                    className={[
-                        "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed",
-                        panelOpened === 1
-                            ? "border-cyan-300/80 bg-cyan-300 text-cyan-950 shadow-sm shadow-cyan-950/20 hover:bg-cyan-200"
-                            : "border-white/20 text-cyan-50 bg-white/10 hover:bg-white/20 hover:border-white/35 disabled:hover:bg-white/10"
-                    ].join(' ')}
-                    disabled={!hasSelection}
-                    aria-pressed={panelOpened === 1}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 1 ? 0 : 1); }}
-                >
-                    <FontAwesomeIcon icon={faPenToSquare} />
-                    Change status
-                </button>
-
-                {/* Change estimated time */}
-                <button
-                    className={[
-                        "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed",
-                        panelOpened === 2
-                            ? "border-cyan-300/80 bg-cyan-300 text-cyan-950 shadow-sm shadow-cyan-950/20 hover:bg-cyan-200"
-                            : "border-white/20 text-cyan-50 bg-white/10 hover:bg-white/20 hover:border-white/35 disabled:hover:bg-white/10"
-                    ].join(' ')}
-                    disabled={!hasSelection}
-                    aria-pressed={panelOpened === 2}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 2 ? 0 : 2); }}
-                >
-                    <FontAwesomeIcon icon={faClock} />
-                    Change time estimate
-                </button>
-                    </div>
-                </div>
-
-            <div className="relative z-50 w-full">
-                <div className={[
-                    'absolute left-0 top-0 mt-1 z-50 w-full max-w-4xl rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-3',
-                    panelOpened == 1 ? 'block' : 'hidden'
-                ].join(' ')} data-testid="multi-edit-status-panel">
-                    <StatusEditor
-                        onAddAssessment={(data) => addAssessment(data)}
-                        progressBar={undefined}
-                        defaultStatus={uniformStatus}
+                    <BulkAssessmentAction
+                        key={JSON.stringify([projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation])}
+                        vulnerabilities={vulnerabilities}
+                        selectedVulns={selectedVulns}
+                        context={{ page: 'vulnerabilities', projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation }}
+                        disabled={isLoading}
+                        onPrepare={() => { hideBanner(); setPanelOpened(0); }}
+                        onError={message => triggerBanner(message, 'error')}
                     />
-                    {(isAllVariantsMode || affectedVariantNames.length > 0) && (
-                        <div className="mt-3 pt-3 border-t border-slate-500">
-                            {isAllVariantsMode ? (
-                                <p className="text-sm font-medium text-gray-300">
-                                    Will be applied to all possible variants on each CVE
-                                </p>
-                            ) : (
-                                <>
-                                    <p className="text-sm font-medium text-gray-300 mb-1">
-                                        Will be applied to variant{affectedVariantNames.length > 1 ? 's' : ''}:
-                                    </p>
-                                    <div className="flex flex-wrap gap-1">
-                                        {affectedVariantNames.map(name => (
-                                            <span key={name} className="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">
-                                                {name}
-                                            </span>
-                                        ))}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
-                </div>
 
-                <div className={[
-                    'absolute left-0 top-0 mt-1 z-50 w-full max-w-4xl rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-3',
-                    panelOpened == 2 ? 'block' : 'hidden'
-                ].join(' ')} data-testid="multi-edit-time-panel">
-                    <TimeEstimateEditor
-                        onSaveTimeEstimation={(data) => saveTimeEstimation(data)}
-                        progressBar={undefined}
-                        actualEstimate={{optimistic: '', likely: '', pessimistic: ''}}
-                    />
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass(panelOpened === 1)}
+                        disabled={!hasSelection}
+                        aria-pressed={panelOpened === 1}
+                        onClick={() => { hideBanner(); setPanelOpened(panelOpened == 1 ? 0 : 1); }}
+                    >
+                        <PenLine aria-hidden="true" size={16} />
+                        Change status
+                    </button>
+
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass(panelOpened === 2)}
+                        disabled={!hasSelection}
+                        aria-pressed={panelOpened === 2}
+                        onClick={() => { hideBanner(); setPanelOpened(panelOpened == 2 ? 0 : 2); }}
+                    >
+                        <Clock aria-hidden="true" size={16} />
+                        Change time estimate
+                    </button>
                 </div>
             </div>
+        </div>
+
+        <div className="relative z-50 w-full">
+            <div className={[
+                PANEL_CLASS,
+                panelOpened == 1 ? 'block' : 'hidden'
+            ].join(' ')} data-testid="multi-edit-status-panel">
+                <StatusEditor
+                    onAddAssessment={(data) => addAssessment(data)}
+                    progressBar={undefined}
+                    defaultStatus={uniformStatus}
+                />
+                {(isAllVariantsMode || affectedVariantNames.length > 0) && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-[13px] text-neutral-300">
+                        {isAllVariantsMode ? (
+                            <p>Will be applied to all possible variants on each CVE</p>
+                        ) : (
+                            <>
+                                <p>Will be applied to variant{affectedVariantNames.length > 1 ? 's' : ''}:</p>
+                                {affectedVariantNames.map(name => <Badge key={name}>{name}</Badge>)}
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            <div className={[
+                PANEL_CLASS,
+                panelOpened == 2 ? 'block' : 'hidden'
+            ].join(' ')} data-testid="multi-edit-time-panel">
+                <TimeEstimateEditor
+                    onSaveTimeEstimation={(data) => saveTimeEstimation(data)}
+                    progressBar={undefined}
+                    actualEstimate={{optimistic: '', likely: '', pessimistic: ''}}
+                />
+            </div>
+        </div>
     </>);
 }
 

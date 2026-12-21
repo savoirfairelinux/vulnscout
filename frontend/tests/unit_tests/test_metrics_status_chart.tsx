@@ -40,11 +40,6 @@ jest.mock('react-chartjs-2', () => ({
     Bar:  () => <div data-testid="bar-chart" />,
 }));
 
-jest.mock('../../src/components/TableGeneric', () => ({
-    __esModule: true,
-    default: () => <table data-testid="mock-table" />,
-}));
-
 jest.mock('../../src/components/VulnModal', () => ({
     __esModule: true,
     default: () => <div data-testid="vuln-modal" />,
@@ -154,7 +149,7 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
     test('counts a single-status vulnerability once', async () => {
         const vuln = makeVuln('CVE-1', { 'Exploitable': 1 });
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Status')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
         // [Not affected, Fixed, Pending Assessment, Exploitable]
         expect(getStatusChartData()).toEqual([0, 0, 0, 1]);
     });
@@ -163,7 +158,7 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
         // Same status across 3 variants must count once, not 3 times.
         const vuln = makeVuln('CVE-2', { 'Exploitable': 3 });
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Status')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
         expect(getStatusChartData()).toEqual([0, 0, 0, 1]);
     });
 
@@ -172,7 +167,7 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
         // once in Exploitable AND once in Pending Assessment.
         const vuln = makeVuln('CVE-3', { 'Exploitable': 1, 'Pending Assessment': 2 });
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[vuln]} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Status')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
         expect(getStatusChartData()).toEqual([0, 0, 1, 1]);
     });
 
@@ -184,12 +179,32 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
             makeVuln('CVE-D', { 'Exploitable': 1, 'Fixed': 1 }),
         ];
         render(<Metrics {...DEFAULT_PROPS} vulnerabilities={vulns} />);
-        await waitFor(() => expect(screen.getByText('Vulnerabilities by Status')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
         // Not affected: CVE-A → 1
         // Fixed: CVE-B + CVE-D → 2
         // Pending Assessment: CVE-C → 1
         // Exploitable: CVE-D → 1
         expect(getStatusChartData()).toEqual([1, 2, 1, 1]);
+    });
+
+    test('shows the resolved share of vulnerabilities in the status donut', async () => {
+        const vulns = [
+            makeVuln('CVE-NA', { 'Not affected': 1 }),
+            makeVuln('CVE-FX', { 'Fixed': 1 }),
+            makeVuln('CVE-PD', { 'Pending Assessment': 1 }),
+            makeVuln('CVE-EX', { 'Exploitable': 1, 'Fixed': 1 }),
+        ];
+        render(<Metrics {...DEFAULT_PROPS} vulnerabilities={vulns} />);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
+        expect(screen.getByText('50%')).toBeInTheDocument();
+        expect(screen.getByText('Resolved')).toBeInTheDocument();
+    });
+
+    test('explains how the resolved share is computed in the donut title', async () => {
+        render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[makeVuln('CVE-1', { 'Fixed': 1 })]} />);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
+        expect(screen.getByText('Resolved').closest('[title]')).toHaveAttribute('title',
+            'Resolved: share of vulnerabilities whose assessments are all Fixed or Not affected. Vulnerabilities without any assessment are counted as resolved too.');
     });
 
     test('charts historical-only findings once per CVE without replacing other targets’ statuses', async () => {
@@ -237,6 +252,7 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
         fireEvent.change(screen.getByRole('combobox', { name: 'Assessment trend interval' }), { target: { value: '24_hours' } });
         expect(trend()[0]).toBe(3);
         expect(trend().at(-1)).toBe(2);
+        expect(screen.getByText('Down').parentElement).toHaveTextContent('▼Down1 in 24 hours');
         const url = new URL(String(jest.mocked(fetch).mock.calls[0][0]));
         expect(Object.fromEntries(url.searchParams)).toEqual({
             project_id: 'proj-1', variant_id: 'base', compare_variant_id: 'target', operation: 'intersection',

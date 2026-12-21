@@ -528,8 +528,7 @@ describe('ScanHistory selected variant scope', () => {
         expect(screen.getByText('Exploitable')).toBeInTheDocument();
         expect(screen.queryByText('Active assessments')).not.toBeInTheDocument();
         expect(resultModal.querySelectorAll('input[type="text"]')).toHaveLength(1);
-        expect(resultModal.querySelector('.overflow-auto.max-h-\\[70vh\\]')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
         expect(screen.queryByText('Scan Result — Active Items')).not.toBeInTheDocument();
     });
 
@@ -539,20 +538,36 @@ describe('ScanHistory selected variant scope', () => {
 
         fireEvent.click(await screen.findByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByTestId('scan-diff-modal-backdrop')).toBeInTheDocument();
-        expect(screen.getByText('Added packages (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'Added packages 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Removed packages 1'})).not.toBeInTheDocument();
+        const packageGroups = screen.getByRole('group', {name: 'Package changes'});
+        expect(within(packageGroups).getByRole('button', {name: 'Added 1'})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(within(packageGroups).getByRole('button', {name: 'Upgraded 1'}));
+        expect(within(packageGroups).getByRole('button', {name: 'Upgraded 1'})).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('heading', {name: 'Upgraded packages 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Added packages 1'})).not.toBeInTheDocument();
+
         fireEvent.click(screen.getByRole('button', {name: /Findings/}));
-        expect(screen.getByText('Findings on upgraded packages (1)')).toBeInTheDocument();
+        // The sub-tab resets to the first non-empty group when the top tab changes.
+        expect(screen.getByRole('heading', {name: 'Added findings 1'})).toBeInTheDocument();
+        const findingGroups = screen.getByRole('group', {name: 'Finding changes'});
+        fireEvent.click(within(findingGroups).getByRole('button', {name: 'Upgraded 1'}));
+        expect(screen.getByRole('heading', {name: 'Findings on upgraded packages 1'})).toBeInTheDocument();
         const diffModal = screen.getByTestId('scan-diff-modal-backdrop');
         const filters = diffModal.querySelectorAll<HTMLInputElement>('input[type="text"]');
-        expect(filters.length).toBeGreaterThan(0);
+        expect(filters).toHaveLength(1);
         expect(filters[0]).toHaveAttribute('placeholder', 'Filter…');
         fireEvent.change(filters[0], {target: {value: 'does-not-match'}});
         fireEvent.change(filters[0], {target: {value: ''}});
         fireEvent.click(screen.getByRole('button', {name: /Vulnerabilities/}));
-        expect(screen.getByText('Removed vulnerabilities (1)')).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('group', {name: 'Vulnerability changes'})).getByRole('button', {name: 'Removed 1'}));
+        expect(screen.getByRole('heading', {name: 'Removed vulnerabilities 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'New vulnerabilities 1'})).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /Assessments/}));
-        expect(screen.getByText('Removed assessments (1)')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(within(screen.getByRole('group', {name: 'Assessment changes'})).getByRole('button', {name: 'Removed 1'}));
+        expect(screen.getByRole('heading', {name: 'Removed assessments 1'})).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
+        expect(screen.queryByTestId('scan-diff-modal-backdrop')).not.toBeInTheDocument();
     });
 
     test('shows SBOM assessment removals when no assessments remain active', async () => {
@@ -567,11 +582,28 @@ describe('ScanHistory selected variant scope', () => {
         render(<ScanHistory projectId="project" variantIds={['v1']} />);
 
         const scanCard = (await screen.findByText('Import SBOM')).closest('.group\\/card') as HTMLElement;
-        const assessmentRow = within(scanCard).getByText('Assessments:').parentElement?.parentElement;
+        const assessmentRow = within(scanCard).getByText('Assessments').parentElement;
         expect(assessmentRow).toHaveTextContent('0 detected');
         expect(assessmentRow).toHaveTextContent('0 new');
         expect(assessmentRow).toHaveTextContent('2 no longer present');
         expect(assessmentRow).toHaveTextContent('0 still present');
+    });
+
+    test('lists only changed lines and says so when a scan found nothing new', async () => {
+        mockList.mockResolvedValue([
+            {...scan('sbom-scan', 'v1'), is_first: false, packages_added: 2, packages_unchanged: 5},
+            {
+                ...scan('quiet-tool', 'v1'), scan_type: 'tool', scan_source: 'osv', is_first: false,
+                newly_detected_vulns: 0, newly_detected_findings: 0, newly_detected_assessments: 0,
+            },
+        ]);
+        render(<ScanHistory projectId="project" variantIds={['v1']} />);
+
+        const sbomCard = (await screen.findByText('Import SBOM')).closest('.group\\/card') as HTMLElement;
+        expect(within(sbomCard).getByText('Packages').parentElement).toHaveTextContent('2 new');
+        expect(within(sbomCard).queryByText('Vulnerability matches')).not.toBeInTheDocument();
+        const toolCard = screen.getByText('OSV Scan').closest('.group\\/card') as HTMLElement;
+        expect(within(toolCard).getByText('No new findings discovered.')).toBeInTheDocument();
     });
 
     test('renders tool scan and detail error branches', async () => {
@@ -585,12 +617,17 @@ describe('ScanHistory selected variant scope', () => {
 
         fireEvent.click(await screen.findByRole('button', {name: 'View Scan Result'}));
         expect(await screen.findByText('Failed to load scan result.')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
 
         fireEvent.click(screen.getByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByText('Tool scan diff details')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'All findings 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('group', {name: 'Finding changes'})).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /New Discovered/}));
-        expect(screen.getByText('New findings discovered (1)')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'New findings discovered 1'})).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('group', {name: 'New discoveries'})).getByRole('button', {name: 'New vulnerabilities 1'}));
+        expect(screen.getByRole('heading', {name: 'New vulnerabilities discovered 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'New findings discovered 1'})).not.toBeInTheDocument();
     });
 
     test('exercises simple timeline, wizard, description, delete, and import controls', async () => {
@@ -733,19 +770,20 @@ describe('ScanHistory selected variant scope', () => {
             expect(await screen.findByText(/Scan run · 2 scanners/)).toBeInTheDocument();
             expect(screen.getAllByText(/Scan run · /)).toHaveLength(1);
             const runCard = screen.getByText(/Scan run · 2 scanners/).closest('.group\\/card') as HTMLElement;
-            expect(within(runCard).getByText('Grype', {exact: true})).toBeInTheDocument();
-            expect(within(runCard).getByText('NVD CPE', {exact: true})).toBeInTheDocument();
+            expect(within(runCard).getByText('Grype Scan')).toBeInTheDocument();
+            expect(within(runCard).getByText('NVD CPE Scan')).toBeInTheDocument();
             const actionButtons = within(runCard).getAllByRole('button').filter(button =>
                 ['View Scan Result', 'View Scan Diff'].includes(button.textContent?.trim() ?? '')
             );
             expect(actionButtons).toHaveLength(2);
-            actionButtons.forEach(button => {
-                expect(button).toHaveClass('bg-cyan-700', 'min-h-10', 'min-w-36');
-            });
+            actionButtons.forEach(button => expect(button).toHaveClass('h-9'));
+            expect(within(runCard).getByRole('button', {name: 'View Scan Result'})).toHaveClass('bg-cyan-800');
             expect(within(runCard).getByText('Changes since previous scan').parentElement)
                 .toContainElement(within(runCard).getByRole('button', {name: 'View Scan Diff'}));
             expect(screen.getByText('OSV Scan')).toBeInTheDocument();
-            expect(screen.queryByText('Grype Scan')).not.toBeInTheDocument();
+            // Grouped steps are only shown inside the run card, never as their own cards.
+            expect(screen.getAllByText('Grype Scan')).toHaveLength(1);
+            expect(screen.getAllByText('NVD CPE Scan')).toHaveLength(1);
             ['99', '21', '17', '22', '18', '23', '19'].forEach(count =>
                 expect(screen.getByText(count)).toBeInTheDocument());
             fireEvent.click(within(runCard).getByRole('button', {name: 'View Scan Diff'}));
@@ -762,7 +800,7 @@ describe('ScanHistory selected variant scope', () => {
             expect(assessmentRows).toHaveLength(3);
             expect(within(assessmentRows[1]).getByText('Grype, NVD CPE')).toBeInTheDocument();
             expect(within(assessmentRows[2]).getByText('Grype')).toBeInTheDocument();
-            fireEvent.click(await screen.findByRole('button', {name: 'Close'}));
+            fireEvent.click(await screen.findByRole('button', {name: 'Close modal'}));
 
             fireEvent.click(within(runCard).getByRole('button', {name: 'View Scan Result'}));
             await waitFor(() => expect(mockGetGlobalResult).toHaveBeenCalledWith('nvd-step'));

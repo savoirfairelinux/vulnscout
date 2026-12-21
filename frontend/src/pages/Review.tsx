@@ -8,8 +8,11 @@ import type { Vulnerability } from "../handlers/vulnerabilities";
 import { asVulnerability } from "../handlers/vulnerabilities";
 import VulnModal from "../components/VulnModal";
 import FilterOption from "../components/FilterOption";
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleQuestion, faCircleInfo, faFileExport, faFileImport, faPenToSquare, faTrash, faBook, faCheck, faXmark, faCopy, faTriangleExclamation, faRobot } from '@fortawesome/free-solid-svg-icons';
+import { faRobot } from '@fortawesome/free-solid-svg-icons';
+import { AlertTriangle, BookOpen, Check, CircleHelp, Copy, Download, Eye, Keyboard, Pencil, Trash2, Upload, X } from 'lucide-react';
+import { aiContentClass, dangerOutlineButtonClass, iconButtonClass, importExportButtonClass, primaryButtonClass, tabListClass } from '../helpers/overviewStyles';
+import { emptyCellClass, filterSelectClass, resetFiltersButtonClass, reviewCheckboxClass, rowApproveButtonClass, rowEditButtonClass, rowRejectButtonClass, vulnIdCellClass } from '../helpers/reviewStyles';
+import { ReviewEmptyState, ReviewSearchField, ReviewSpinner, ReviewTabButton, StatusPill } from '../components/ReviewParts';
 import { detectReviewExportFormat, downloadJson, sanitizeFilename, formatTimestampForFilename } from '../helpers/exportJson';
 import AssessmentReviews, { verdictOf, describeReviewSummary } from "../handlers/assessmentReviews";
 import type { AssessmentReview, ReviewVerdict } from "../handlers/assessmentReviews";
@@ -23,10 +26,10 @@ import MessageBanner from '../components/MessageBanner';
 import Variants from '../handlers/variant';
 import Packages from '../handlers/packages';
 import { useDocUrl } from '../helpers/useDocUrl';
-import { splitPkgId, extractSupplierName } from '../helpers/pkgId';
+import { splitPkgId, extractSupplierName, formatPkgId } from '../helpers/pkgId';
 import ReviewTransferModal from '../components/ReviewTransferModal';
-import ExplicitSearchInput from '../components/ExplicitSearchInput';
-import ModalShell from '../components/ModalShell';
+import ModalShell, { ModalActions, ModalButton } from '../components/ModalShell';
+import AssessmentSummary from '../components/AssessmentSummary';
 import useDismissablePopover from '../hooks/useDismissablePopover';
 import PopoverSurface from '../components/PopoverSurface';
 import { type AgentAction, type AgentViewContext } from '../types/agent';
@@ -158,6 +161,28 @@ const rowAiReviewLabels = (row: ReviewRow, reviews: Record<string, AssessmentRev
     )]));
 };
 
+/** A row's AI review verdict per target, and how many targets got each. */
+function rowReviewSummary(row: ReviewRow, reviews: Record<string, AssessmentReview[]>) {
+    const rowReviews = reviews[row.id] ?? [];
+    const targets = row.targets.length > 0
+        ? row.targets
+        : [{ variant_id: null, package: "" }];
+    const verdicts = targets.map(t => verdictOf(
+        rowReviews.find(r => r.variant_id === t.variant_id && r.package === t.package)
+    ));
+    const count = (v: ReviewVerdict) => verdicts.filter(x => x === v).length;
+    return {
+        verdicts,
+        summary: {
+            total: verdicts.length,
+            reviewed: verdicts.filter(v => v !== "none").length,
+            agrees: count("agrees"),
+            differs: count("differs"),
+            stale: count("stale"),
+        },
+    };
+}
+
 /** Copies a row's assessment id. The confirmation swaps the icon for a
  *  checkmark in place rather than adding a label, so the button keeps its width
  *  and never pushes the neighbouring actions onto a second row. */
@@ -172,17 +197,34 @@ function CopyIdButton({ row, copiedKey, onCopy }: {
         <>
             <button
                 type="button"
-                onClick={() => onCopy(row)}
-                className={`transition-colors ${copied ? 'text-green-400' : 'text-gray-400 hover:text-gray-200'}`}
+                onClick={event => {
+                    event.stopPropagation();
+                    onCopy(row);
+                }}
+                className={`${iconButtonClass} shrink-0 ${copied ? '!text-emerald-400' : ''}`}
                 title={label}
                 aria-label={label}
             >
-                <FontAwesomeIcon icon={copied ? faCheck : faCopy} className="w-4 h-4" />
+                {copied ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}
             </button>
             {copied && (
                 <span role="status" className="sr-only">Copied</span>
             )}
         </>
+    );
+}
+
+function ViewAssessmentButton({ onClick }: Readonly<{ onClick: () => void }>) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={iconButtonClass}
+            title="View assessment"
+            aria-label="View assessment"
+        >
+            <Eye aria-hidden="true" size={16} />
+        </button>
     );
 }
 
@@ -197,6 +239,7 @@ function createSelectionColumn<DataType>() {
             <div className="flex items-center justify-center h-full">
                 <input
                     type="checkbox"
+                    className={reviewCheckboxClass}
                     title={row.getIsSelected() ? "Unselect" : "Select"}
                     checked={row.getIsSelected()}
                     disabled={!row.getCanSelect()}
@@ -208,6 +251,7 @@ function createSelectionColumn<DataType>() {
             <div className="flex items-center justify-center h-full">
                 <input
                     type="checkbox"
+                    className={reviewCheckboxClass}
                     ref={element => {
                         if (element) element.indeterminate = table.getIsSomePageRowsSelected();
                     }}
@@ -282,6 +326,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         (ReviewEditSubmission & { kind: 'delete' | 'share-notes' }) | null
     >(null);
     const [aiEditingRow, setAiEditingRow] = useState<ReviewRow | null>(null);
+    const [viewing, setViewing] = useState<{ id: string; kind: 'assessment' | 'ai' } | null>(null);
     const [aiEditHasChanges, setAiEditHasChanges] = useState(false);
     const [aiEditSaving, setAiEditSaving] = useState(false);
     const [aiEditError, setAiEditError] = useState<string | null>(null);
@@ -529,6 +574,20 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
     }, [variantId, projectId, listScope, beginListRequest]);
 
     const applySearch = () => setSearch(draftSearch.trim());
+
+    const openAssessmentView = useCallback((row: ReviewRow, kind: 'assessment' | 'ai') => {
+        setViewing({ id: row.id, kind });
+    }, []);
+
+    // Look the viewed row up in the live lists so a background refresh never
+    // leaves the view showing stale text.
+    const viewingRow = viewing
+        ? (viewing.kind === 'ai' ? aiAssessments : assessments).find(row => row.id === viewing.id)
+        : undefined;
+    const viewedRowGone = viewing !== null && viewingRow === undefined;
+    useEffect(() => {
+        if (viewedRowGone) setViewing(null);
+    }, [viewedRowGone]);
 
     const openAssessmentEditor = (row: ReviewRow) => {
         setEditHasUnsavedChanges(false);
@@ -972,6 +1031,13 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         setAiEditingRow(row);
     }, []);
 
+    const editViewedAssessment = () => {
+        if (!viewing || !viewingRow) return;
+        setViewing(null);
+        if (viewing.kind === 'ai') openAiAssessmentEditor(viewingRow);
+        else openAssessmentEditor(viewingRow);
+    };
+
     const closeAiAssessmentEditor = useCallback(() => {
         if (aiEditSaving) return;
         setAiEditError(null);
@@ -1256,28 +1322,31 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         createSelectionColumn<ReviewRow>(),
         columnHelper.accessor("vuln_id", {
             id: 'id',
-            header: () => <div className="flex items-center justify-center">Vulnerability</div>,
-            size: 130,
+            header: "Vulnerability",
+            size: 190,
             cell: info => (
-                <div
-                    className="flex items-center justify-center w-full h-full text-center cursor-pointer hover:bg-slate-700 hover:text-blue-300 transition-colors p-4"
-                    onClick={() => handleVulnClickWithNav(info.getValue())}
-                    title="Click to view details"
-                >
-                    <span className="font-mono text-sm">{info.getValue()}</span>
+                <div className="flex h-full w-full items-center gap-1 px-4 py-[14px]">
+                    <span
+                        className={vulnIdCellClass}
+                        onClick={() => handleVulnClickWithNav(info.getValue())}
+                        title="Click to view details"
+                    >
+                        {info.getValue()}
+                    </span>
+                    <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
                 </div>
             ),
         }),
         columnHelper.accessor("packages", {
-            header: () => <div className="flex items-center justify-center">SBOM Affected</div>,
+            header: "SBOM Affected",
             size: 170,
             cell: info => {
                 const pkgs = info.getValue();
-                if (!pkgs || pkgs.length === 0) return <div className="flex items-center justify-center h-full"><span className="text-gray-500 italic">—</span></div>;
+                if (!pkgs || pkgs.length === 0) return <span className={emptyCellClass}>—</span>;
                 return (
-                    <div className="flex flex-wrap gap-1 items-center justify-center h-full">
+                    <div className="flex flex-col gap-0.5">
                         {pkgs.map(p => (
-                            <span key={p} className="bg-gray-600 text-gray-200 text-xs px-1.5 py-0.5 rounded font-mono">
+                            <span key={p} className="text-[14px] text-neutral-100">
                                 {splitPkgId(p).nameVersion}
                             </span>
                         ))}
@@ -1287,18 +1356,18 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         }),
         columnHelper.display({
             id: 'supplier',
-            header: () => <div className="flex items-center justify-center">Supplier</div>,
+            header: "Supplier",
             size: 160,
             cell: info => {
                 const pkgs = info.row.original.packages;
                 const suppliers = [...new Set(
                     pkgs.map(p => extractSupplierName(splitPkgId(p).supplier)).filter(s => s !== '')
                 )];
-                if (suppliers.length === 0) return <div className="flex items-center justify-center h-full text-neutral-500">—</div>;
+                if (suppliers.length === 0) return <span className={emptyCellClass}>—</span>;
                 return (
-                    <div className="flex flex-wrap gap-1 items-center justify-center h-full">
+                    <div className="flex flex-col gap-0.5">
                         {suppliers.map(s => (
-                            <span key={s} className="bg-gray-600 text-gray-200 text-xs px-1.5 py-0.5 rounded">
+                            <span key={s} className="text-[14px] text-neutral-100">
                                 {s}
                             </span>
                         ))}
@@ -1309,14 +1378,14 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         }),
         columnHelper.accessor("variant_ids", {
             id: 'variant_id',
-            header: () => <div className="flex items-center justify-center">Variants</div>,
-            size: 120,
+            header: "Variants",
+            size: 140,
             cell: info => {
                 const row = info.row.original;
                 const vids = row.variant_ids;
-                if (vids.length === 0) return <div className="flex items-center justify-center h-full"><span className="text-gray-500 italic">—</span></div>;
+                if (vids.length === 0) return <span className={emptyCellClass}>—</span>;
                 return (
-                    <div className="flex flex-wrap gap-1 items-center justify-center h-full">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1">
                         {vids.map(vid => {
                             const name = variantNames[vid] ?? vid.slice(0, 8);
                             const variantTargets = row.targets.filter(t => t.variant_id === vid);
@@ -1325,11 +1394,11 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                             return (
                                 <span
                                     key={vid}
-                                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${isOutdated ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'}`}
-                                    title={isOutdated ? 'Assessed findings are missing from this variant’s current evidence' : undefined}
+                                    className={`inline-flex min-w-0 max-w-full items-center truncate rounded-full px-2.5 py-0.5 text-[13px] font-medium ${isOutdated ? 'bg-amber-500/15 text-amber-200' : 'bg-white/10 text-neutral-100'}`}
+                                    title={isOutdated ? `${name} — Assessed findings are missing from this variant’s current evidence` : name}
                                 >
-                                    {name}
-                                    {isOutdated && <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide">
+                                    <span className="min-w-0 truncate">{name}</span>
+                                    {isOutdated && <span className="ml-1.5 shrink-0 text-[10px] font-semibold uppercase tracking-wide">
                                         {allOutdated ? 'Outdated' : 'Partly outdated'}
                                     </span>}
                                 </span>
@@ -1340,15 +1409,19 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             },
         }),
         columnHelper.accessor("simplified_status", {
-            header: () => <div className="flex items-center justify-center">Status</div>,
-            size: 110,
+            header: "Status",
+            size: 150,
             cell: info => {
                 return (
-                    <div className="flex items-center justify-center h-full gap-1.5">
-                        <code>{info.getValue()}</code>
+                    <div className="flex flex-col items-start gap-1">
+                        <StatusPill status={info.getValue()} />
                         {info.row.original.context_outdated && (
-                            <span title="Context outdated: the variant's AI context was modified after this assessment was generated">
-                                <FontAwesomeIcon icon={faTriangleExclamation} className="w-3.5 h-3.5 text-amber-400" />
+                            <span
+                                title="Context outdated: the variant's AI context was modified after this assessment was generated"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[12px] font-semibold text-amber-200"
+                            >
+                                <AlertTriangle aria-hidden="true" size={12} />
+                                Context outdated
                             </span>
                         )}
                     </div>
@@ -1356,114 +1429,82 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             },
         }),
         columnHelper.accessor("justification", {
-            header: () => <div className="flex items-center justify-center">Justification</div>,
-            size: 140,
+            header: "Justification",
+            size: 170,
             cell: info => {
                 const val = info.getValue();
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        {val
-                            ? <span className="text-sm">{val.replace(/_/g, " ")}</span>
-                            : <span className="text-gray-500 italic">—</span>}
-                    </div>
-                );
+                return val
+                    ? <span className="text-[14px]">{val.replace(/_/g, " ")}</span>
+                    : <span className={emptyCellClass}>—</span>;
             },
         }),
         columnHelper.accessor("impact_statement", {
-            header: () => <div className="flex items-center justify-center">Impact</div>,
-            size: 180,
+            header: "Impact",
+            size: 190,
             cell: info => {
                 const val = info.getValue();
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        {val
-                            ? <span className="text-sm line-clamp-2">{val}</span>
-                            : <span className="text-gray-500 italic">—</span>}
-                    </div>
-                );
+                return val
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
+                    : <span className={emptyCellClass}>—</span>;
             },
         }),
         columnHelper.accessor("status_notes", {
-            header: () => <div className="flex items-center justify-center">Notes</div>,
+            header: "Notes",
             size: 180,
             cell: info => {
                 const val = info.getValue();
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        {val
-                            ? <span className="text-sm line-clamp-2">{val}</span>
-                            : <span className="text-gray-500 italic">—</span>}
-                    </div>
-                );
+                return val
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
+                    : <span className={emptyCellClass}>—</span>;
             },
         }),
         columnHelper.accessor("workaround", {
-            header: () => <div className="flex items-center justify-center">Workaround</div>,
+            header: "Workaround",
             size: 180,
             cell: info => {
                 const val = info.getValue();
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        {val
-                            ? <span className="text-sm line-clamp-2">{val}</span>
-                            : <span className="text-gray-500 italic">—</span>}
-                    </div>
-                );
+                return val
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
+                    : <span className={emptyCellClass}>—</span>;
             },
         }),
         columnHelper.accessor("timestamp", {
-            header: () => <div className="flex items-center justify-center">Assessment Date</div>,
-            size: 130,
+            header: "Assessment Date",
+            size: 140,
             cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm text-gray-300">{formatDate(info.getValue())}</span>
-                </div>
+                <span className="whitespace-nowrap text-[14px] tabular-nums text-neutral-200">{formatDate(info.getValue())}</span>
             ),
         }),
         columnHelper.display({
             id: "ai_review",
-            header: () => <div className="flex items-center justify-center">AI review</div>,
+            header: "AI review",
             cell: ({ row }) => {
                 // One verdict per target, not per assessment: an assessment
                 // may cover several (variant, package) targets, each judged
                 // against its own context, so each gets its own review to
                 // look up here.
-                const rowReviews = reviews[row.original.id] ?? [];
-                const targets = row.original.targets.length > 0
-                    ? row.original.targets
-                    : [{ variant_id: null, package: "" }];
-                const verdicts = targets.map(t => verdictOf(
-                    rowReviews.find(r => r.variant_id === t.variant_id && r.package === t.package)
-                ));
-                const count = (v: ReviewVerdict) => verdicts.filter(x => x === v).length;
-                const summary = {
-                    total: verdicts.length,
-                    reviewed: verdicts.filter(v => v !== "none").length,
-                    agrees: count("agrees"),
-                    differs: count("differs"),
-                    stale: count("stale"),
-                };
+                const { verdicts, summary } = rowReviewSummary(row.original, reviews);
                 const title = describeReviewSummary(summary);
                 const pending = summary.total - summary.reviewed;
                 const singleVerdict = summary.total === 1 ? verdicts[0] : null;
                 let content;
                 if (summary.reviewed === 0) {
-                    content = <span title={title} className="text-gray-500">—</span>;
+                    content = <span title={title} className="text-neutral-500">—</span>;
                 // A single-target row has exactly one verdict, so keep the plain
                 // symbol. A multi-target row gets per-verdict counts, because its
                 // targets were reviewed against different variant/package contexts
                 // and may legitimately disagree with each other.
                 } else if (singleVerdict === "agrees") {
-                    content = <span title={title} className="text-green-400">✓</span>;
+                    content = <span title={title} className="text-emerald-400">✓</span>;
                 } else if (singleVerdict === "stale") {
                     content = <span title={title} className="text-amber-400">⚠ stale</span>;
                 } else if (singleVerdict !== null) {
                     content = <span title={title} className="text-amber-400">⚠</span>;
                 } else {
                     content = (
-                        <span title={title} className="inline-flex items-center gap-1.5 text-sm">
+                        <span title={title} className="inline-flex items-center gap-1.5 text-[13px]">
                             {summary.agrees > 0 && (
-                                <span className="text-green-400">✓{summary.agrees}</span>
+                                <span className="text-emerald-400">✓{summary.agrees}</span>
                             )}
                             {summary.differs > 0 && (
                                 <span className="text-amber-400">⚠{summary.differs}</span>
@@ -1472,7 +1513,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                                 <span className="text-amber-400">⚠{summary.stale} stale</span>
                             )}
                             {pending > 0 && (
-                                <span className="text-gray-500">—{pending}</span>
+                                <span className="text-neutral-500">—{pending}</span>
                             )}
                         </span>
                     );
@@ -1482,61 +1523,76 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         }),
         columnHelper.display({
             id: 'actions',
-            header: () => <div className="flex items-center justify-center">Actions</div>,
+            header: "Actions",
             size: 140,
+            compactSize: 108,
             cell: info => (
-                <div className="flex flex-wrap items-center justify-center gap-3 h-full">
+                <div className="flex flex-nowrap items-center gap-1">
+                    <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'assessment')} />
                     <button
+                        type="button"
                         onClick={() => openAssessmentEditor(info.row.original)}
-                        className="text-blue-400 hover:text-blue-300 transition-colors"
+                        className={iconButtonClass}
                         title="Edit assessment"
+                        aria-label="Edit assessment"
                     >
-                        <FontAwesomeIcon icon={faPenToSquare} className="w-4 h-4" />
+                        <Pencil aria-hidden="true" size={16} />
                     </button>
-                    <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
                     <button
+                        type="button"
                         onClick={() => setRowToDelete(info.row.original)}
-                        className="text-red-400 hover:text-red-300 transition-colors"
+                        className={`${iconButtonClass} hover:!text-red-300`}
                         title="Delete assessment"
+                        aria-label="Delete assessment"
                     >
-                        <FontAwesomeIcon icon={faTrash} className="w-4 h-4" />
+                        <Trash2 aria-hidden="true" size={16} />
                     </button>
                 </div>
             ),
         }),
-    ], [handleVulnClickWithNav, variantNames, copiedRowKey, copyRowId, reviews]);
+    ], [handleVulnClickWithNav, variantNames, copiedRowKey, copyRowId, reviews, openAssessmentView]);
 
     const aiActionsColumn = useMemo(() => columnHelper.display({
         id: 'ai-actions',
-        header: () => <div className="flex items-center justify-center">Actions</div>,
-        size: 140,
+        header: "Actions",
+        size: 280,
+        compactSize: 144,
         cell: info => (
-            <div className="flex flex-nowrap items-center justify-center gap-3 h-full">
+            <div className="flex flex-nowrap items-center gap-1.5">
+                <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'ai')} />
                 <button
+                    type="button"
                     onClick={() => handleApproveAiRow(info.row.original)}
-                    className="text-green-400 hover:text-green-300 transition-colors"
+                    className={`${rowApproveButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Approve AI suggestion"
+                    aria-label="Approve AI suggestion"
                 >
-                    <FontAwesomeIcon icon={faCheck} className="w-4 h-4" />
+                    <Check aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Approve</span>
                 </button>
                 <button
+                    type="button"
                     onClick={() => openAiAssessmentEditor(info.row.original)}
-                    className="text-blue-400 hover:text-blue-300 transition-colors"
+                    className={`${rowEditButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Edit AI suggestion"
+                    aria-label="Edit AI suggestion"
                 >
-                    <FontAwesomeIcon icon={faPenToSquare} className="w-4 h-4" />
+                    <Pencil aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Edit</span>
                 </button>
                 <button
+                    type="button"
                     onClick={() => handleRejectAiRow(info.row.original)}
-                    className="text-red-400 hover:text-red-300 transition-colors"
+                    className={`${rowRejectButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Reject AI suggestion"
+                    aria-label="Reject AI suggestion"
                 >
-                    <FontAwesomeIcon icon={faXmark} className="w-4 h-4" />
+                    <X aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Reject</span>
                 </button>
-                <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
             </div>
         ),
-    }), [handleApproveAiRow, openAiAssessmentEditor, handleRejectAiRow, copiedRowKey, copyRowId]);
+    }), [openAssessmentView, handleApproveAiRow, openAiAssessmentEditor, handleRejectAiRow]);
 
     const aiColumns = useMemo(
         () => columns.map(c => (c.id === 'actions' ? aiActionsColumn : c)),
@@ -1547,61 +1603,43 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         createSelectionColumn<ReviewTimeEstimateRow>(),
         teColumnHelper.accessor("vuln_id", {
             id: 'te_vuln_id',
-            header: () => <div className="flex items-center justify-center">Vulnerability</div>,
-            size: 160,
+            header: "Vulnerability",
+            size: 180,
             cell: info => (
                 <div
-                    className="flex items-center justify-center w-full h-full text-center cursor-pointer hover:bg-slate-700 hover:text-blue-300 transition-colors p-4"
+                    className="cursor-pointer font-mono text-[13px] text-sfl-link hover:underline"
                     onClick={() => handleVulnClickWithNav(info.getValue())}
                     title="Click to view details"
                 >
-                    <span className="font-mono text-sm">{info.getValue()}</span>
+                    <span>{info.getValue()}</span>
                 </div>
             ),
         }),
         teColumnHelper.accessor("variant_id", {
-            header: () => <div className="flex items-center justify-center">Variant</div>,
-            size: 150,
+            header: "Variant",
+            size: 180,
             cell: info => {
                 const variant = info.getValue();
                 if (!variant) {
-                    return <div className="flex items-center justify-center h-full"><span className="text-gray-500 italic">-</span></div>;
+                    return <span className={emptyCellClass}>-</span>;
                 }
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">
-                            {variantNames[variant] ?? variant.slice(0, 8)}
-                        </span>
-                    </div>
-                );
+                return <span className="text-[14px]">{variantNames[variant] ?? variant.slice(0, 8)}</span>;
             },
         }),
         teColumnHelper.accessor("optimistic", {
-            header: () => <div className="flex items-center justify-center">Optimistic (h)</div>,
-            size: 120,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm font-mono">{info.getValue()}h</span>
-                </div>
-            ),
+            header: "Optimistic (h)",
+            size: 140,
+            cell: info => <span className="text-[14px] tabular-nums">{info.getValue()}h</span>,
         }),
         teColumnHelper.accessor("likely", {
-            header: () => <div className="flex items-center justify-center">Likely (h)</div>,
-            size: 120,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm font-mono">{info.getValue()}h</span>
-                </div>
-            ),
+            header: "Likely (h)",
+            size: 140,
+            cell: info => <span className="text-[14px] tabular-nums">{info.getValue()}h</span>,
         }),
         teColumnHelper.accessor("pessimistic", {
-            header: () => <div className="flex items-center justify-center">Pessimistic (h)</div>,
-            size: 120,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm font-mono">{info.getValue()}h</span>
-                </div>
-            ),
+            header: "Pessimistic (h)",
+            size: 140,
+            cell: info => <span className="text-[14px] tabular-nums">{info.getValue()}h</span>,
         }),
     ], [handleVulnClickWithNav, variantNames]);
 
@@ -1609,78 +1647,56 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         createSelectionColumn<ReviewCustomCvssRow>(),
         cvssColumnHelper.accessor("vuln_id", {
             id: 'cvss_vuln_id',
-            header: () => <div className="flex items-center justify-center">Vulnerability</div>,
-            size: 160,
+            header: "Vulnerability",
+            size: 180,
             cell: info => (
                 <div
-                    className="flex items-center justify-center w-full h-full text-center cursor-pointer hover:bg-slate-700 hover:text-blue-300 transition-colors p-4"
+                    className="cursor-pointer font-mono text-[13px] text-sfl-link hover:underline"
                     onClick={() => handleVulnClickWithNav(info.getValue())}
                     title="Click to view details"
                 >
-                    <span className="font-mono text-sm">{info.getValue()}</span>
+                    <span>{info.getValue()}</span>
                 </div>
             ),
         }),
         cvssColumnHelper.accessor("variant_id", {
-            header: () => <div className="flex items-center justify-center">Variant</div>,
+            header: "Variant",
             size: 150,
             cell: info => {
                 const variant = info.getValue();
                 if (!variant) {
-                    return <div className="flex items-center justify-center h-full"><span className="text-gray-500 italic">-</span></div>;
+                    return <span className={emptyCellClass}>-</span>;
                 }
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">
-                            {variantNames[variant] ?? variant.slice(0, 8)}
-                        </span>
-                    </div>
-                );
+                return <span className="text-[14px]">{variantNames[variant] ?? variant.slice(0, 8)}</span>;
             },
         }),
         cvssColumnHelper.accessor("version", {
-            header: () => <div className="flex items-center justify-center">CVSS Version</div>,
-            size: 110,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm">{info.getValue()}</span>
-                </div>
-            ),
+            header: "CVSS Version",
+            size: 120,
+            cell: info => <span className="text-[14px]">{info.getValue()}</span>,
         }),
         cvssColumnHelper.accessor("vector_string", {
-            header: () => <div className="flex items-center justify-center">Vector</div>,
-            size: 350,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-xs font-mono break-all">{info.getValue()}</span>
-                </div>
-            ),
+            header: "Vector",
+            size: 380,
+            cell: info => <span className="break-all font-mono text-[13px] text-neutral-200">{info.getValue()}</span>,
         }),
         cvssColumnHelper.accessor("base_score", {
-            header: () => <div className="flex items-center justify-center">Base Score</div>,
-            size: 100,
+            header: "Base Score",
+            size: 110,
             cell: info => {
                 const score = info.getValue();
-                let color = "text-gray-300";
+                let color = "text-neutral-100";
                 if (score >= 9.0) color = "text-red-400";
                 else if (score >= 7.0) color = "text-orange-400";
                 else if (score >= 4.0) color = "text-yellow-400";
                 else if (score > 0) color = "text-green-400";
-                return (
-                    <div className="flex items-center justify-center h-full">
-                        <span className={`text-sm font-bold ${color}`}>{score.toFixed(1)}</span>
-                    </div>
-                );
+                return <span className={`text-[14px] font-bold tabular-nums ${color}`}>{score.toFixed(1)}</span>;
             },
         }),
         cvssColumnHelper.accessor("author", {
-            header: () => <div className="flex items-center justify-center">Author</div>,
-            size: 120,
-            cell: info => (
-                <div className="flex items-center justify-center h-full">
-                    <span className="text-sm">{info.getValue()}</span>
-                </div>
-            ),
+            header: "Author",
+            size: 140,
+            cell: info => <span className="text-[14px]">{info.getValue()}</span>,
         }),
     ], [handleVulnClickWithNav, variantNames]);
 
@@ -1688,10 +1704,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         return (
             <div className="relative h-64">
                 <div className="absolute inset-0 z-50 flex items-center justify-center">
-                    <div className="flex flex-col items-center gap-3 text-gray-300">
-                        <div className="w-10 h-10 border-4 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
-                        <span className="text-sm font-semibold">Loading assessments...</span>
-                    </div>
+                    <ReviewSpinner label="Loading assessments..." />
                 </div>
             </div>
         );
@@ -1699,7 +1712,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
 
     if (error) {
         return (
-            <div className="text-center py-10 text-red-400">
+            <div role="alert" className="mx-auto my-10 max-w-xl rounded-[14px] border border-red-500/40 bg-red-950/40 px-6 py-5 text-center text-[14px] text-red-200">
                 <p>{error}</p>
             </div>
         );
@@ -1737,10 +1750,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         updateSelected?: OnChangeFn<RowSelectionState>,
     ) => (
         rows.length === 0 ? (
-            <div className="text-center py-10 text-gray-400">
-                <p className="text-lg">{emptyTitle}</p>
-                <p className="text-sm mt-2">{emptyBody}</p>
-            </div>
+            <ReviewEmptyState title={emptyTitle}>{emptyBody}</ReviewEmptyState>
         ) : (
             <TableGeneric<ReviewRow>
                 columns={cols}
@@ -1756,199 +1766,244 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 onFilteredDataChange={onFilteredDataChange}
                 selected={selected}
                 updateSelected={updateSelected}
+                appearance="refreshed"
+                rowNoun="assessments"
             />
         )
     );
 
+    const transferButtons = (
+        <>
+            <button
+                type="button"
+                onClick={() => openTransfer('import')}
+                className={importExportButtonClass}
+                title="Import review data"
+            >
+                <Download aria-hidden="true" size={16} />
+                Import
+            </button>
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleFileSelected}
+            />
+            <button
+                type="button"
+                onClick={() => openTransfer('export')}
+                className={importExportButtonClass}
+                title="Export review data"
+            >
+                <Upload aria-hidden="true" size={16} />
+                Export
+            </button>
+        </>
+    );
+
+    const viewedReview = viewingRow && rowReviewSummary(viewingRow, reviews).summary;
+    const viewedReviewSummary = viewedReview && viewedReview.reviewed > 0
+        ? describeReviewSummary(viewedReview)
+        : undefined;
+
     return (
         <div>
-            <div className="rounded-md mb-4 p-2 bg-sky-800 text-white w-full flex flex-row items-center gap-2 flex-wrap">
-                <ExplicitSearchInput
-                    id="review-search"
-                    ref={searchInputRef}
-                    value={draftSearch}
-                    onChange={setDraftSearch}
-                    onSearch={applySearch}
-                    label="Search"
-                    placeholder="Search by vulnerability, package, status, ..."
-                    ariaLabel="Search reviews"
-                />
+            <h1 className="sr-only">Review</h1>
 
-                <div className="relative">
-                    <button
-                        ref={searchHelperButtonRef}
-                        aria-label="search syntax helper"
-                        title="View search syntax"
-                        type="button"
-                        className="text-white hover:text-blue-300 transition-colors"
-                        onClick={() => setShowSearchHelper(!showSearchHelper)}
-                    >
-                        <FontAwesomeIcon icon={faCircleInfo} />
-                    </button>
-                    {showSearchHelper && (
-                        <PopoverSurface
-                            ref={searchHelperDropdownRef}
-                            className="left-0 right-auto w-[400px]"
-                        >
-                            <h3 className="font-bold text-white mb-3">Search Syntax</h3>
-                            <div className="space-y-2">
-                                {searchSyntaxHelp.map((item, index) => (
-                                    <div key={index} className="flex justify-between gap-4">
-                                        <code className="text-cyan-300 min-w-[100px]">{item.syntax}</code>
-                                        <span className="text-gray-100">{item.description}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </PopoverSurface>
-                    )}
+            {(showBanner || refreshFailed) && (
+                <div className="sticky top-0 z-10 mb-4 space-y-2">
+                    <MessageBanner
+                        type="error"
+                        message="Failed to refresh review data after an AI write."
+                        isVisible={refreshFailed}
+                        onClose={() => setRefreshFailed(false)}
+                    />
+                    <MessageBanner
+                        type={bannerType}
+                        message={bannerMessage}
+                        isVisible={showBanner}
+                        onClose={() => setShowBanner(false)}
+                    />
                 </div>
+            )}
 
-                {(activeTab === 'assessments' || activeTab === 'ai-assessments') && (
-                    <>
-                        <FilterOption
-                            label="Status"
-                            options={statusList}
-                            selected={selectedStatuses}
-                            setSelected={setSelectedStatuses}
-                        />
-
-                        <FilterOption
-                            label="Justification"
-                            options={justificationList}
-                            selected={selectedJustifications}
-                            setSelected={setSelectedJustifications}
-                        />
-
-                        {activeTab === 'assessments' && (
-                            <FilterOption
-                                label="AI review"
-                                options={aiReviewList}
-                                selected={selectedAiReviews}
-                                setSelected={setSelectedAiReviews}
-                            />
-                        )}
-
-                        {hasSupplierInfo && (
-                            <FilterOption
-                                label="Supplier"
-                                options={supplierList}
-                                selected={selectedSuppliers}
-                                setSelected={setSelectedSuppliers}
-                            />
-                        )}
-
-                        <label className="flex items-center gap-2 text-white">
-                            Outdated
-                            <select
-                                className={`rounded border bg-sky-900 px-2 py-1 hover:bg-sky-950 ${
-                                    outdatedFilter === 'all' ? 'border-transparent' : 'border-cyan-400'
-                                }`}
-                                value={outdatedFilter}
-                                onChange={event => setOutdatedFilter(event.target.value as OutdatedFilter)}
-                            >
-                                <option className="bg-sky-900 text-white" value="all">All</option>
-                                <option className="bg-sky-900 text-white" value="only">Outdated</option>
-                                <option className="bg-sky-900 text-white" value="hide">Not outdated</option>
-                            </select>
-                        </label>
-                        <div className="flex items-center mx-3">
-                            <div className="border-l h-8 dark:border-neutral-300"></div>
-                        </div>
-                    </>
-                )}
-
-                <div className="ml-auto flex items-center gap-2 relative">
-                    <button
-                        ref={shortcutButtonRef}
-                        aria-label="shortcut helper"
-                        title="View keyboard shortcuts"
-                        type="button"
-                        className="text-white hover:text-blue-300 transition-colors"
-                        onClick={() => setShowShortcutHelper(!showShortcutHelper)}
-                    >
-                        <FontAwesomeIcon icon={faCircleQuestion} />
-                    </button>
-                    <a
-                        href={docUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="documentation"
-                        title="Open documentation"
-                        className="text-white hover:text-blue-300 transition-colors"
-                    >
-                        <FontAwesomeIcon icon={faBook} />
-                    </a>
-                    {showShortcutHelper && (
-                        <PopoverSurface
-                            ref={shortcutDropdownRef}
-                            className="w-[400px]"
-                        >
-                            <h3 className="font-bold text-white mb-3">Keyboard Shortcuts</h3>
-                            <div className="space-y-2 text-gray-100">
-                                {keyboardShortcuts.map((shortcut, index) => (
-                                    <div key={index} className="flex justify-between">
-                                        <span className="font-semibold text-cyan-300">{shortcut.key}</span>
-                                        <span>{shortcut.description}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </PopoverSurface>
-                    )}
-
-                    <button
-                        onClick={resetFilters}
-                        className="bg-sky-900 hover:bg-sky-950 px-3 py-1 rounded text-white border border-sky-700"
-                    >
-                        Reset Filters
-                    </button>
-
-                    {activeTab === 'assessments' && selectedReviewRows.length > 0 && (
-                        <AgentActionButton
-                            state={selectedReviewState}
-                            label={reviewableRows.length ? `Review selected with AI (${reviewableRows.length})` : 'Review selected with AI'}
-                            onRun={() => void reviewSelectedWithAi()}
-                            title="Review each selected custom assessment with AI in its own conversation"
-                            preparing={reviewPreparing ? 'Preparing AI reviews…' : undefined}
-                            icon={faRobot}
-                            className="bg-cyan-700 hover:bg-cyan-600 px-3 py-1 rounded text-white border border-cyan-500 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-                        />
-                    )}
-                    {selectedRowCount > 0 && (
-                        <button
-                            onClick={() => setBulkDeleteTab(activeTab)}
-                            className="bg-red-700 hover:bg-red-600 px-3 py-1 rounded text-white border border-red-500 flex items-center gap-1.5"
-                            title="Delete selected items"
-                        >
-                            <FontAwesomeIcon icon={faTrash} />
-                            Delete selected ({selectedRowCount})
-                        </button>
-                    )}
-
-                    <button
-                        onClick={() => openTransfer('import')}
-                        className="bg-green-700 hover:bg-green-600 px-3 py-1 rounded text-white border border-green-500 flex items-center gap-1.5"
-                        title="Import review data"
-                    >
-                        <FontAwesomeIcon icon={faFileImport} />
-                        Import
-                    </button>
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".json,application/json"
-                        className="hidden"
-                        onChange={handleFileSelected}
+            <div className="mb-6 flex w-full flex-col gap-3 text-neutral-100">
+                <div className="flex w-full flex-wrap items-center gap-2">
+                    <ReviewSearchField
+                        id="review-search"
+                        ref={searchInputRef}
+                        value={draftSearch}
+                        onChange={setDraftSearch}
+                        onSearch={applySearch}
+                        label="Search"
+                        placeholder="Search…"
+                        hint="Search by vulnerability, package, status, ..."
+                        ariaLabel="Search reviews"
+                        className="w-[300px]"
                     />
 
-                    <button
-                        onClick={() => openTransfer('export')}
-                        className="bg-green-700 hover:bg-green-600 px-3 py-1 rounded text-white border border-green-500 flex items-center gap-1.5"
-                        title="Export review data"
-                    >
-                        <FontAwesomeIcon icon={faFileExport} />
-                        Export
-                    </button>
+                    <div className="relative">
+                        <button
+                            ref={searchHelperButtonRef}
+                            aria-label="search syntax helper"
+                            aria-expanded={showSearchHelper}
+                            title="View search syntax"
+                            type="button"
+                            className={iconButtonClass}
+                            onClick={() => setShowSearchHelper(!showSearchHelper)}
+                        >
+                            <CircleHelp aria-hidden="true" size={18} />
+                        </button>
+                        {showSearchHelper && (
+                            <PopoverSurface
+                                ref={searchHelperDropdownRef}
+                                className="left-0 right-auto w-[400px]"
+                            >
+                                <h3 className="font-bold text-white mb-3">Search Syntax</h3>
+                                <div className="space-y-2">
+                                    {searchSyntaxHelp.map((item, index) => (
+                                        <div key={index} className="flex justify-between gap-4">
+                                            <code className="text-cyan-300 min-w-[100px]">{item.syntax}</code>
+                                            <span className="text-gray-100">{item.description}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </PopoverSurface>
+                        )}
+                    </div>
+
+                    {(activeTab === 'assessments' || activeTab === 'ai-assessments') && (
+                        <>
+                            <FilterOption
+                                label="Status"
+                                options={statusList}
+                                selected={selectedStatuses}
+                                setSelected={setSelectedStatuses}
+                                appearance="refreshed"
+                            />
+
+                            <FilterOption
+                                label="Justification"
+                                options={justificationList}
+                                selected={selectedJustifications}
+                                setSelected={setSelectedJustifications}
+                                appearance="refreshed"
+                            />
+
+                            {activeTab === 'assessments' && (
+                                <FilterOption
+                                    label="AI review"
+                                    options={aiReviewList}
+                                    selected={selectedAiReviews}
+                                    setSelected={setSelectedAiReviews}
+                                    appearance="refreshed"
+                                />
+                            )}
+
+                            {hasSupplierInfo && (
+                                <FilterOption
+                                    label="Supplier"
+                                    options={supplierList}
+                                    selected={selectedSuppliers}
+                                    setSelected={setSelectedSuppliers}
+                                    appearance="refreshed"
+                                />
+                            )}
+
+                            <div className="relative inline-flex items-center">
+                                <span aria-hidden="true" className="pointer-events-none absolute left-3 text-[14px] font-medium text-neutral-100">Outdated:</span>
+                                <select
+                                    aria-label="Outdated"
+                                    className={`${filterSelectClass(outdatedFilter !== 'all')} pl-[84px]`}
+                                    value={outdatedFilter}
+                                    onChange={event => setOutdatedFilter(event.target.value as OutdatedFilter)}
+                                >
+                                    <option className="bg-neutral-800 text-white" value="all">All</option>
+                                    <option className="bg-neutral-800 text-white" value="only">Outdated</option>
+                                    <option className="bg-neutral-800 text-white" value="hide">Not outdated</option>
+                                </select>
+                            </div>
+                        </>
+                    )}
+
+                    <div className="relative ml-auto flex flex-wrap items-center gap-2">
+                        <button
+                            ref={shortcutButtonRef}
+                            aria-label="shortcut helper"
+                            aria-expanded={showShortcutHelper}
+                            title="View keyboard shortcuts"
+                            type="button"
+                            className={iconButtonClass}
+                            onClick={() => setShowShortcutHelper(!showShortcutHelper)}
+                        >
+                            <Keyboard aria-hidden="true" size={18} />
+                        </button>
+                        <a
+                            href={docUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="documentation"
+                            title="Open documentation"
+                            className={iconButtonClass}
+                        >
+                            <BookOpen aria-hidden="true" size={18} />
+                        </a>
+                        {showShortcutHelper && (
+                            <PopoverSurface
+                                ref={shortcutDropdownRef}
+                                className="w-[400px]"
+                            >
+                                <h3 className="font-bold text-white mb-3">Keyboard Shortcuts</h3>
+                                <div className="space-y-2 text-gray-100">
+                                    {keyboardShortcuts.map((shortcut, index) => (
+                                        <div key={index} className="flex justify-between">
+                                            <span className="font-semibold text-cyan-300">{shortcut.key}</span>
+                                            <span>{shortcut.description}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </PopoverSurface>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={resetFilters}
+                            className={resetFiltersButtonClass}
+                        >
+                            Reset Filters
+                        </button>
+
+                        {activeTab === 'assessments' && selectedReviewRows.length > 0 && (
+                            <AgentActionButton
+                                state={selectedReviewState}
+                                label={reviewableRows.length ? `Review selected with AI (${reviewableRows.length})` : 'Review selected with AI'}
+                                onRun={() => void reviewSelectedWithAi()}
+                                title="Review each selected custom assessment with AI in its own conversation"
+                                preparing={reviewPreparing ? 'Preparing AI reviews…' : undefined}
+                                icon={faRobot}
+                                className={primaryButtonClass}
+                            />
+                        )}
+
+                        {selectedRowCount === 0 && transferButtons}
+                    </div>
                 </div>
+
+                {selectedRowCount > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setBulkDeleteTab(activeTab)}
+                            className={dangerOutlineButtonClass}
+                            title="Delete selected items"
+                        >
+                            <Trash2 aria-hidden="true" size={16} />
+                            Delete selected ({selectedRowCount})
+                        </button>
+                        {transferButtons}
+                    </div>
+                )}
             </div>
 
             {transferMode && (
@@ -1971,75 +2026,21 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 />
             )}
 
-            {(showBanner || refreshFailed) && (
-                <div className="sticky top-0 z-10">
-                    <MessageBanner
-                        type="error"
-                        message="Failed to refresh review data after an AI write."
-                        isVisible={refreshFailed}
-                        onClose={() => setRefreshFailed(false)}
-                    />
-                    <MessageBanner
-                        type={bannerType}
-                        message={bannerMessage}
-                        isVisible={showBanner}
-                        onClose={() => setShowBanner(false)}
-                    />
-                </div>
-            )}
-
             {importStatus && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-                    <div className="flex flex-col items-center gap-3 text-white">
-                        {importStatus === "Importing..." && (
-                            <div className="w-10 h-10 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
-                        )}
-                        <span className="text-sm font-semibold">{importStatus}</span>
-                    </div>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+                    {importStatus === "Importing..." ? (
+                        <ReviewSpinner label={importStatus} className="text-white" />
+                    ) : (
+                        <span className="text-[13px] font-semibold text-white">{importStatus}</span>
+                    )}
                 </div>
             )}
 
-            <div className="mb-3 flex items-center gap-1 border-b border-gray-700">
-                <button
-                    className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
-                        activeTab === 'assessments'
-                            ? 'bg-sky-800 text-white border-b-2 border-sky-400'
-                            : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800'
-                    }`}
-                    onClick={() => setActiveTab('assessments')}
-                >
-                    Assessments
-                </button>
-                <button
-                    className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
-                        activeTab === 'time-estimates'
-                            ? 'bg-sky-800 text-white border-b-2 border-sky-400'
-                            : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800'
-                    }`}
-                    onClick={() => setActiveTab('time-estimates')}
-                >
-                    Time Estimates
-                </button>
-                <button
-                    className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
-                        activeTab === 'custom-cvss'
-                            ? 'bg-sky-800 text-white border-b-2 border-sky-400'
-                            : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800'
-                    }`}
-                    onClick={() => setActiveTab('custom-cvss')}
-                >
-                    Custom CVSS
-                </button>
-                <button
-                    className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
-                        activeTab === 'ai-assessments'
-                            ? 'bg-sky-800 text-white border-b-2 border-sky-400'
-                            : 'text-gray-400 hover:text-gray-200 hover:bg-gray-800'
-                    }`}
-                    onClick={() => setActiveTab('ai-assessments')}
-                >
-                    AI Assessments
-                </button>
+            <div className={`${tabListClass} mb-5`}>
+                <ReviewTabButton active={activeTab === 'assessments'} onClick={() => setActiveTab('assessments')} label="Assessments" count={assessments.length} />
+                <ReviewTabButton active={activeTab === 'ai-assessments'} onClick={() => setActiveTab('ai-assessments')} label="AI Assessments" count={aiAssessments.length} />
+                <ReviewTabButton active={activeTab === 'time-estimates'} onClick={() => setActiveTab('time-estimates')} label="Time Estimates" count={timeEstimates.length} />
+                <ReviewTabButton active={activeTab === 'custom-cvss'} onClick={() => setActiveTab('custom-cvss')} label="Custom CVSS" count={customCvss.length} />
             </div>
 
             {activeTab === 'assessments' && renderAssessmentsTable(
@@ -2052,24 +2053,25 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 setSelectedAssessments,
             )}
 
-            {activeTab === 'ai-assessments' && renderAssessmentsTable(
-                filteredAiAssessments,
-                aiColumns,
-                "No AI-generated assessments found",
-                "Pending assessments suggested by AI will appear here until approved or rejected.",
-                handleDisplayedVulnsChange,
-                selectedAiAssessments,
-                setSelectedAiAssessments,
+            {activeTab === 'ai-assessments' && (
+                <div className={filteredAiAssessments.length > 0 ? `${aiContentClass} p-1` : undefined}>
+                    {renderAssessmentsTable(
+                        filteredAiAssessments,
+                        aiColumns,
+                        "No AI-generated assessments found",
+                        "Pending assessments suggested by AI will appear here until approved or rejected.",
+                        handleDisplayedVulnsChange,
+                        selectedAiAssessments,
+                        setSelectedAiAssessments,
+                    )}
+                </div>
             )}
 
             {activeTab === 'time-estimates' && (
                 timeEstimates.length === 0 ? (
-                    <div className="text-center py-10 text-gray-400">
-                        <p className="text-lg">No time estimates found</p>
-                        <p className="text-sm mt-2">
-                            Time estimates added to vulnerabilities will appear here.
-                        </p>
-                    </div>
+                    <ReviewEmptyState title="No time estimates found">
+                        Time estimates added to vulnerabilities will appear here.
+                    </ReviewEmptyState>
                 ) : (
                     <TableGeneric<ReviewTimeEstimateRow>
                         columns={teColumns as any}
@@ -2086,18 +2088,17 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                         onFilteredDataChange={handleDisplayedVulnsChange}
                         selected={selectedTimeEstimates}
                         updateSelected={setSelectedTimeEstimates}
+                        appearance="refreshed"
+                        rowNoun="time estimates"
                     />
                 )
             )}
 
             {activeTab === 'custom-cvss' && (
                 customCvss.length === 0 ? (
-                    <div className="text-center py-10 text-gray-400">
-                        <p className="text-lg">No custom CVSS scores found</p>
-                        <p className="text-sm mt-2">
-                            Custom CVSS scores added to vulnerabilities will appear here.
-                        </p>
-                    </div>
+                    <ReviewEmptyState title="No custom CVSS scores found">
+                        Custom CVSS scores added to vulnerabilities will appear here.
+                    </ReviewEmptyState>
                 ) : (
                     <TableGeneric<ReviewCustomCvssRow>
                         columns={cvssColumns as any}
@@ -2114,6 +2115,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                         onFilteredDataChange={handleDisplayedVulnsChange}
                         selected={selectedCustomCvss}
                         updateSelected={setSelectedCustomCvss}
+                        appearance="refreshed"
+                        rowNoun="custom CVSS scores"
                     />
                 )
             )}
@@ -2163,6 +2166,37 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 onCancel={() => setBulkDeleteTab(null)}
             />
 
+            {viewingRow && (
+                <ModalShell
+                    isOpen={true}
+                    title={viewingRow.vuln_id}
+                    onClose={() => setViewing(null)}
+                    closeLabel="Close assessment view"
+                    size="large"
+                    footer={
+                        <ModalActions>
+                            <ModalButton onClick={() => setViewing(null)}>Close</ModalButton>
+                            <ModalButton variant="primary" onClick={editViewedAssessment}>
+                                <Pencil aria-hidden="true" size={16} />
+                                Edit
+                            </ModalButton>
+                        </ModalActions>
+                    }
+                >
+                    <AssessmentSummary
+                        status={viewingRow.simplified_status}
+                        justification={viewingRow.justification}
+                        impact={viewingRow.impact_statement}
+                        notes={viewingRow.status_notes}
+                        workaround={viewingRow.workaround}
+                        variants={viewingRow.variant_ids.map(vid => variantNames[vid] ?? vid.slice(0, 8))}
+                        packages={viewingRow.packages.map(formatPkgId)}
+                        date={formatDate(viewingRow.timestamp)}
+                        aiReview={viewedReviewSummary}
+                    />
+                </ModalShell>
+            )}
+
             {editingRow && (
                 <ModalShell
                     isOpen={true}
@@ -2177,7 +2211,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 >
                     {editSubmitting ? (
                         <div className="flex items-center justify-center py-8">
-                            <div className="w-8 h-8 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin" />
+                            <ReviewSpinner />
                         </div>
                     ) : (
                         <EditAssessment

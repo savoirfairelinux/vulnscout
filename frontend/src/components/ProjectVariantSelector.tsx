@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faLayerGroup, faChevronDown, faSort } from '@fortawesome/free-solid-svg-icons';
+import { ArrowUpDown, ChevronDown } from 'lucide-react';
+import { choiceCardClass, choicePillClass, fieldLabelClass, primaryButtonClass, segmentClass, segmentGroupClass, selectClass } from '../helpers/overviewStyles';
+import { checkClass, linkButtonClass } from '../helpers/dialogStyles';
 import Projects from '../handlers/project';
 import type { Project } from '../handlers/project';
 import Variants from '../handlers/variant';
@@ -9,9 +10,6 @@ import type { Variant } from '../handlers/variant';
 import type { FrontendScope } from '../handlers/config';
 import HelpPopover from './HelpPopover';
 
-const greenTheme = true;
-const bgHoverColor = greenTheme ? 'hover:bg-cyan-700' : 'dark:hover:bg-neutral-700';
-const bgActiveColor = greenTheme ? 'bg-cyan-900' : 'dark:bg-neutral-800';
 
 type Mode = 'select' | 'compare';
 
@@ -356,6 +354,9 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
             || !variants.some(variant => variant.id === selectedCompareVariantId)));
 
     const panelPosition = isOpen ? getPanelPosition() : { top: 0, right: 0 };
+    const projectLabel = appliedProject || 'Select Project';
+    const variantLabel = appliedLabel || (appliedProject ? 'All variants' : 'No variant');
+    const triggerLabel = `${projectLabel} / ${variantLabel}`;
 
     return (
         <>
@@ -367,41 +368,41 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     setIsOpen(!isOpen);
                 }}
                 className={[
-                    'flex items-center h-full px-4 py-2',
-                    bgHoverColor,
-                    isOpen ? bgActiveColor : ''
+                    'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-[10px] border border-white/15 bg-cyan-900/60 pl-3 pr-2.5 text-left transition-colors sm:gap-3',
+                    'hover:border-white/25 hover:bg-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light',
+                    isOpen ? 'border-sfl-light/60 bg-cyan-900' : ''
                 ].join(' ')}
                 type="button"
+                title={triggerLabel}
             >
-                <FontAwesomeIcon icon={faLayerGroup} className="mr-2" />
-                <div className="flex flex-col items-start leading-tight mr-2">
-                    <span className="font-bold text-sm max-w-[160px] truncate">
-                        {appliedProject || 'Select Project'}
-                    </span>
-                    <span className="text-xs font-normal opacity-75 max-w-[160px] truncate">
-                        {appliedLabel || (appliedProject ? 'All variants' : 'No variant')}
+                <div className="flex min-w-0 max-w-[240px] flex-col items-start leading-none">
+                    <span aria-hidden="true" className="max-w-full truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
+                    <span className="mt-1 flex min-w-0 max-w-full items-baseline gap-1 text-[13px]">
+                        <span className="truncate font-semibold">{projectLabel}</span>
+                        <span aria-hidden="true" className="opacity-60">/</span>
+                        <span className="truncate font-normal opacity-90">{variantLabel}</span>
                     </span>
                 </div>
-                <FontAwesomeIcon icon={faChevronDown} className="text-xs" />
+                <ChevronDown aria-hidden="true" size={15} strokeWidth={2} className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isOpen && createPortal(
                 <fieldset
                     ref={panelRef}
                     disabled={applyPending}
-                    className="fixed z-[9999] bg-cyan-900 text-neutral-50 border border-cyan-700 rounded-lg shadow-xl p-4 w-72 min-w-0 overflow-y-auto"
+                    className="fixed z-[9999] w-80 min-w-0 overflow-y-auto rounded-[14px] border border-cyan-400/40 bg-neutral-900 p-4 text-neutral-50 shadow-[0_18px_50px_rgba(0,0,0,0.45)]"
                     style={{
                         top: panelPosition.top,
                         right: panelPosition.right,
                         maxHeight: `calc(100dvh - ${panelPosition.top + 8}px)`,
                     }}
                 >
-                    <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300 mb-3">
+                    <p className="mb-3 text-[15px] font-semibold text-neutral-50">
                         Project &amp; Variant
                     </p>
 
                     {/* Project select */}
-                    <label className="block text-sm mb-1">Project</label>
+                    <label className={fieldLabelClass}>Project</label>
                     <select
                         value={selectedProjectId}
                         onChange={e => {
@@ -409,7 +410,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                             setVariantsProjectId('');
                             setSelectedProjectId(e.target.value);
                         }}
-                        className="w-full rounded px-2 py-1 text-sm bg-cyan-800 border border-cyan-600 focus:outline-none focus:border-cyan-400 mb-3"
+                        className={`${selectClass} mb-3`}
                     >
                         <option value="">— select a project —</option>
                         {projects.map(p => (
@@ -418,26 +419,26 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     </select>
 
                     {/* Mode selector — exclusive choice */}
-                    <div className="flex flex-col gap-1.5 mb-3">
-                        <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <div className="mb-3 flex flex-wrap gap-2">
+                        <label className={choicePillClass(mode === 'select')}>
                             <input
                                 type="radio"
                                 name="variant-mode"
                                 value="select"
                                 checked={mode === 'select'}
                                 onChange={() => setMode('select')}
-                                className="accent-cyan-400 shrink-0"
+                                className={checkClass}
                             />
                             <span className="font-semibold">Select Variants</span>
                         </label>
-                        <label className="flex items-center gap-2 text-sm cursor-pointer">
+                        <label className={choicePillClass(mode === 'compare')}>
                             <input
                                 type="radio"
                                 name="variant-mode"
                                 value="compare"
                                 checked={mode === 'compare'}
                                 onChange={() => setMode('compare')}
-                                className="accent-cyan-400 shrink-0"
+                                className={checkClass}
                             />
                             <span className="font-semibold">Compare variants</span>
                         </label>
@@ -445,29 +446,29 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
 
                     {/* Select Variants mode */}
                     {mode === 'select' && (
-                        <div className="border-t border-cyan-700 pt-3 mb-4">
+                        <div className="mb-4 border-t border-white/10 pt-3">
                             <div className="flex items-center justify-between mb-1">
-                                <label className="block text-sm">Variants</label>
+                                <label className={`${fieldLabelClass} mb-0`}>Variants</label>
                                 <button
                                     type="button"
                                     onClick={() => setSelectedVariantIds(
                                         allSelected ? [] : variants.map(v => v.id)
                                     )}
                                     disabled={!selectedProjectId || variants.length === 0}
-                                    className="text-xs text-cyan-300 hover:text-cyan-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                                    className={linkButtonClass}
                                 >
                                     {allSelected ? 'Clear all' : 'Select all'}
                                 </button>
                             </div>
-                            <div className="max-h-44 overflow-y-auto rounded border border-cyan-600 bg-cyan-800 p-2 flex flex-col gap-1">
+                            <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-[10px] border border-white/10 bg-zinc-800/70 p-1.5">
                                 {!selectedProjectId && (
-                                    <span className="text-xs text-cyan-300">Select a project first</span>
+                                    <span className="px-1.5 py-1 text-[12px] text-neutral-400">Select a project first</span>
                                 )}
                                 {selectedProjectId && variants.length === 0 && (
-                                    <span className="text-xs text-cyan-300">No variants available</span>
+                                    <span className="px-1.5 py-1 text-[12px] text-neutral-400">No variants available</span>
                                 )}
                                 {variants.map(v => (
-                                    <label key={v.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                                    <label key={v.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-[13px] hover:bg-white/[0.05]">
                                         <input
                                             type="checkbox"
                                             checked={selectedVariantIds.includes(v.id)}
@@ -478,57 +479,57 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                                         : prev.filter(id => id !== v.id)
                                                 );
                                             }}
-                                            className="accent-cyan-400 shrink-0"
+                                            className={checkClass}
                                         />
                                         <span className="truncate">{v.name}</span>
                                     </label>
                                 ))}
                             </div>
                             {selectedProjectId && variants.length > 0 && selectedVariantIds.length === 0 && (
-                                <p className="text-xs text-amber-300 mt-1">Select at least one variant.</p>
+                                <p className="mt-1 text-[12px] text-amber-300">Select at least one variant.</p>
                             )}
                         </div>
                     )}
 
                     {/* Compare variants mode */}
                     {mode === 'compare' && (
-                        <div className="border-t border-cyan-700 pt-3 mb-4">
-                            <div className="flex flex-col gap-1.5 mb-3">
+                        <div className="mb-4 border-t border-white/10 pt-3">
+                            <div className="mb-3 grid grid-cols-2 gap-2">
                                 {([
                                     { value: 'difference', symbol: 'Exclusion', desc: 'Only present in compared variant' },
                                     { value: 'intersection', symbol: 'Intersection', desc: 'common to both variants' },
                                 ] as { value: 'difference' | 'intersection'; symbol: string; desc: string }[]).map(op => (
-                                    <label key={op.value} className="flex items-center gap-2 text-sm cursor-pointer">
+                                    <label key={op.value} className={`${choiceCardClass(compareOperation === op.value)} flex cursor-pointer flex-col gap-1 p-2.5 text-[13px]`}>
                                         <input
                                             type="radio"
                                             name="compare-operation"
                                             value={op.value}
                                             checked={compareOperation === op.value}
                                             onChange={() => setCompareOperation(op.value)}
-                                            className="accent-cyan-400 shrink-0"
+                                            className={checkClass}
                                         />
-                                        <span className="font-mono text-xs">{op.symbol}</span>
-                                        <span className="text-xs text-cyan-300">— {op.desc}</span>
+                                        <span className="flex items-center gap-2 font-semibold">{op.symbol}</span>
+                                        <span className="text-[12px] text-neutral-400">— {op.desc}</span>
                                     </label>
                                 ))}
                             </div>
-                            <label className="block text-sm mb-1">Base variant</label>
+                            <label className={fieldLabelClass}>Base variant</label>
                             <select
                                 value={compareBaseVariantId}
                                 onChange={e => setCompareBaseVariantId(e.target.value)}
                                 disabled={!selectedProjectId}
-                                className="w-full rounded px-2 py-1 text-sm bg-cyan-800 border border-cyan-600 focus:outline-none focus:border-cyan-400 mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className={`${selectClass} mb-3`}
                             >
                                 {variants.map(v => (
                                     <option key={v.id} value={v.id}>{v.name}</option>
                                 ))}
                             </select>
-                            <label className="block text-sm mb-1">Compare variant</label>
+                            <label className={fieldLabelClass}>Compare variant</label>
                             <select
                                 value={selectedCompareVariantId}
                                 onChange={e => setSelectedCompareVariantId(e.target.value)}
                                 disabled={!compareBaseVariantId}
-                                className="w-full rounded px-2 py-1 text-sm bg-cyan-800 border border-cyan-600 focus:outline-none focus:border-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className={selectClass}
                             >
                                 {variants.filter(v => v.id !== compareBaseVariantId).map(v => (
                                     <option key={v.id} value={v.id}>{v.name}</option>
@@ -543,17 +544,17 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                 }}
                                 disabled={!compareBaseVariantId || !selectedCompareVariantId}
                                 title="Swap variants"
-                                className="mt-2 w-full flex items-center justify-center gap-2 py-1 rounded border border-cyan-600 text-xs text-cyan-300 hover:bg-cyan-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150"
+                                className={`${linkButtonClass} mt-2 inline-flex items-center gap-1.5`}
                             >
-                                <FontAwesomeIcon icon={faSort} />
+                                <ArrowUpDown aria-hidden="true" size={14} />
                                 Swap variants
                             </button>
                         </div>
                     )}
 
-                    <div className="border-t border-cyan-700 pt-3 mb-4">
-                        <div className="relative mb-1 flex items-center gap-2 text-sm">
-                            <span>Evidence mode</span>
+                    <div className="mb-4 border-t border-white/10 pt-3">
+                        <div className="relative mb-1.5 flex items-center gap-2">
+                            <span className={`${fieldLabelClass} mb-0`}>Evidence mode</span>
                             <HelpPopover ariaLabel="Evidence mode help" role="tooltip" className="!static"
                                 surfaceClassName="!inset-x-0 !bottom-full !top-auto !mb-2 !mt-0 !w-full">
                                 <p>Applies to evidence in Vulnerabilities, SBOM, and Metrics.</p>
@@ -561,7 +562,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                 <p className="mt-2"><strong>Ever observed:</strong> Include historical evidence from older published scans in the selected scope.</p>
                             </HelpPopover>
                         </div>
-                        <div className="flex rounded border border-cyan-600 p-0.5 text-sm"
+                        <div className={`${segmentGroupClass} flex w-full`}
                             role="group" aria-label="Evidence mode">
                             {(['Current', 'Ever observed'] as const).map(label => {
                                 const historical = label === 'Ever observed';
@@ -569,9 +570,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                                 return (
                                     <button key={label} type="button" aria-pressed={selected}
                                         onClick={() => setDraftEvidence(historical === includeOutdated ? null : historical)}
-                                        className={`flex-1 rounded px-2 py-1 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50 ${
-                                            selected ? 'bg-cyan-700 text-white' : 'enabled:hover:bg-cyan-800'
-                                        }`}
+                                        className={`${segmentClass(selected)} flex-1 justify-center disabled:opacity-50`}
                                     >
                                         {label}
                                     </button>
@@ -580,17 +579,19 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                         </div>
                     </div>
 
-                    {applyError && <p role="alert" className="text-xs text-amber-300 mb-2">{applyError}</p>}
+                    {applyError && <p role="alert" className="mb-2 text-[12px] text-amber-300">{applyError}</p>}
 
                     {/* Apply button */}
+                    <div className="flex justify-end border-t border-white/10 pt-3">
                     <button
                         onClick={handleApply}
                         disabled={applyDisabled}
-                        className="w-full py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-semibold transition-colors duration-150"
+                        className={primaryButtonClass}
                         type="button"
                     >
                         Apply
                     </button>
+                    </div>
                 </fieldset>,
                 document.body
             )}

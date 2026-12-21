@@ -5,8 +5,9 @@ import type { AssessmentTargetPair } from '../handlers/assessments';
 import { formatPkgId } from '../helpers/pkgId';
 import TargetPairSelector from './TargetPairSelector';
 import AgentActionButton from './AgentActionButton';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faWandMagicSparkles } from '@fortawesome/free-solid-svg-icons';
+import { Sparkles } from 'lucide-react';
+import { choicePillClass, fieldLabelClass, primaryButtonClass, segmentClass, segmentGroupClass } from '../helpers/overviewStyles';
+import { vulnInlineErrorClass, vulnSelectClass, vulnTextareaClass } from '../helpers/vulnModalStyles';
 import type { AgentActionState } from '../types/agent';
 
 const targetKeys = (targets: AssessmentTargetPair[]) => targets
@@ -350,25 +351,25 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
         )}
 
         {findingsLoading && (
-            <p className="mt-3 text-xs text-gray-400 animate-pulse">Checking for previous package versions…</p>
+            <p className="mt-3 animate-pulse text-[13px] text-neutral-400">Checking for previous package versions…</p>
         )}
         {exactTargetMode && compatibilityError && (
-            <p role="alert" className="mt-3 rounded border border-red-700 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+            <p role="alert" className={vulnInlineErrorClass}>
                 {compatibilityError}
             </p>
         )}
         {!findingsLoading && outdatedPackages.size > 0 && (
-            <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 cursor-pointer select-none">
+            <label className="mt-3 flex cursor-pointer select-none items-center justify-between gap-3 rounded-[10px] border border-amber-600/50 bg-amber-950/30 px-3 py-2 text-[14px] text-amber-200">
                 <span>
                     <span className="block font-medium">Allow new assessments on outdated packages/variant</span>
-                    <span className="block text-xs text-amber-200/70">Changing this option resets the selected variants and packages.</span>
+                    <span className="block text-[12px] text-amber-200/70">Changing this option resets the selected variants and packages.</span>
                 </span>
                 <input
                     type="checkbox"
                     aria-label="Allow new assessments on outdated packages/variant"
                     checked={includeOutdatedPackages}
                     onChange={event => handleIncludeOutdatedPackages(event.target.checked)}
-                    className="h-4 w-4 accent-amber-500"
+                    className="h-4 w-4 rounded accent-amber-500"
                 />
             </label>
         )}
@@ -382,9 +383,9 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
             />
         )}
         {!exactTargetMode && variants && variants.length > 0 && (
-            <div className="mt-3 rounded-lg border border-gray-600 bg-gray-800/40 p-3">
-                <p className="mb-2 text-sm font-medium text-gray-200">Apply to variants:</p>
-                <span className="float-right -mt-7 text-xs text-gray-400">{selectedVariantIds.length} selected</span>
+            <div className="mt-3 rounded-[10px] border border-white/10 bg-[#1e2533]/60 p-3">
+                <p className="mb-2 text-[13px] font-medium text-neutral-200">Apply to variants:</p>
+                <span className="float-right -mt-7 text-[12px] text-neutral-400">{selectedVariantIds.length} selected</span>
                 <div className="flex flex-wrap gap-2">
                     {variants.map(v => {
                         const incompatible = allowedVariants !== null && !allowedVariants.has(v.id);
@@ -394,9 +395,8 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                         <label
                             key={v.id}
                             className={[
-                                'inline-flex items-center rounded-full border px-3 py-1.5 text-sm font-medium transition-colors select-none',
-                                selected ? 'border-blue-400 bg-blue-500/20 text-blue-100' : 'border-gray-600 bg-gray-700/60 text-gray-300 hover:border-gray-500',
-                                blocked ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
+                                choicePillClass(selected), 'select-none',
+                                blocked ? '!cursor-not-allowed opacity-40' : '',
                             ].join(' ')}
                             title={blocked ? 'Not every selected package version applies to this variant' : undefined}
                         >
@@ -405,9 +405,8 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                                 checked={selected}
                                 disabled={blocked}
                                 onChange={(e) => handleVariantToggle(v.id, e.target.checked)}
-                                className="sr-only"
+                                className="h-4 w-4 rounded accent-sfl-light"
                             />
-                            <span aria-hidden="true" className="mr-1.5 text-xs">{selected ? '✓' : '+'}</span>
                             <span>{v.name}</span>
                         </label>
                         );
@@ -416,9 +415,9 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
             </div>
         )}
         {!exactTargetMode && availablePackages && (availablePackages.length >= 1 || outdatedPackages.size > 0) && (
-            <div className="mt-3 rounded-lg border border-gray-600 bg-gray-800/40 p-3">
-                <p className="mb-2 text-sm font-medium text-gray-200">Apply to packages:</p>
-                <span className="float-right -mt-7 text-xs text-gray-400">{selectedPackages.length} selected</span>
+            <div className="mt-3 rounded-[10px] border border-white/10 bg-[#1e2533]/60 p-3">
+                <p className="mb-2 text-[13px] font-medium text-neutral-200">Apply to packages:</p>
+                <span className="float-right -mt-7 text-[12px] text-neutral-400">{selectedPackages.length} selected</span>
                 <div className="flex flex-wrap gap-2">
                     {packageOptions.map(pkg => {
                         const isActive = !defaultSelectedPackages || defaultSelectedPackages.length === 0 || defaultSelectedPackages.includes(pkg);
@@ -430,9 +429,8 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                         <label
                             key={pkg}
                             className={[
-                                'inline-flex items-center rounded-full border px-3 py-1.5 text-sm transition-colors select-none',
-                                selected ? 'border-blue-400 bg-blue-500/20 text-blue-100' : 'border-gray-600 bg-gray-700/60 text-gray-300 hover:border-gray-500',
-                                blocked ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
+                                choicePillClass(selected), 'select-none',
+                                blocked ? '!cursor-not-allowed opacity-40' : '',
                             ].join(' ')}
                             title={blocked ? 'This package version does not apply to every selected variant' : (isOutdated ? 'From a previous scan' : undefined)}
                         >
@@ -441,10 +439,9 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                                 checked={selected}
                                 disabled={blocked}
                                 onChange={(e) => handlePackageToggle(pkg, e.target.checked)}
-                                className="sr-only"
+                                className="h-4 w-4 rounded accent-sfl-light"
                             />
-                            <span aria-hidden="true" className="mr-1.5 text-xs">{selected ? '✓' : '+'}</span>
-                            <span className={`font-mono ${blocked ? 'text-gray-500' : isActive ? '' : 'italic'}`}>{formatPkgId(pkg)}</span>
+                            <span className={`font-mono ${blocked ? 'text-neutral-500' : isActive ? '' : 'italic'}`}>{formatPkgId(pkg)}</span>
                         </label>
                         );
                     })}
@@ -452,110 +449,125 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
             </div>
         )}
         {onAssessWithAi && (
-            <fieldset className="mt-3 rounded-lg border border-gray-600 bg-gray-800/40 p-3">
+            <fieldset className="my-4 flex flex-wrap items-center gap-3">
                 <legend className="sr-only">Select how an assessment is added</legend>
-                <p aria-hidden="true" className="mb-2 text-sm font-medium text-gray-200">Select how an assessment is added:</p>
-                <div className="flex flex-wrap items-center gap-6 text-sm text-gray-200">
-                    <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+                <span aria-hidden="true" className="text-[13px] font-medium text-neutral-300">Select how an assessment is added</span>
+                <div className={segmentGroupClass}>
+                    <label className={`${segmentClass(mode === 'manual')} cursor-pointer select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-sfl-light`}>
                         <input
                             type="radio"
                             name="new_assessment_mode"
                             value="manual"
                             checked={mode === 'manual'}
                             onChange={() => setMode('manual')}
-                            className="h-4 w-4 accent-blue-500"
+                            className="sr-only"
                         />
                         Manual
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+                    <label className={`${segmentClass(mode === 'ai')} cursor-pointer select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-sfl-light`}>
                         <input
                             type="radio"
                             name="new_assessment_mode"
                             value="ai"
                             checked={mode === 'ai'}
                             onChange={() => setMode('ai')}
-                            className="h-4 w-4 accent-blue-500"
+                            className="sr-only"
                         />
-                        <FontAwesomeIcon icon={faWandMagicSparkles} className="text-cyan-300" aria-hidden="true" />
+                        <Sparkles aria-hidden="true" size={14} />
                         AI
                     </label>
                 </div>
             </fieldset>
         )}
         {!aiMode && <>
-            <h3 className={onAssessWithAi ? "m-1 mt-3" : "m-1"}>
-                Status:
-                <select
-                    value={status}
-                    onChange={(event) => setStatus(event.target.value)}
-                    className="p-1 px-2 bg-gray-800 mr-4"
-                    name="new_assessment_status"
-                >
-                    <option value="under_investigation">Pending Assessment</option>
-                    <option value="affected">Affected / exploitable</option>
-                    <option value="fixed">Fixed / patched</option>
-                    <option value="not_affected">Not applicable</option>
-                    <option value="false_positive">False positive</option>
-                </select>
-                {status == "not_affected" && <>
-                    Justification:
+            <div className="grid gap-4 md:grid-cols-2">
+                <label className="block">
+                    <span className={fieldLabelClass}>Status</span>
                     <select
-                        value={justification}
-                        onChange={(event) => setJustification(event.target.value)}
-                        className="p-1 px-2 bg-gray-800"
-                        name="new_assessment_justification"
+                        value={status}
+                        onChange={(event) => setStatus(event.target.value)}
+                        className={vulnSelectClass}
+                        name="new_assessment_status"
                     >
-                        <option value="none">No justification</option>
-                        <option value="component_not_present">Component not present</option>
-                        <option value="vulnerable_code_not_present">vulnerable code not present</option>
-                        <option value="code_not_reachable">The vulnerable code is not invoked at runtime</option>
-                        <option value="requires_configuration">Exploitability requires a configurable option to be set/unset</option>
-                        <option value="requires_environment">Exploitability requires a certain environment which is not present</option>
-                        <option value="inline_mitigations_already_exist">Inline Mitigation already exist</option>
+                        <option value="under_investigation">Pending Assessment</option>
+                        <option value="affected">Affected / exploitable</option>
+                        <option value="fixed">Fixed / patched</option>
+                        <option value="not_affected">Not applicable</option>
+                        <option value="false_positive">False positive</option>
                     </select>
-                </>}
-            </h3>
-            {(status == "not_affected" || status == "false_positive") && <>
-                <textarea
-                    value={impact}
-                    onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setImpact(event.target.value)}
-                    name="new_assessment_impact"
-                    className="bg-gray-800 m-1 p-1 px-2 min-w-[50%] placeholder:text-slate-400 resize-vertical whitespace-pre-wrap"
-                    rows={3}
-                    placeholder="why this vulnerability is not exploitable ?"
-                /><br/>
-            </>}
-            <textarea
-                value={statusNotes}
-                onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setStatusNotes(event.target.value)}
-                name="new_assessment_status_notes"
-                className="bg-gray-800 m-1 p-1 px-2 min-w-[50%] placeholder:text-slate-400 resize-vertical whitespace-pre-wrap"
-                rows={3}
-                placeholder="Free text notes about your review, details, actions taken, ..."
-            /><br/>
-            <textarea
-                value={workaround}
-                onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setWorkaround(event.target.value)}
-                name="new_assessment_workaround"
-                className="bg-gray-800 m-1 p-1 px-2 min-w-[50%] placeholder:text-slate-400 text-white resize-vertical whitespace-pre-wrap"
-                rows={3}
-                placeholder="Describe workaround here if available"
-            /><br/>
-            <button
-                onClick={addAssessment}
-                type="button"
-                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center"
-            >Add assessment</button>
+                </label>
+                {status == "not_affected" && (
+                    <label className="block">
+                        <span className={fieldLabelClass}>Justification</span>
+                        <select
+                            value={justification}
+                            onChange={(event) => setJustification(event.target.value)}
+                            className={vulnSelectClass}
+                            name="new_assessment_justification"
+                        >
+                            <option value="none">No justification</option>
+                            <option value="component_not_present">Component not present</option>
+                            <option value="vulnerable_code_not_present">vulnerable code not present</option>
+                            <option value="code_not_reachable">The vulnerable code is not invoked at runtime</option>
+                            <option value="requires_configuration">Exploitability requires a configurable option to be set/unset</option>
+                            <option value="requires_environment">Exploitability requires a certain environment which is not present</option>
+                            <option value="inline_mitigations_already_exist">Inline Mitigation already exist</option>
+                        </select>
+                    </label>
+                )}
+                {(status == "not_affected" || status == "false_positive") && (
+                    <label className="block md:col-span-2">
+                        <span className={fieldLabelClass}>Impact</span>
+                        <textarea
+                            value={impact}
+                            onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setImpact(event.target.value)}
+                            name="new_assessment_impact"
+                            className={vulnTextareaClass}
+                            rows={3}
+                            placeholder="why this vulnerability is not exploitable ?"
+                        />
+                    </label>
+                )}
+                <label className="block md:col-start-1">
+                    <span className={fieldLabelClass}>Workaround</span>
+                    <textarea
+                        value={workaround}
+                        onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setWorkaround(event.target.value)}
+                        name="new_assessment_workaround"
+                        className={vulnTextareaClass}
+                        rows={3}
+                        placeholder="Describe workaround here if available"
+                    />
+                </label>
+                <label className="block">
+                    <span className={fieldLabelClass}>Notes</span>
+                    <textarea
+                        value={statusNotes}
+                        onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setStatusNotes(event.target.value)}
+                        name="new_assessment_status_notes"
+                        className={vulnTextareaClass}
+                        rows={3}
+                        placeholder="Free text notes about your review, details, actions taken, ..."
+                    />
+                </label>
+            </div>
+            <div className="mt-4 flex justify-end">
+                <button
+                    onClick={addAssessment}
+                    type="button"
+                    className={primaryButtonClass}
+                >Add assessment</button>
+            </div>
         </>}
-        {aiMode && onAssessWithAi && <div>
+        {aiMode && onAssessWithAi && <div className="mt-4 flex justify-end">
             <AgentActionButton
                 state={aiState}
                 label="Start assessing"
                 onRun={() => onAssessWithAi(aiTargets)}
                 disabled={aiTargets.length === 0}
                 title={aiTargets.length === 0 ? "Select at least one variant and one package" : "Assess the selected targets with AI"}
-                iconClassName="mr-2"
-                className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-center font-medium hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-800 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-blue-600"
+                iconClassName="h-4 w-4"
+                className={primaryButtonClass}
             />
         </div>}
 

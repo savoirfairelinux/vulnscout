@@ -40,7 +40,7 @@ describe('MessageBanner', () => {
                 onClose={() => {}}
             />
         );
-        expect(container.firstChild).toHaveClass('bg-blue-800', 'border-blue-900');
+        expect(container.firstChild).toHaveClass('bg-sky-800', 'border-sky-700/60');
     });
 
     test('does not render when invisible', () => {

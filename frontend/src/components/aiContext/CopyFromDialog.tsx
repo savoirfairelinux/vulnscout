@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner } from "@fortawesome/free-solid-svg-icons";
-import ModalShell from "../ModalShell";
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, FIELD, HELP, LABEL, WARNING } from "./styles";
+import { Loader2 } from "lucide-react";
+import { selectClass } from "../../helpers/overviewStyles";
+import ModalShell, { ModalActions, ModalButton } from "../ModalShell";
+import { LABEL, WARNING } from "./styles";
 
 export type CopySourceProject = { id: string; name: string; variants: { id: string; name: string }[] };
 
@@ -42,13 +42,13 @@ function CopyFromDialog({ isOpen, currentVariantId, projects, onCopy, onClose }:
     };
 
     const footer = (
-        <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => { void handleCopy(); }} disabled={!source || copying} className={BUTTON_PRIMARY}>
-                {copying && <FontAwesomeIcon icon={faSpinner} spin />}
+        <ModalActions>
+            <ModalButton onClick={onClose} disabled={copying}>Cancel</ModalButton>
+            <ModalButton variant="primary" onClick={() => { void handleCopy(); }} disabled={!source || copying}>
+                {copying && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                 Copy
-            </button>
-            <button type="button" onClick={onClose} disabled={copying} className={BUTTON_SECONDARY}>Cancel</button>
-        </div>
+            </ModalButton>
+        </ModalActions>
     );
 
     return (
@@ -63,9 +63,9 @@ function CopyFromDialog({ isOpen, currentVariantId, projects, onCopy, onClose }:
             size="compact"
             testId="copy-from-backdrop"
         >
-            <div className="space-y-3">
+            <div className="space-y-4">
                 {groups.length === 0 ? (
-                    <p className={HELP}>No other variant to copy from.</p>
+                    <p className="text-[14px] text-neutral-300">No other variant to copy from.</p>
                 ) : (
                     <div>
                         <label htmlFor={SELECT_ID} className={LABEL}>Source variant</label>
@@ -74,7 +74,7 @@ function CopyFromDialog({ isOpen, currentVariantId, projects, onCopy, onClose }:
                             value={source}
                             onChange={event => setSource(event.target.value)}
                             disabled={copying}
-                            className={FIELD}
+                            className={selectClass}
                         >
                             <option value="">Choose a variant…</option>
                             {groups.map(p => (

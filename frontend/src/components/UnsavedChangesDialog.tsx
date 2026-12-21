@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "./aiContext/styles";
+import { outlineButtonClass, primaryButtonClass } from "../helpers/overviewStyles";
 
 type Props = {
     label: string;
@@ -54,14 +54,16 @@ function UnsavedChangesDialog({ label, onSave, onDiscard, onCancel }: Readonly<P
                 aria-modal="true"
                 aria-labelledby={titleId}
                 aria-describedby={textId}
-                className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-800 p-5 text-neutral-100 shadow-2xl"
+                className="w-full max-w-md overflow-hidden rounded-[16px] border border-white/10 bg-neutral-900 text-neutral-100 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)]"
             >
-                <h2 id={titleId} className="text-lg font-semibold text-white">Unsaved changes</h2>
-                <p id={textId} className="mt-2 text-sm text-zinc-300">You have unsaved changes in {label}.</p>
-                <div className="mt-5 flex justify-end gap-3">
-                    <button ref={saveRef} type="button" className={BUTTON_PRIMARY} onClick={onSave}>Save</button>
-                    <button type="button" className={BUTTON_SECONDARY} onClick={onDiscard}>Discard</button>
-                    <button type="button" className={BUTTON_SECONDARY} onClick={onCancel}>Cancel</button>
+                <div className="px-6 py-5">
+                    <h2 id={titleId} className="text-[17px] font-semibold text-neutral-50">Unsaved changes</h2>
+                    <p id={textId} className="mt-2 text-[14px] text-neutral-300">You have unsaved changes in {label}.</p>
+                </div>
+                <div className="flex justify-end gap-3 border-t border-white/10 bg-neutral-950 px-6 py-4">
+                    <button ref={saveRef} type="button" className={primaryButtonClass} onClick={onSave}>Save</button>
+                    <button type="button" className={outlineButtonClass} onClick={onDiscard}>Discard</button>
+                    <button type="button" className={outlineButtonClass} onClick={onCancel}>Cancel</button>
                 </div>
             </div>
         </div>

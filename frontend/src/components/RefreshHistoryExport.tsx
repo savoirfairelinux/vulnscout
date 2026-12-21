@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faDownload } from "@fortawesome/free-solid-svg-icons";
+import { Download } from "lucide-react";
 import ExportWizard from "./ExportWizard";
 import Projects from "../handlers/project";
 import type { Project } from "../handlers/project";
 import Variants from "../handlers/variant";
 import type { Variant } from "../handlers/variant";
+import { toolbarButtonClass } from "../helpers/overviewStyles";
 
 type Props = {
     projectId?: string;
@@ -49,12 +49,12 @@ export default function RefreshHistoryExport({ projectId }: Readonly<Props>) {
     }, [isOpen, projectId, retry]);
 
     return <>
-        <button type="button" className="flex items-center gap-1.5 px-3 py-1 rounded text-white border border-green-500 bg-green-700 hover:bg-green-600 transition-colors"
+        <button type="button" className={toolbarButtonClass}
             onClick={() => {
                 setScope({ status: "loading" });
                 setIsOpen(true);
             }}>
-            <FontAwesomeIcon icon={faDownload} aria-hidden="true" />
+            <Download aria-hidden="true" size={16} strokeWidth={2} />
             Export vulnerability history
         </button>
         <ExportWizard

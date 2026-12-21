@@ -176,9 +176,9 @@ test('starts on a depth-1 neighborhood graph and highlights the active view', as
     expect(screen.getByRole('combobox', { name: 'Graph depth' })).toHaveValue('1');
     expect(screen.getByText('3 of 3 packages within 1 level')).toBeInTheDocument();
     expect(graphButton).toHaveAttribute('aria-pressed', 'true');
-    expect(graphButton).toHaveClass('border-cyan-600', 'bg-cyan-50');
+    expect(graphButton).toHaveClass('bg-cyan-800', 'text-white');
     expect(treeButton).toHaveAttribute('aria-pressed', 'false');
-    expect(treeButton).not.toHaveClass('border-cyan-600');
+    expect(treeButton).not.toHaveClass('bg-cyan-800');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Graph depth' }), '2');
     expect(screen.getByText('3 of 3 packages within 2 levels')).toBeInTheDocument();
     await user.type(screen.getByRole('searchbox'), 'lib');
@@ -188,9 +188,9 @@ test('starts on a depth-1 neighborhood graph and highlights the active view', as
     await user.click(treeButton);
     expect(screen.getByRole('tree')).toBeVisible();
     expect(treeButton).toHaveAttribute('aria-pressed', 'true');
-    expect(treeButton).toHaveClass('border-cyan-600', 'bg-cyan-50');
+    expect(treeButton).toHaveClass('bg-cyan-800', 'text-white');
     expect(graphButton).toHaveAttribute('aria-pressed', 'false');
-    expect(graphButton).not.toHaveClass('border-cyan-600');
+    expect(graphButton).not.toHaveClass('bg-cyan-800');
 });
 
 test('explains each direction with a tooltip and keeps the header compact', () => {

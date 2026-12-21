@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ChangeEvent, ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBook, faFileImport } from "@fortawesome/free-solid-svg-icons";
+import { BookOpen, Download, Layers, Loader2, TriangleAlert } from "lucide-react";
 import type { Project } from "../handlers/project";
 import type { Variant } from "../handlers/variant";
 import Context, { ContextSaveError } from "../handlers/context";
@@ -19,7 +18,8 @@ import ProjectDescriptionPanel from "../components/aiContext/ProjectDescriptionP
 import ContextTransferControls, { ImportDetails } from "../components/aiContext/ContextTransferControls";
 import VariantEditor, { type VariantTab } from "../components/aiContext/VariantEditor";
 import CopyFromDialog, { type CopySourceProject } from "../components/aiContext/CopyFromDialog";
-import { BUTTON_SECONDARY, ERROR } from "../components/aiContext/styles";
+import { BUTTON_SECONDARY, PANEL } from "../components/aiContext/styles";
+import { emptyStateClass, iconButtonClass } from "../helpers/overviewStyles";
 import { type AgentViewContext, type AgentAction } from "../types/agent";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { agentActionState, enqueueAgentActions, openAgentChat, removeAgentTask } from "../handlers/agentQueue";
@@ -646,22 +646,25 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                 </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-4">
-                <h1 className="text-3xl font-bold text-white">AI Assessment Context</h1>
+            <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-[20px] font-bold leading-tight text-white">AI Assessment Context</h1>
                 <a
                     href={docUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className={iconButtonClass}
                     >
-                    <FontAwesomeIcon icon={faBook} size='lg' />
+                    <BookOpen aria-hidden="true" className="h-[18px] w-[18px]" />
                 </a>
                 <span
                     role="status"
-                    className={dirty ? "rounded-full border border-amber-400/60 px-3 py-0.5 text-xs font-semibold text-amber-300" : ""}
+                    className={dirty
+                        ? "inline-flex items-center gap-1.5 rounded-full border border-amber-500/60 bg-amber-950/40 px-2.5 py-0.5 text-[13px] font-semibold text-amber-300"
+                        : ""}
                 >
+                    {dirty && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
                     {dirty ? `Unsaved changes in ${openLabel}` : ''}
                 </span>
 
@@ -676,9 +679,14 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
             <ImportDetails result={importDetails} />
 
             {!projectId ? (
-                <p className="text-sm text-zinc-400">Select a project with the project/variant selector in the top bar.</p>
+                <div className={`${emptyStateClass} flex flex-col items-center gap-3`}>
+                    <span aria-hidden="true" className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-cyan-500/15 text-cyan-300">
+                        <Layers className="h-5 w-5" />
+                    </span>
+                    <p>Select a project with the project/variant selector in the top bar.</p>
+                </div>
             ) : (
-                <div className="flex items-start gap-4">
+                <div className="flex flex-col gap-6 md:flex-row md:items-start">
                     <ContextSidebar
                         projectName={projectName}
                         variants={variants ?? []}
@@ -686,7 +694,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                         selected={selected}
                         onSelect={next => { void handleSelect(next); }}
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-4">
                         {selected?.kind === 'project' && (
                             <ProjectDescriptionPanel
                                 projectName={projectName}
@@ -700,10 +708,21 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                         )}
                         {selected?.kind === 'variant' && (
                             <>
-                                {fieldError && <p role="alert" className={`${ERROR} mb-2`}>{fieldError}</p>}
-                                {aiNotice && <div className="mb-2"><AiDraftNotice notice={aiNotice} onDiscard={() => { void discardAiDraft(); }} busy={busy} /></div>}
+                                {fieldError && (
+                                    <p role="alert"
+                                        className="flex items-start gap-2 rounded-[12px] border border-red-500/60 bg-red-950/40 px-4 py-3 text-[14px] text-red-200">
+                                        <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-red-300" />
+                                        {fieldError}
+                                    </p>
+                                )}
+                                {aiNotice && <AiDraftNotice notice={aiNotice} onDiscard={() => { void discardAiDraft(); }} busy={busy} />}
                                 {variantDraft.baseline === null ? (
-                                    <p className="text-sm text-zinc-400">{variantDraft.loading ? 'Loading variant context…' : ''}</p>
+                                    variantDraft.loading ? (
+                                        <p className={`${PANEL} flex items-center gap-2 text-[14px] text-neutral-300`}>
+                                            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-sfl-light" />
+                                            Loading variant context…
+                                        </p>
+                                    ) : null
                                 ) : (
                                     <VariantEditor
                                         projectName={projectName}
@@ -724,7 +743,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                                             <AgentActionButton
                                                 state={fillState}
                                                 label="Fill from document with AI…"
-                                                icon={faFileImport}
+                                                icon={Download}
                                                 onRun={() => fileInputRef.current?.click()}
                                                 disabled={fillBlocked !== null || busy}
                                                 title={fillBlocked ?? FILL_TEXT}

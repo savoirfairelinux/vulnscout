@@ -4,6 +4,9 @@ import Assessments from "../handlers/assessments";
 import ConfirmationModal from "./ConfirmationModal";
 import FileInputButton from "./FileInputButton";
 import HelpPopover from "./HelpPopover";
+import { fieldLabelClass, inputClass } from "../helpers/overviewStyles";
+
+const HELP_BUTTON = "text-sfl-link hover:text-cyan-100";
 
 type Action = { kind: "upload"; files: File[]; description: string } | { kind: "delete"; file: ContextFile };
 
@@ -84,10 +87,10 @@ function CodebaseReferences({ variantId, initialFiles, disabled, notify }: Reado
 
     const unavailable = disabled || busy || !variantId;
     return (
-        <section aria-label="Codebase references" className="space-y-2">
+        <section aria-label="Codebase references" className="space-y-3 rounded-[12px] border border-white/10 bg-neutral-800/60 p-4">
             <div className="flex items-center gap-2">
-                <h3 className="text-sm text-zinc-300">Codebase References</h3>
-                <HelpPopover ariaLabel="Codebase references help" role="tooltip" buttonClassName="text-sky-300 hover:text-sky-100" surfaceClassName="w-[360px] p-3">
+                <h3 className="text-[15px] font-semibold text-neutral-50">Codebase References</h3>
+                <HelpPopover ariaLabel="Codebase references help" role="tooltip" buttonClassName={HELP_BUTTON} surfaceClassName="w-[360px] p-3">
                     Upload source files or ZIP, TAR, TAR.GZ/TGZ archives for the embedded Agent and external MCP clients.
                     References are saved immediately for this variant, separately from the context form.
                     Archives are limited to 500,000 entries. Binary files cannot be read as source.
@@ -98,7 +101,7 @@ function CodebaseReferences({ variantId, initialFiles, disabled, notify }: Reado
                 role="region"
                 aria-label="Drop codebase files"
                 aria-disabled={unavailable}
-                className={`rounded border-2 border-dashed p-4 ${dragging ? "border-cyan-400 bg-cyan-950/40" : "border-slate-600"} ${unavailable ? "opacity-40" : ""}`}
+                className={`rounded-[12px] border border-dashed p-4 transition-colors ${dragging ? "border-sfl-light bg-cyan-950/40" : "border-white/20 bg-white/[0.02]"} ${unavailable ? "opacity-40" : ""}`}
                 onDragOver={event => { event.preventDefault(); if (!unavailable) setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={event => {
@@ -108,7 +111,7 @@ function CodebaseReferences({ variantId, initialFiles, disabled, notify }: Reado
                     if (dropped.length) void requestAction({ kind: "upload", files: dropped, description });
                 }}
             >
-                <label htmlFor="ai-codebase-files" className="block text-sm text-zinc-300 mb-2">
+                <label htmlFor="ai-codebase-files" className="mb-2 block text-[13px] text-neutral-300">
                     {busy ? "Updating references..." : "Drag and drop files here, or choose files"}
                 </label>
                 <FileInputButton
@@ -124,10 +127,10 @@ function CodebaseReferences({ variantId, initialFiles, disabled, notify }: Reado
                     }}
                 />
             </div>
-            <div className="block text-sm text-zinc-300">
+            <div>
                 <div className="flex items-center gap-2">
-                    <label htmlFor="ai-codebase-description">Reference description</label>
-                    <HelpPopover ariaLabel="Reference description help" role="tooltip" buttonClassName="text-sky-300 hover:text-sky-100" surfaceClassName="w-[320px] p-3">
+                    <label htmlFor="ai-codebase-description" className={`${fieldLabelClass} !mb-0`}>Reference description</label>
+                    <HelpPopover ariaLabel="Reference description help" role="tooltip" buttonClassName={HELP_BUTTON} surfaceClassName="w-[320px] p-3">
                         Optional. Applied to the next upload.
                     </HelpPopover>
                 </div>
@@ -137,23 +140,23 @@ function CodebaseReferences({ variantId, initialFiles, disabled, notify }: Reado
                     value={description}
                     onChange={event => setDescription(event.target.value)}
                     disabled={unavailable}
-                    className="block w-full rounded px-2 py-1.5 mt-1 text-sm bg-slate-900/60 border border-slate-600 text-white disabled:opacity-40"
+                    className={`${inputClass} mt-1.5 block`}
                     placeholder="e.g. Complete source for this variant, or selected component only"
                 />
             </div>
-            {files.length === 0 ? <p className="text-xs text-zinc-400">No codebase references uploaded.</p> : (
+            {files.length === 0 ? <p className="text-[13px] text-neutral-400">No codebase references uploaded.</p> : (
                 <ul className="space-y-2">
                     {files.map(file => (
-                        <li key={file.id} className="flex items-center justify-between gap-2 rounded bg-slate-900/60 p-2 text-sm text-zinc-300">
+                        <li key={file.id} className="flex items-center justify-between gap-2 rounded-[10px] border border-white/10 bg-[#2a2a2e] px-3 py-2 text-[13px] text-neutral-200">
                             <span className="break-all">
-                                {file.original_name}
-                                {file.description && <span className="block text-xs text-zinc-400">{file.description}</span>}
+                                <span className="font-mono text-[12.5px]">{file.original_name}</span>
+                                {file.description && <span className="block text-[12px] text-neutral-400">{file.description}</span>}
                             </span>
                             <button
                                 type="button"
                                 aria-label={`Delete reference ${file.original_name}`}
                                 disabled={unavailable}
-                                className="text-red-400 hover:text-red-300 disabled:opacity-40"
+                                className="rounded-md px-1.5 py-1 font-semibold text-red-300 hover:bg-red-900/30 hover:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:opacity-40"
                                 onClick={() => void requestAction({ kind: "delete", file })}
                             >Delete</button>
                         </li>

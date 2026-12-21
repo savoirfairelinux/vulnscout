@@ -4,8 +4,8 @@ import { RATING_OPTIONS, nextId } from "../../helpers/strideModel";
 import FieldErrorText from "./FieldErrorText";
 import { RequiredMark, RequiredNote } from "./RequiredMark";
 import { describeField } from "./fieldErrors";
-import { CELL, CELL_FIELD, RemoveButton, TH } from "./SystemTables";
-import { BUTTON_SECONDARY, FIELD, HELP } from "./styles";
+import { CELL, CELL_TEXTAREA, EditableTable, RemoveButton, RowIdHeader, TableCard, TH } from "./SystemTables";
+import { CHECKBOX, HELP, TABLE_ROW, checkOptionClass, ratingSelectClass } from "./styles";
 
 type Props = {
     draft: VariantDraft;
@@ -26,7 +26,7 @@ function RatingSelect({ value, label, path, errors, disabled, onChange }: Readon
 }>) {
     return (
         <td className={CELL}>
-            <select className={FIELD} aria-label={label} value={value ?? ''} disabled={disabled}
+            <select className={ratingSelectClass(value)} aria-label={label} value={value ?? ''} disabled={disabled}
                 onChange={e => onChange(e.target.value === '' ? null : e.target.value as Rating)}
                 {...describeField(path, errors)}>
                 {RATING_OPTIONS.map(o => <option key={o.label} value={o.value ?? ''}>{o.label}</option>)}
@@ -42,7 +42,7 @@ function TextCell({ value, label, path, errors, disabled, onChange }: Readonly<{
 }>) {
     return (
         <td className={CELL}>
-            <textarea rows={2} className={CELL_FIELD} aria-label={label} value={value} disabled={disabled}
+            <textarea rows={3} className={`${CELL_TEXTAREA} min-w-[10rem]`} aria-label={label} value={value} disabled={disabled}
                 onChange={e => onChange(e.target.value)} {...describeField(path, errors)} />
             <FieldErrorText path={path} errors={errors} />
         </td>
@@ -60,13 +60,18 @@ function ThreatList({ draft, risk, index, errors, disabled, onChange }: Readonly
         <td className={CELL}>
             <fieldset {...describeField(path, errors)}>
                 <legend className="sr-only">{`Risk ${risk.id} threats`}</legend>
-                {draft.stride.threats.map(threat => (
-                    <label key={threat.id} className="flex items-center gap-1.5 text-sm text-zinc-200">
-                        <input type="checkbox" checked={risk.threat_ids.includes(threat.id)} disabled={disabled}
-                            onChange={e => toggle(threat.id, e.target.checked)} />
-                        {threatLabel(threat.id, threat.description)}
-                    </label>
-                ))}
+                <div className="flex min-w-[14rem] flex-col gap-1.5">
+                    {draft.stride.threats.map(threat => {
+                        const checked = risk.threat_ids.includes(threat.id);
+                        return (
+                            <label key={threat.id} className={checkOptionClass(checked)}>
+                                <input type="checkbox" className={CHECKBOX} checked={checked} disabled={disabled}
+                                    onChange={e => toggle(threat.id, e.target.checked)} />
+                                {threatLabel(threat.id, threat.description)}
+                            </label>
+                        );
+                    })}
+                </div>
             </fieldset>
             <FieldErrorText path={path} errors={errors} />
         </td>
@@ -81,8 +86,8 @@ function RiskRow({ draft, risk, index, errors, disabled, onEdit, onRemove }: Rea
     const path = (field: string) => `risks[${index}].${field}`;
     const common = { errors, disabled };
     return (
-        <tr className="border-t border-slate-700">
-            <th scope="row" className="px-2 py-1 text-left text-sm font-mono text-zinc-200">{risk.id}</th>
+        <tr className={TABLE_ROW}>
+            <RowIdHeader id={risk.id} />
             <TextCell {...common} value={risk.description} label={`${label} description`} path={path('description')}
                 onChange={v => onEdit(index, { description: v })} />
             <ThreatList draft={draft} risk={risk} index={index} errors={errors} disabled={disabled}
@@ -120,36 +125,36 @@ function RisksTab({ draft, onDraftChange, fieldErrors, disabled = false }: Reado
     };
     return (
         <div className="space-y-4">
-            <div className="space-y-2">
-                <h3 id="ai-variant-risks-heading" className="text-sm font-semibold text-zinc-200">Risks</h3>
-                <RequiredNote />
-                <div className="overflow-x-auto">
-                    <table aria-labelledby="ai-variant-risks-heading" className="w-full min-w-[40rem] table-auto border-collapse">
-                        <thead>
-                            <tr>
-                                <th scope="col" className={TH}>ID</th>
-                                <th scope="col" className={TH}>Description</th>
-                                <th scope="col" className={TH}>Threats<RequiredMark /></th>
-                                {HEADERS.map(h => <th key={h} scope="col" className={TH}>{h}</th>)}
-                                <th scope="col" className={TH}><span className="sr-only">Remove</span></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {stride.risks.map((risk, index) => (
-                                <RiskRow key={risk.id} draft={draft} risk={risk} index={index} errors={fieldErrors}
-                                    disabled={disabled} onEdit={edit} onRemove={remove} />
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-                {stride.risks.length === 0 && <p className={HELP}>No risks yet.</p>}
-                <FieldErrorText path="risks" errors={fieldErrors} />
-                <button type="button" className={BUTTON_SECONDARY} disabled={disabled || noThreats}
-                    aria-describedby={noThreats ? 'ai-variant-risks-add-hint' : undefined} onClick={add}>
-                    Add risk
-                </button>
-                {noThreats && <p id="ai-variant-risks-add-hint" className={HELP}>Add a threat first.</p>}
-            </div>
+            <RequiredNote />
+            <TableCard headingId="ai-variant-risks-heading" title="Risks" count={stride.risks.length}
+                addLabel="Add risk" addDisabled={disabled || noThreats}
+                addDescribedBy={noThreats ? 'ai-variant-risks-add-hint' : undefined} onAdd={add}
+                footer={(
+                    <>
+                        {noThreats && stride.risks.length > 0 && (
+                            <p id="ai-variant-risks-add-hint" className={`${HELP} px-4 py-2`}>Add a threat first.</p>
+                        )}
+                        <div className="px-4 empty:hidden"><FieldErrorText path="risks" errors={fieldErrors} /></div>
+                    </>
+                )}>
+                <EditableTable headingId="ai-variant-risks-heading" minWidth="min-w-[64rem]" headers={[
+                    <th key="id" scope="col" className={TH}>ID</th>,
+                    <th key="description" scope="col" className={TH}>Description</th>,
+                    <th key="threats" scope="col" className={TH}>Threats<RequiredMark /></th>,
+                    ...HEADERS.map(h => <th key={h} scope="col" className={TH}>{h}</th>),
+                    <th key="remove" scope="col" className={TH}><span className="sr-only">Remove</span></th>,
+                ]} empty={stride.risks.length === 0 ? (
+                    <>
+                        No risks yet.
+                        {noThreats && <span id="ai-variant-risks-add-hint" className="ml-1">Add a threat first.</span>}
+                    </>
+                ) : undefined}>
+                    {stride.risks.map((risk, index) => (
+                        <RiskRow key={risk.id} draft={draft} risk={risk} index={index} errors={fieldErrors}
+                            disabled={disabled} onEdit={edit} onRemove={remove} />
+                    ))}
+                </EditableTable>
+            </TableCard>
         </div>
     );
 }

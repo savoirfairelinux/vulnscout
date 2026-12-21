@@ -1319,7 +1319,7 @@ describe('AIContext page', () => {
             await copyFrom(user, 'Variant 3');
 
             const banner = await screen.findByText('Copied the context of Project B / Variant 3. Review it, then Save changes.');
-            expect(banner.closest('[role="alert"]')).toHaveClass('bg-blue-800');
+            expect(banner.closest('[role="alert"]')).toHaveClass('bg-sky-800');
             expect(screen.getByLabelText('Variant description')).toHaveValue('Copied desc');
             expect(screen.getByLabelText('Environment')).toHaveValue('Plant');
             expect(screen.queryByText('source.zip')).not.toBeInTheDocument();

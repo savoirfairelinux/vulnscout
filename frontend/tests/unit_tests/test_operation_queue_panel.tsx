@@ -234,7 +234,7 @@ describe('OperationQueuePanel', () => {
             />,
         );
         await user.click(screen.getByRole('button', { name: /nvd scan – variant 1 complete/i }));
-        expect(container.querySelector('.bg-green-500')).toHaveStyle({ width: '100%' });
+        expect(container.querySelector('.bg-emerald-400')).toHaveStyle({ width: '100%' });
 
         rerender(
             <OperationQueuePanel
@@ -248,7 +248,7 @@ describe('OperationQueuePanel', () => {
                 onDismiss={jest.fn()}
             />,
         );
-        expect(container.querySelector('.bg-cyan-500')).toHaveStyle({ width: '100%' });
+        expect(container.querySelector('.bg-cyan-400')).toHaveStyle({ width: '100%' });
     });
 
     it('shows the completion percentage next to the progress message', () => {
@@ -325,5 +325,18 @@ describe('OperationQueuePanel', () => {
         );
         expect(screen.queryByRole('button', { name: 'Cancel Grype Scan – Variant 1' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /close/i })).toBeInTheDocument();
+    });
+
+    it('exposes the full label as a tooltip so long variant names can truncate', () => {
+        const variantName = 'a'.repeat(42);
+        render(
+            <OperationQueuePanel
+                operation={makeOperation('done', { scope: { variant_id: 'variant-1', variant_name: variantName, project_id: 'project-1' } })}
+                icon={faCircleInfo}
+                colors={colors}
+            />,
+        );
+        const fullLabel = `Grype Scan – ${variantName} complete`;
+        expect(screen.getByText(fullLabel)).toHaveAttribute('title', fullLabel);
     });
 });

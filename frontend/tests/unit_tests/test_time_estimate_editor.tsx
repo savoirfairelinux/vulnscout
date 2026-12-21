@@ -43,7 +43,7 @@ describe('TimeEstimateEditor component', () => {
     render(<TimeEstimateEditor actualEstimate={{}} onSaveTimeEstimation={onSave} />);
 
     // Find the help button by its class
-    const helpButton = document.querySelector('button.hover\\:text-blue-400') as HTMLElement;
+    const helpButton = screen.getByRole('button', { name: 'Time estimate format help' });
     expect(helpButton).toBeInTheDocument();
     fireEvent.click(helpButton);
 
@@ -53,7 +53,7 @@ describe('TimeEstimateEditor component', () => {
   test('hides help text when toggled twice', () => {
     const onSave = jest.fn();
     render(<TimeEstimateEditor actualEstimate={{}} onSaveTimeEstimation={onSave} />);
-    const btn = document.querySelector('button.hover\\:text-blue-400') as HTMLElement;
+    const btn = screen.getByRole('button', { name: 'Time estimate format help' });
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
     expect(screen.getByText(/Time scale: 1 month = 4 weeks/i)).toBeInTheDocument();

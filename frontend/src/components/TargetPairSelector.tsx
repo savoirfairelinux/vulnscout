@@ -1,6 +1,7 @@
 import type { AssessmentTargetPair } from '../handlers/assessments';
 import type { Variant } from '../handlers/variant';
 import { formatPkgId } from '../helpers/pkgId';
+import { ghostButtonClass, outlineButtonClass } from '../helpers/overviewStyles';
 
 type Props = {
     variants: Variant[];
@@ -64,21 +65,21 @@ export default function TargetPairSelector({
         keys.length > 0 && keys.every(key => selectedKeys.has(key));
 
     return (
-        <div className="mt-3 rounded-lg border border-gray-600 bg-gray-800/40 p-3">
+        <div className="mt-3 rounded-[12px] border border-white/10 bg-white/[0.02] p-4">
             <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
-                    <p className="text-sm font-medium text-gray-200">Apply to exact targets:</p>
-                    <p className="text-xs text-gray-400">
+                    <p className="text-[14px] font-semibold text-neutral-100">Apply to exact targets:</p>
+                    <p className="text-[13px] text-neutral-400">
                         Select each valid variant and package pair independently.
                     </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-xs text-gray-400">{selectedKeys.size} selected</span>
+                    <span className="text-[13px] tabular-nums text-neutral-300">{selectedKeys.size} selected</span>
                     <button
                         type="button"
                         disabled={compatibleKeys.length === 0}
                         onClick={() => setKeys(compatibleKeys, true)}
-                        className="rounded border border-blue-500/60 px-2 py-1 text-xs text-blue-200 hover:bg-blue-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                        className={`${outlineButtonClass} !h-8 !px-3 !text-[13px]`}
                     >
                         Select all
                     </button>
@@ -86,17 +87,17 @@ export default function TargetPairSelector({
                         type="button"
                         disabled={selectedKeys.size === 0}
                         onClick={() => emit(new Set())}
-                        className="rounded border border-gray-600 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        className={`${ghostButtonClass} !h-8 !px-3 !text-[13px]`}
                     >
                         Deselect all
                     </button>
                 </div>
             </div>
-            <div className="overflow-x-auto rounded border border-gray-700">
-                <table className="w-full border-collapse text-sm">
-                    <thead className="bg-gray-900/50 text-gray-300">
+            <div className="overflow-x-auto rounded-[10px] border border-white/10">
+                <table className="w-full border-collapse text-[13px]">
+                    <thead className="bg-slate-700 text-neutral-200">
                         <tr>
-                            <th className="sticky left-0 bg-gray-900 px-3 py-2 text-left font-medium">Variant</th>
+                            <th className="sticky left-0 bg-slate-700 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[.07em]">Variant</th>
                             {packages.map(pkg => {
                                 const packageKeys = variants.flatMap(variant =>
                                     (variantPackageMap[variant.id] ?? []).includes(pkg)
@@ -112,7 +113,7 @@ export default function TargetPairSelector({
                                             disabled={packageKeys.length === 0}
                                             onClick={() => setKeys(packageKeys, !selected)}
                                             aria-label={`${selected ? 'Deselect' : 'Select'} all for package ${formatPkgId(pkg)}`}
-                                            className="mt-1 text-xs font-normal text-cyan-300 hover:text-cyan-200 disabled:cursor-not-allowed disabled:text-gray-600"
+                                            className="mt-1 text-[12px] font-normal text-sfl-link hover:underline disabled:cursor-not-allowed disabled:text-neutral-500 disabled:no-underline"
                                         >
                                             <StableLabel shown={selected ? 'Deselect column' : 'Select column'} labels={['Select column', 'Deselect column']} />
                                         </button>
@@ -129,15 +130,15 @@ export default function TargetPairSelector({
                                     : []
                             );
                             const rowSelected = allSelected(variantKeys);
-                            return (<tr key={variant.id} className="border-t border-gray-700">
-                                <th className="sticky left-0 bg-gray-800 px-3 py-2 text-left font-medium text-gray-200">
+                            return (<tr key={variant.id} className="border-t border-white/10">
+                                <th className="sticky left-0 bg-zinc-800 px-3 py-2 text-left font-medium text-neutral-100">
                                     <div>{variant.name}</div>
                                     <button
                                         type="button"
                                         disabled={variantKeys.length === 0}
                                         onClick={() => setKeys(variantKeys, !rowSelected)}
                                         aria-label={`${rowSelected ? 'Deselect' : 'Select'} all for variant ${variant.name}`}
-                                        className="mt-1 text-left text-xs font-normal text-cyan-300 hover:text-cyan-200 disabled:cursor-not-allowed disabled:text-gray-600"
+                                        className="mt-1 text-left text-[12px] font-normal text-sfl-link hover:underline disabled:cursor-not-allowed disabled:text-neutral-500 disabled:no-underline"
                                     >
                                         <StableLabel shown={rowSelected ? 'Deselect row' : 'Select row'} labels={['Select row', 'Deselect row']} />
                                     </button>
@@ -149,12 +150,12 @@ export default function TargetPairSelector({
                                         <td key={pkg} className="px-3 py-2 text-center">
                                             <label
                                                 className={[
-                                                    'inline-flex min-w-24 items-center justify-center gap-2 rounded border px-2 py-1.5 transition-colors',
+                                                    'inline-flex min-w-24 items-center justify-center gap-2 rounded-[8px] border px-2 py-1.5 transition-colors',
                                                     selected
-                                                        ? 'border-blue-400 bg-blue-500/20 text-blue-100'
-                                                        : 'border-gray-600 bg-gray-700/60 text-gray-300',
+                                                        ? 'border-sfl-light/80 bg-cyan-900/40 text-neutral-50'
+                                                        : 'border-white/15 bg-white/[0.03] text-neutral-300',
                                                     compatible
-                                                        ? 'cursor-pointer hover:border-gray-400'
+                                                        ? 'cursor-pointer hover:border-white/40'
                                                         : 'cursor-not-allowed opacity-35',
                                                 ].join(' ')}
                                                 title={compatible
@@ -168,7 +169,7 @@ export default function TargetPairSelector({
                                                     disabled={!compatible}
                                                     onChange={event => setKeys(
                                                         [pairKey(variant.id, pkg)], event.target.checked)}
-                                                    className="h-4 w-4 accent-blue-500"
+                                                    className="h-4 w-4 accent-cyan-600"
                                                 />
                                                 {compatible
                                                     ? <StableLabel shown={selected ? 'Selected' : 'Select'} labels={['Select', 'Selected']} />

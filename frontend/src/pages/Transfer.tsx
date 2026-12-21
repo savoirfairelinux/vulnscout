@@ -1,12 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-    faCopy,
-    faArrowsUpDown,
-    faSpinner,
-    faTriangleExclamation,
-    faCheck,
-} from "@fortawesome/free-solid-svg-icons";
+import { AlertTriangle, ArrowLeftRight, Check, Copy, Info, LoaderCircle } from "lucide-react";
 import Variants from "../handlers/variant";
 import type {
     Variant,
@@ -19,6 +12,8 @@ import type {
     CopyAssessmentsSelection,
 } from "../handlers/variant";
 import CopyAssessmentsReviewModal from "../components/CopyAssessmentsReviewModal";
+import { SettingsCard, StepHeading } from "../components/SettingsParts";
+import { choiceCardClass, fieldLabelClass, outlineButtonClass, primaryButtonClass, selectClass } from "../helpers/overviewStyles";
 
 type Props = {
     /** Project currently selected in the global selector; drives the variant lists. */
@@ -170,64 +165,57 @@ function Transfer({ projectId, onDataChanged }: Readonly<Props>) {
         return () => { cancelled = true; };
     }, [customProjectId, copySelectionReady, copySourceId, copyTargetId, copyMatchMode, copyVersionPrecision, copyCondition]);
 
-    // ---- Styles ----
-    const inputClass =
-        "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400";
-    const selectClass = inputClass;
-    const btnPrimary =
-        "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
-    const cardHeader =
-        "bg-gradient-to-r from-slate-700 to-slate-800 px-4 py-2.5 flex items-center gap-2 rounded-t-lg border-b border-slate-600/60";
-    const cardBody =
-        "bg-slate-800/60 p-4 rounded-b-lg ring-1 ring-slate-700/70 shadow-lg shadow-black/20";
+    const choiceDisabled = !customProjectId || copyBusy;
+    const choiceClass = (selected: boolean) =>
+        `${choiceCardClass(selected)} !p-3.5 ${choiceDisabled ? "!cursor-not-allowed opacity-60" : ""}`;
+    const radioClass = "mt-0.5 h-4 w-4 shrink-0 accent-cyan-600";
+    const choiceText = (label: string, desc: string, example?: string) => (
+        <span className="flex min-w-0 flex-col">
+            <span className="text-[14px] font-semibold text-neutral-50">{label}</span>
+            <span className="text-[13px] leading-5 text-neutral-300">
+                {desc}
+                {example && <> <span className="whitespace-nowrap font-mono text-[12px] text-neutral-200">(e.g. {example})</span></>}
+            </span>
+        </span>
+    );
 
     return (
         <div className="w-full">
             <div className="w-full space-y-6">
                 {/* ======== Copy Custom Assessments ======== */}
-                <section
-                    aria-labelledby="transfer-heading-copy"
-                    aria-disabled={!customProjectId}
+                <SettingsCard
+                    icon={<Copy size={18} strokeWidth={2} />}
+                    title="Copy Custom Assessments"
+                    headingId="transfer-heading-copy"
+                    disabled={!customProjectId}
                     className={!customProjectId ? "opacity-50" : ""}
                 >
-                    <div className={cardHeader}>
-                        <FontAwesomeIcon icon={faCopy} className="text-cyan-400" aria-hidden="true" />
-                        <h2 id="transfer-heading-copy" className="text-xl font-bold text-white">Copy Custom Assessments</h2>
-                    </div>
-                    <div className={cardBody + " space-y-4"}>
-                        <p className="text-sm text-zinc-400">
+                    <div className="space-y-6">
+                        <p className="text-[14px] text-neutral-300">
                             Copy custom assessments between matching packages within a variant or across two variants.
                         </p>
 
                         {!customProjectId && (
-                            <p className="text-amber-300 text-sm">
+                            <p className="flex items-center gap-2 text-[14px] text-amber-300">
+                                <AlertTriangle size={16} aria-hidden="true" />
                                 Select a project or variant from the selector above to copy assessments.
                             </p>
                         )}
 
-                        <div className="space-y-2">
-                            <p className="text-sm font-semibold text-zinc-300">I want to copy…</p>
-                            <div className="grid grid-cols-1 gap-2">
+                        <div>
+                            <StepHeading step={1}>I want to copy…</StepHeading>
+                            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                                 {([
                                     { value: "within", label: "Within the same variant", desc: "Copy assessments from previous package versions within a variant." },
                                     { value: "between", label: "Between two variants", desc: "Copy assessments from a source variant to a target variant." },
                                 ] as { value: CopyRoute; label: string; desc: string }[]).map(({ value, label, desc }) => (
-                                    <label
-                                        key={value}
-                                        className={[
-                                            "flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors",
-                                            copyRoute === value
-                                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                                            (!customProjectId || copyBusy) ? "opacity-50 cursor-not-allowed" : "",
-                                        ].join(" ")}
-                                    >
+                                    <label key={value} className={choiceClass(copyRoute === value)}>
                                         <input
                                             type="radio"
                                             name="copy-route"
                                             value={value}
                                             checked={copyRoute === value}
-                                            disabled={!customProjectId || copyBusy}
+                                            disabled={choiceDisabled}
                                             onChange={() => {
                                                 setCopyRoute(value);
                                                 setCopySourceId("");
@@ -239,175 +227,150 @@ function Transfer({ projectId, onDataChanged }: Readonly<Props>) {
                                                 setCopyPreviewError(null);
                                                 setCopyPreviewUnavailableMsg(null);
                                             }}
-                                            className="mt-0.5 accent-cyan-500"
+                                            className={radioClass}
                                         />
-                                        <span className="flex flex-col">
-                                            <span className="text-sm font-medium">{label}</span>
-                                            <span className="text-xs text-zinc-400">{desc}</span>
-                                        </span>
+                                        {choiceText(label, desc)}
                                     </label>
                                 ))}
                             </div>
-                        </div>
 
-                        {copyWithinVariant ? (
-                            <div className="space-y-2">
-                                <label htmlFor="copy-variant-select" className="block text-sm text-zinc-300 font-semibold">Variant</label>
-                                <select
-                                    id="copy-variant-select"
-                                    value={copySourceId}
-                                    onChange={(e) => {
-                                        setCopySourceId(e.target.value);
-                                        setCopyTargetId(e.target.value);
-                                        setCopyMsg(null);
-                                        setCopyPreviewError(null);
-                                        setCopyPreviewUnavailableMsg(null);
-                                    }}
-                                    className={selectClass + " disabled:opacity-50 disabled:cursor-not-allowed"}
-                                    disabled={!customProjectId}
-                                >
-                                    <option value="">— select a variant —</option>
-                                    {customProjectVariants.map((v) => (
-                                        <option key={v.id} value={v.id}>{v.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                        ) : (
-                            <div className="relative space-y-3">
-                                <div className="space-y-2">
-                                    <label htmlFor="copy-source-select" className="block text-sm text-zinc-300 font-semibold">Source</label>
+                            {copyWithinVariant ? (
+                                <div className="mt-4">
+                                    <label htmlFor="copy-variant-select" className={fieldLabelClass}>Variant</label>
                                     <select
-                                        id="copy-source-select"
+                                        id="copy-variant-select"
                                         value={copySourceId}
                                         onChange={(e) => {
                                             setCopySourceId(e.target.value);
-                                            setCopyMsg(null);
-                                            setCopyPreviewError(null);
-                                            setCopyPreviewUnavailableMsg(null);
-                                        }}
-                                        className={selectClass + " disabled:opacity-50 disabled:cursor-not-allowed"}
-                                        disabled={!customProjectId}
-                                    >
-                                        <option value="">— select a variant —</option>
-                                        {customProjectVariants.filter((v) => v.id !== copyTargetId).map((v) => (
-                                            <option key={v.id} value={v.id}>{v.name}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="h-9" aria-hidden="true" />
-                                <div className="space-y-2">
-                                    <label htmlFor="copy-target-select" className="block text-sm text-zinc-300 font-semibold">Target</label>
-                                    <select
-                                        id="copy-target-select"
-                                        value={copyTargetId}
-                                        onChange={(e) => {
                                             setCopyTargetId(e.target.value);
                                             setCopyMsg(null);
                                             setCopyPreviewError(null);
                                             setCopyPreviewUnavailableMsg(null);
                                         }}
-                                        className={selectClass + " disabled:opacity-50 disabled:cursor-not-allowed"}
+                                        className={selectClass}
                                         disabled={!customProjectId}
                                     >
                                         <option value="">— select a variant —</option>
-                                        {customProjectVariants.filter((v) => v.id !== copySourceId).map((v) => (
+                                        {customProjectVariants.map((v) => (
                                             <option key={v.id} value={v.id}>{v.name}</option>
                                         ))}
                                     </select>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        if (!customProjectId || copyBusy) return;
-                                        setCopySourceId(copyTargetId);
-                                        setCopyTargetId(copySourceId);
-                                        setCopyMsg(null);
-                                        setCopyPreviewError(null);
-                                        setCopyPreviewUnavailableMsg(null);
-                                    }}
-                                    disabled={!customProjectId || copyBusy || !copySourceId || !copyTargetId}
-                                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150"
-                                    title="Swap source and target variants"
-                                    aria-label="Swap source and target variants"
-                                >
-                                    <FontAwesomeIcon icon={faArrowsUpDown} className="mr-2" aria-hidden="true" />
-                                    Swap
-                                </button>
-                            </div>
-                        )}
+                            ) : (
+                                <div className="mt-4 grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                                    <div>
+                                        <label htmlFor="copy-source-select" className={fieldLabelClass}>Source</label>
+                                        <select
+                                            id="copy-source-select"
+                                            value={copySourceId}
+                                            onChange={(e) => {
+                                                setCopySourceId(e.target.value);
+                                                setCopyMsg(null);
+                                                setCopyPreviewError(null);
+                                                setCopyPreviewUnavailableMsg(null);
+                                            }}
+                                            className={selectClass}
+                                            disabled={!customProjectId}
+                                        >
+                                            <option value="">— select a variant —</option>
+                                            {customProjectVariants.filter((v) => v.id !== copyTargetId).map((v) => (
+                                                <option key={v.id} value={v.id}>{v.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (!customProjectId || copyBusy) return;
+                                            setCopySourceId(copyTargetId);
+                                            setCopyTargetId(copySourceId);
+                                            setCopyMsg(null);
+                                            setCopyPreviewError(null);
+                                            setCopyPreviewUnavailableMsg(null);
+                                        }}
+                                        disabled={!customProjectId || copyBusy || !copySourceId || !copyTargetId}
+                                        className={outlineButtonClass}
+                                        title="Swap source and target variants"
+                                        aria-label="Swap source and target variants"
+                                    >
+                                        <ArrowLeftRight size={16} aria-hidden="true" />
+                                        Swap
+                                    </button>
+                                    <div>
+                                        <label htmlFor="copy-target-select" className={fieldLabelClass}>Target</label>
+                                        <select
+                                            id="copy-target-select"
+                                            value={copyTargetId}
+                                            onChange={(e) => {
+                                                setCopyTargetId(e.target.value);
+                                                setCopyMsg(null);
+                                                setCopyPreviewError(null);
+                                                setCopyPreviewUnavailableMsg(null);
+                                            }}
+                                            className={selectClass}
+                                            disabled={!customProjectId}
+                                        >
+                                            <option value="">— select a variant —</option>
+                                            {customProjectVariants.filter((v) => v.id !== copySourceId).map((v) => (
+                                                <option key={v.id} value={v.id}>{v.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
 
                         {/* ---- Copy condition ---- */}
-                        <div className="space-y-2">
-                            <p className="text-sm font-semibold text-zinc-300">Conditions to copy assessments</p>
-                            <div className="grid grid-cols-1 gap-2">
+                        <div>
+                            <StepHeading step={2}>Conditions to copy assessments</StepHeading>
+                            <div className="grid grid-cols-1 gap-3">
                                 {([
                                     { value: "no_custom",        label: "Target has no custom assessment",                    desc: "Only copy onto target findings that have no custom assessment yet." },
                                     { value: "different_status", label: "Target has a different status",                      desc: "Also copy when the target already has a custom assessment with a different status." },
                                     { value: "different_value",  label: "Target differs in any value",                       desc: "Also copy when the target's custom assessment differs in status, justification, workaround or any other value." },
                                 ] as { value: CopyCondition; label: string; desc: string }[]).map(({ value, label, desc }) => (
-                                    <label
-                                        key={value}
-                                        className={[
-                                            "flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors",
-                                            copyCondition === value
-                                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                                            (!customProjectId || copyBusy) ? "opacity-50 cursor-not-allowed" : "",
-                                        ].join(" ")}
-                                    >
+                                    <label key={value} className={choiceClass(copyCondition === value)}>
                                         <input
                                             type="radio"
                                             name="copy-condition"
                                             value={value}
                                             checked={copyCondition === value}
-                                            disabled={!customProjectId || copyBusy}
+                                            disabled={choiceDisabled}
                                             onChange={() => {
                                                 setCopyCondition(value);
                                                 setCopyMsg(null);
                                                 setCopyPreviewError(null);
                                                 setCopyPreviewUnavailableMsg(null);
                                             }}
-                                            className="mt-0.5 accent-cyan-500"
+                                            className={radioClass}
                                         />
-                                        <span className="flex flex-col">
-                                            <span className="text-sm font-medium">{label}</span>
-                                            <span className="text-xs text-zinc-400">{desc}</span>
-                                        </span>
+                                        {choiceText(label, desc)}
                                     </label>
                                 ))}
                             </div>
                         </div>
 
                         {/* ---- Matching mode ---- */}
-                        <div className="space-y-2">
-                            <p className="text-sm font-semibold text-zinc-300">How should packages be matched?</p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        <div>
+                            <StepHeading step={3}>How should packages be matched?</StepHeading>
+                            <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${copyWithinVariant ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
                                 {([
-                                    { value: "exact",                precision: 1, label: "Same Versions",                 desc: "Package name and full version must match (e.g. 6.5.1 \u2192 6.5.1)" },
-                                    { value: "ignore_minor_version", precision: 2, label: "Same Major and Minor Versions", desc: "Major and minor must match; patch may differ (e.g. 6.5.1 \u2192 6.5.9)" },
-                                    { value: "ignore_minor_version", precision: 1, label: "Same Major Versions",           desc: "Major must match; minor and patch may differ (e.g. 6.5.1 \u2192 6.9.0)" },
-                                    { value: "ignore_version",       precision: 1, label: "Any Versions",                  desc: "Same name; version is ignored (e.g. 6.5.1 \u2192 7.0.0)" },
-                                ] as { value: CopyMatchMode; precision: number; label: string; desc: string }[])
+                                    { value: "exact",                precision: 1, label: "Same Versions",                 desc: "Package name and full version must match", example: "6.5.1 \u2192 6.5.1" },
+                                    { value: "ignore_minor_version", precision: 2, label: "Same Major and Minor Versions", desc: "Major and minor must match; patch may differ", example: "6.5.1 \u2192 6.5.9" },
+                                    { value: "ignore_minor_version", precision: 1, label: "Same Major Versions",           desc: "Major must match; minor and patch may differ", example: "6.5.1 \u2192 6.9.0" },
+                                    { value: "ignore_version",       precision: 1, label: "Any Versions",                  desc: "Same name; version is ignored", example: "6.5.1 \u2192 7.0.0" },
+                                ] as { value: CopyMatchMode; precision: number; label: string; desc: string; example: string }[])
                                     .filter(({ value }) => !copyWithinVariant || value !== "exact")
-                                    .map(({ value, precision, label, desc }) => {
+                                    .map(({ value, precision, label, desc, example }) => {
                                     const selected = copyMatchMode === value && (value === "ignore_minor_version" ? copyVersionPrecision === precision : true);
                                     return (
-                                    <label
-                                        key={label}
-                                        className={[
-                                            "flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors",
-                                            selected
-                                                ? "border-cyan-500 bg-cyan-950/40 text-white"
-                                                : "border-slate-600 bg-slate-900/40 text-zinc-300 hover:border-slate-500",
-                                            (!customProjectId || copyBusy) ? "opacity-50 cursor-not-allowed" : "",
-                                        ].join(" ")}
-                                    >
+                                    <label key={label} className={choiceClass(selected)}>
                                         <input
                                             type="radio"
                                             name="copy-match-mode"
                                             value={label}
                                             checked={selected}
-                                            disabled={!customProjectId || copyBusy}
+                                            disabled={choiceDisabled}
                                             onChange={() => {
                                                 setCopyMatchMode(value);
                                                 setCopyVersionPrecision(precision);
@@ -415,66 +378,65 @@ function Transfer({ projectId, onDataChanged }: Readonly<Props>) {
                                                 setCopyPreviewError(null);
                                                 setCopyPreviewUnavailableMsg(null);
                                             }}
-                                            className="mt-0.5 accent-cyan-500"
+                                            className={radioClass}
                                         />
-                                        <span className="flex flex-col">
-                                            <span className="text-sm font-medium">{label}</span>
-                                            <span className="text-xs text-zinc-400">{desc}</span>
-                                        </span>
+                                        {choiceText(label, desc, example)}
                                     </label>
                                     );
                                 })}
                             </div>
                         </div>
 
-                        {/* ---- Preview summary ---- */}
-                        {copyPreviewBusy && (
-                            <p className="text-xs text-zinc-400">
-                                <FontAwesomeIcon icon={faSpinner} spin className="mr-1" aria-hidden="true" />
-                                Computing preview…
-                            </p>
-                        )}
-                        {!copyPreviewBusy && copyPreview && (
-                            <p className="text-xs text-cyan-300">{copyPreview.message}</p>
-                        )}
-
-                        {/* ---- Action button ---- */}
-                        {copyPreviewError && (
-                            <p className="text-xs text-red-300">
-                                <FontAwesomeIcon icon={faTriangleExclamation} className="mr-1" aria-hidden="true" />
-                                {copyPreviewError}
-                            </p>
-                        )}
-                        {copyPreviewUnavailableMsg && (
-                            <p className="text-xs text-amber-300">
-                                <FontAwesomeIcon icon={faTriangleExclamation} className="mr-1" aria-hidden="true" />
-                                {copyPreviewUnavailableMsg}
-                            </p>
-                        )}
-                        <button
+                        {/* ---- Preview summary + action ---- */}
+                        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
+                            <div className="min-w-0 flex-1 space-y-1.5 text-[14px]">
+                                {copyPreviewBusy && (
+                                    <p className="flex items-center gap-2 text-neutral-300">
+                                        <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                                        Computing preview…
+                                    </p>
+                                )}
+                                {!copyPreviewBusy && copyPreview && (
+                                    <p className="flex items-center gap-2 text-cyan-200">
+                                        <Info size={16} className="shrink-0" aria-hidden="true" />
+                                        {copyPreview.message}
+                                    </p>
+                                )}
+                                {copyPreviewError && (
+                                    <p className="flex items-center gap-2 text-red-300">
+                                        <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+                                        {copyPreviewError}
+                                    </p>
+                                )}
+                                {copyPreviewUnavailableMsg && (
+                                    <p className="flex items-center gap-2 text-amber-300">
+                                        <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+                                        {copyPreviewUnavailableMsg}
+                                    </p>
+                                )}
+                                {copyMsg && (
+                                    <span role="alert" className="flex items-center gap-2 text-cyan-200">
+                                        <Check size={16} className="shrink-0" aria-hidden="true" />
+                                        {copyMsg}
+                                    </span>
+                                )}
+                            </div>
+                            <button
                                 onClick={handleOpenReview}
                                 disabled={
                                     !customProjectId || !copySelectionReady || copyBusy ||
                                     copyPreviewBusy || !!copyPreviewError || !!copyPreviewUnavailableMsg || !copyPreview
                                 }
-                                className={btnPrimary}
+                                className={primaryButtonClass}
                             >
-                                {(copyBusy || copyPreviewBusy) ? (
-                                    <FontAwesomeIcon icon={faSpinner} spin className="mr-2" aria-hidden="true" />
-                                ) : (
-                                    <FontAwesomeIcon icon={faCopy} className="mr-2" aria-hidden="true" />
-                                )}
+                                {(copyBusy || copyPreviewBusy)
+                                    ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                                    : <Copy size={16} aria-hidden="true" />}
                                 {copyPreviewBusy ? "Loading preview…" : "Preview & Copy"}
                             </button>
-
-                        {copyMsg && (
-                            <span role="alert" className="block text-sm text-cyan-300">
-                                <FontAwesomeIcon icon={faCheck} className="mr-1" aria-hidden="true" />
-                                {copyMsg}
-                            </span>
-                        )}
+                        </div>
                     </div>
-                </section>
+                </SettingsCard>
             </div>
 
             {/* ======== Review popup ======== */}

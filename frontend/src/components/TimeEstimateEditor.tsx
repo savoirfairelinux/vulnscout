@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleQuestion } from '@fortawesome/free-regular-svg-icons';
+import { CircleHelp } from 'lucide-react';
+import { choicePillClass, fieldLabelClass, iconButtonClass, inputClass, primaryButtonClass } from '../helpers/overviewStyles';
 import Iso8601Duration from '../handlers/iso8601duration';
 import MessageBanner from './MessageBanner';
 import type { Variant } from '../handlers/variant';
@@ -124,18 +124,19 @@ function TimeEstimateEditor ({onSaveTimeEstimation, clearFields: shouldClearFiel
             />
         )}
 
-        <div className="flex items-center gap-2">
-            <h3 className="font-bold">Estimated efforts to fix</h3><button type='button' className='hover:text-blue-400' onClick={() => setEstimateHelp(!estimateHelp)}>
-                <FontAwesomeIcon icon={faCircleQuestion} size='lg' className='pr-2' data-testid='estimated-effort-helper-button' />
+        <div className="flex items-center gap-1">
+            <h3 className="text-[15px] font-semibold text-neutral-50">Estimated efforts to fix</h3>
+            <button type='button' className={iconButtonClass} aria-label="Time estimate format help" aria-expanded={estimateHelp} onClick={() => setEstimateHelp(!estimateHelp)}>
+                <CircleHelp className='h-4 w-4' aria-hidden="true" data-testid='estimated-effort-helper-button' />
             </button>
         </div>
 
         {!hideInputs && variants && variants.length > 0 && selectedVariantIds && onSelectedVariantIdsChange && (
-            <div className="mt-2 mb-2 ml-1">
-                <p className="text-sm font-medium text-gray-300 mb-1">Select variants:</p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
+            <div className="mb-3 mt-2">
+                <p className={fieldLabelClass}>Select variants:</p>
+                <div className="flex flex-wrap gap-2">
                     {variants.map(v => (
-                        <label key={v.id} className="flex items-center gap-1.5 text-sm cursor-pointer select-none">
+                        <label key={v.id} className={`${choicePillClass(selectedVariantIds.includes(v.id))} select-none`}>
                             <input
                                 type="checkbox"
                                 checked={selectedVariantIds.includes(v.id)}
@@ -146,61 +147,61 @@ function TimeEstimateEditor ({onSaveTimeEstimation, clearFields: shouldClearFiel
                                         onSelectedVariantIdsChange(selectedVariantIds.filter(id => id !== v.id));
                                     }
                                 }}
-                                className="accent-blue-500"
+                                className="h-4 w-4 accent-sfl-light"
                             />
-                            <span className="text-gray-200">{v.name}</span>
+                            <span>{v.name}</span>
                         </label>
                     ))}
                 </div>
             </div>
         )}
 
-        <div className="flex flex-row space-x-4 max-w-[900px]">
-            <div className="flex-1">
-                <h4 className="font-bold">Optimistic</h4>
-                <p>{actualEstimate.optimistic ?? "N/A"}</p>
+        <div className="mt-2 flex max-w-[900px] flex-col gap-4 sm:flex-row">
+            <div className="min-w-0 flex-1">
+                <h4 className={fieldLabelClass}>Optimistic</h4>
+                <p className="mb-2 text-[14px] font-semibold tabular-nums text-neutral-50">{actualEstimate.optimistic ?? "N/A"}</p>
                 {!hideInputs && (
                     <input
                         value={newOptimistic}
                         onInput={(event: React.ChangeEvent<HTMLInputElement>) => setNewOptimistic(event.target.value)}
                         type="text"
-                        className="bg-gray-800 w-full p-1 px-2 placeholder:text-slate-400"
+                        className={inputClass}
                         placeholder="shortest estimate [eg: 5h]"
                     />
                 )}
             </div>
-            <div className="flex-1">
-                <h4 className="font-bold">Most Likely</h4>
-                <p>{actualEstimate.likely ?? "N/A"}</p>
+            <div className="min-w-0 flex-1">
+                <h4 className={fieldLabelClass}>Most Likely</h4>
+                <p className="mb-2 text-[14px] font-semibold tabular-nums text-neutral-50">{actualEstimate.likely ?? "N/A"}</p>
                 {!hideInputs && (
                     <input
                         value={newLikely}
                         onInput={(event: React.ChangeEvent<HTMLInputElement>) => setNewLikely(event.target.value)}
                         type="text"
-                        className="bg-gray-800 w-full p-1 px-2 placeholder:text-slate-400"
+                        className={inputClass}
                         placeholder="balanced estimate [eg: 2d 4h, or 2.5d]"
                     />
                 )}
             </div>
-            <div className="flex-1">
-                <h4 className="font-bold">Pessimistic</h4>
-                <p>{actualEstimate.pessimistic ?? "N/A"}</p>
+            <div className="min-w-0 flex-1">
+                <h4 className={fieldLabelClass}>Pessimistic</h4>
+                <p className="mb-2 text-[14px] font-semibold tabular-nums text-neutral-50">{actualEstimate.pessimistic ?? "N/A"}</p>
                 {!hideInputs && (
                     <input
                         value={newPessimistic}
                         onInput={(event: React.ChangeEvent<HTMLInputElement>) => setNewPessimistic(event.target.value)}
                         type="text"
-                        className="bg-gray-800 w-full p-1 px-2 placeholder:text-slate-400"
+                        className={inputClass}
                         placeholder="longest estimate [eg: 1w]"
                     />
                 )}
             </div>
         </div>
-        {estimateHelp && <div className="m-2 p-2 rounded-lg bg-gray-800/70 border-2 border-gray-800">
+        {estimateHelp && <div className="mt-3 rounded-[10px] border border-white/10 bg-white/[0.03] p-3 text-[13px] leading-relaxed text-neutral-300">
             We follow the same time scale as Gitlab, which count only worked days.<br/>
             When estimating a task to 12h, it's in fact 1 day (8h) and a half (4h).<br/>
             Time scale: 1 month = 4 weeks; 1 week = 5 days = 40 hours.<br/>
-            <b>Tips:</b><br/>
+            <b className="text-neutral-100">Tips:</b><br/>
             You can enter duration as days of work without units (eg: 1 or 2.5).<br/>
             You can also use following units for duration: h[ours], d[ays], w[weeks], m[onths], y[ears] (eg: 5h, 3d, 1w, 0.5m, 2y).<br/>
             Finaly, you can enter ISO 8601 duration format (eg: P1DT12H, P2W, P3M, PT5H).
@@ -210,12 +211,12 @@ function TimeEstimateEditor ({onSaveTimeEstimation, clearFields: shouldClearFiel
             <button
                 onClick={saveEstimation}
                 type="button"
-                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center"
+                className={`mt-3 ${primaryButtonClass}`}
             >Save estimation</button>
         )}
 
         {progressBar !== undefined && <div className="p-4 pb-1 w-full">
-             <progress max={1} value={progressBar} className="w-full h-2"></progress>
+             <progress max={1} value={progressBar} className="h-2 w-full accent-sfl-light"></progress>
         </div>}
     </>);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronDown } from "@fortawesome/free-solid-svg-icons";
+import { ChevronDown } from "lucide-react";
+import { vulnCardClass, vulnCardTitleClass, vulnSmallIconButtonClass } from "../helpers/vulnModalStyles";
 import VulnerabilityHistory, {
     describeChange,
     fieldLabel,
@@ -52,23 +52,23 @@ function VulnHistory({ vulnId, reloadKey = 0 }: Readonly<Props>) {
     }, [expanded, vulnId, reloadKey]);
 
     const renderBody = () => {
-        if (error) return <p className="text-sm text-red-400">Failed to load history: {error}</p>;
-        if (entries === null) return <p className="text-sm text-gray-400">Loading history…</p>;
-        if (entries.length === 0) return <p className="text-sm text-gray-400">No changes recorded yet.</p>;
+        if (error) return <p className="text-[14px] text-red-300">Failed to load history: {error}</p>;
+        if (entries === null) return <p className="text-[14px] text-neutral-400">Loading history…</p>;
+        if (entries.length === 0) return <p className="text-[14px] text-neutral-400">No changes recorded yet.</p>;
         return (
-            <div className="space-y-4 rounded-lg bg-gray-800 p-3 text-sm">
+            <div className="space-y-4 text-[14px]">
                 {groupHistory(entries).map(([field, rows]) => (
                     <section key={field} data-testid={`history-${field}`}>
-                        <h4 className="font-semibold text-gray-200">
+                        <h4 className="font-semibold text-neutral-200">
                             {fieldLabel(field)}
-                            <span className="ml-2 font-normal text-gray-400">({changeCount(rows)})</span>
+                            <span className="ml-2 font-normal text-neutral-400">({changeCount(rows)})</span>
                         </h4>
-                        <ol className="relative mt-1 ms-2 border-s border-gray-600">
+                        <ol className="relative ms-2 mt-2 border-s-2 border-cyan-700/60">
                             {rows[0].old_value !== null && (
                                 <li className="ms-4 pb-2">
-                                    <div className="absolute -start-1 mt-1.5 h-2 w-2 rounded-full bg-gray-500" />
-                                    <div className="text-xs text-gray-400">Before history tracking</div>
-                                    <div className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-gray-300">
+                                    <div className="absolute -start-[5px] mt-1.5 h-2 w-2 rounded-full bg-neutral-500" />
+                                    <div className="font-mono text-[12px] text-neutral-400">Before history tracking</div>
+                                    <div className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-neutral-300">
                                         {formatHistoryValue(field, rows[0].old_value)}
                                     </div>
                                 </li>
@@ -77,13 +77,13 @@ function VulnHistory({ vulnId, reloadKey = 0 }: Readonly<Props>) {
                                 const change = changeLabel(field, row, index === 0);
                                 return (
                                     <li key={`${row.changed_at}-${index}`} className="ms-4 pb-2">
-                                        <div className="absolute -start-1 mt-1.5 h-2 w-2 rounded-full bg-sky-500" />
-                                        <div className="text-xs text-gray-400">
+                                        <div className="absolute -start-[5px] mt-1.5 h-2 w-2 rounded-full bg-sfl-light" />
+                                        <div className="font-mono text-[12px] text-neutral-400">
                                             <time dateTime={row.changed_at}>{formatDate(row.changed_at)}</time>
                                             <span> · {sourceLabel(row.source)}</span>
-                                            {change && <span className="text-sky-300"> · {change}</span>}
+                                            {change && <span className="font-sans text-sfl-link"> · {change}</span>}
                                         </div>
-                                        <div className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-gray-200">
+                                        <div className="max-h-40 overflow-y-auto whitespace-pre-line break-words text-neutral-200">
                                             {formatHistoryValue(field, row.value)}
                                         </div>
                                     </li>
@@ -97,21 +97,21 @@ function VulnHistory({ vulnId, reloadKey = 0 }: Readonly<Props>) {
     };
 
     return (
-        <div className="mb-6 mt-6">
-            <div className="mb-2 flex items-center gap-2">
-                <h3 className="font-bold">Data history</h3>
+        <div className={vulnCardClass}>
+            <div className="flex items-center gap-2">
+                <h3 className={vulnCardTitleClass}>Data history</h3>
                 <button
                     aria-expanded={expanded}
                     aria-label={expanded ? "Collapse data history" : "Expand data history"}
                     title={expanded ? "Collapse data history" : "Expand data history"}
                     type="button"
-                    className="text-sky-300 transition-colors hover:text-sky-100"
+                    className={`${vulnSmallIconButtonClass} ml-auto`}
                     onClick={() => setExpanded(current => !current)}
                 >
-                    <FontAwesomeIcon className={expanded ? "rotate-180 transition-transform" : "transition-transform"} icon={faChevronDown} />
+                    <ChevronDown aria-hidden="true" size={18} className={expanded ? "rotate-180 transition-transform" : "transition-transform"} />
                 </button>
             </div>
-            {expanded && renderBody()}
+            {expanded && <div className="mt-3">{renderBody()}</div>}
         </div>
     );
 }

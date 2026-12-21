@@ -362,18 +362,18 @@ describe('Vulnerability Table', () => {
 
         const user = userEvent.setup();
         expect(screen.getByRole('cell', { name: 'Pending Assessment' })).toBeVisible();
-        await user.click(screen.getByRole('button', { name: /^status$/i }));
+        await user.click(screen.getByRole('button', { name: /^status( \d+)?$/i }));
         expect(screen.queryByRole('checkbox', { name: 'Fixed' })).not.toBeInTheDocument();
 
         rerender(table(true));
         expect(await screen.findByRole('cell', { name: 'Pending Assessment, Fixed' })).toBeVisible();
-        await user.click(screen.getByRole('button', { name: /^status$/i }));
+        await user.click(screen.getByRole('button', { name: /^status( \d+)?$/i }));
         await user.click(screen.getByRole('checkbox', { name: 'Fixed' }));
         expect(screen.getByRole('cell', { name: 'Pending Assessment, Fixed' })).toBeVisible();
 
         rerender(table(false));
         expect(screen.queryByRole('cell', { name: /Pending Assessment/ })).not.toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: /^status$/i }));
+        await user.click(screen.getByRole('button', { name: /^status( \d+)?$/i }));
         const fixed = screen.getByRole('checkbox', { name: 'Fixed' });
         expect(fixed).toBeChecked();
         await user.click(fixed);
@@ -435,9 +435,9 @@ describe('Vulnerability Table', () => {
 
         // ACT - Check default visible columns
         const id_col = await screen.getByRole('cell', {name: /CVE-2010-1234/});
-        const severity_col = await screen.getByRole('cell', {name: /low/});
+        const severity_col = await screen.getByRole('cell', {name: /low/i});
         const epss_col = await screen.getByRole('cell', {name: /35\.68%/});
-        const packages_col = await screen.getByRole('cell', {name: /aaabbbccc@1\.0\.0/i});
+        const packages_col = await screen.getByRole('cell', {name: /aaabbbccc 1\.0\.0/i});
         const status_col = await screen.getByRole('cell', {name: /Pending Assessment/i});
 
         // ASSERT - Default visible columns
@@ -615,6 +615,7 @@ describe('Vulnerability Table', () => {
 
         const user = userEvent.setup();
         const search_bar = await screen.getByRole('searchbox');
+        expect(search_bar).toHaveAccessibleDescription('Search by ID, packages, description, ...');
 
         await user.type(search_bar, '2018-5678');
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
@@ -821,7 +822,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const statusBtn = await screen.getByRole('button', { name: /^status$/i });
+        const statusBtn = await screen.getByRole('button', { name: /^status( \d+)?$/i });
         expect(statusBtn).toBeInTheDocument();
         await user.click(statusBtn);
 
@@ -843,7 +844,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const statusBtn = await screen.getByRole('button', { name: /^status$/i });
+        const statusBtn = await screen.getByRole('button', { name: /^status( \d+)?$/i });
         expect(statusBtn).toBeInTheDocument();
         await user.click(statusBtn);
 
@@ -1266,12 +1267,12 @@ describe('Vulnerability Table', () => {
             vulnerabilities={[{ ...vulnerabilities[0], packages: packageIds, packages_current: packageIds }]}
             appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}}
             filterLabel="Package" filterValue="mbedtls@4.1.1" />);
-        const cell = await screen.findByRole('cell', { name: 'mbedtls@4.1.1' });
-        expect(cell).toHaveTextContent(/^mbedtls@4.1.1$/);
+        const cell = await screen.findByRole('cell', { name: 'mbedtls 4.1.1' });
+        expect(cell).toHaveTextContent(/^mbedtls 4.1.1$/);
         const input = screen.getByRole('searchbox');
         fireEvent.change(input, { target: { value: 'mbedtls@4.1.1' } });
         fireEvent.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));
-        expect(await screen.findByRole('cell', { name: 'mbedtls@4.1.1' })).toBeInTheDocument();
+        expect(await screen.findByRole('cell', { name: 'mbedtls 4.1.1' })).toBeInTheDocument();
     });
 
     test('package filter jump clears a stale severity filter', async () => {
@@ -1405,7 +1406,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const packagesBtn = await screen.getByRole('button', { name: /^packages$/i });
+        const packagesBtn = await screen.getByRole('button', { name: /^packages( \d+)?$/i });
         expect(packagesBtn).toBeInTheDocument();
         await user.click(packagesBtn);
 
@@ -1431,7 +1432,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         const user = userEvent.setup();
-        const packagesBtn = await screen.getByRole('button', { name: /^packages$/i });
+        const packagesBtn = await screen.getByRole('button', { name: /^packages( \d+)?$/i });
         await user.click(packagesBtn);
 
         // ACT - Search inside the dropdown
@@ -1472,7 +1473,7 @@ describe('Vulnerability Table', () => {
         });
 
         // ASSERT - The package is checked inside the Packages filter dropdown
-        const packagesBtn = await screen.getByRole('button', { name: /^packages$/i });
+        const packagesBtn = await screen.getByRole('button', { name: /^packages( \d+)?$/i });
         await user.click(packagesBtn);
         const pkgCheckbox = await screen.getByRole('checkbox', { name: 'xxxyyyzzz@2.0.0' });
         expect(pkgCheckbox).toBeChecked();
@@ -1591,8 +1592,8 @@ describe('Vulnerability Table', () => {
 
         // ACT & ASSERT
         // First vulnerability should show formatted date
-        const formattedDate = await screen.getByText(formatAssessmentDate('2024-01-15T10:30:00Z'));
-        expect(formattedDate).toBeInTheDocument();
+        const formattedDate = await screen.getByTitle(formatAssessmentDate('2024-01-15T10:30:00Z'));
+        expect(formattedDate).toHaveTextContent('2024-01-15');
 
         // Second vulnerability should still show "No assessment"
         const noAssessment = await screen.getByText(/no assessment/i);
@@ -1623,8 +1624,8 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnWithUpdatedAssessments} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         // ACT & ASSERT - Should show the more recent last_update date
-        const formattedDate = await screen.getByText(formatAssessmentDate('2024-02-20T14:45:00Z'));
-        expect(formattedDate).toBeInTheDocument();
+        const formattedDate = await screen.getByTitle(formatAssessmentDate('2024-02-20T14:45:00Z'));
+        expect(formattedDate).toHaveTextContent('2024-02-20');
     })
 
     test('last updated column shows most recent assessment across multiple assessments', async () => {
@@ -1670,8 +1671,8 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnWithMultipleAssessments} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         // ACT & ASSERT - Should show the most recent assessment date (March 10)
-        const formattedDate = await screen.getByText(formatAssessmentDate('2024-03-10T16:20:00Z'));
-        expect(formattedDate).toBeInTheDocument();
+        const formattedDate = await screen.getByTitle(formatAssessmentDate('2024-03-10T16:20:00Z'));
+        expect(formattedDate).toHaveTextContent('2024-03-10');
     })
 
     test('sorting by last updated column', async () => {
@@ -1880,9 +1881,9 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={vulnerabilities} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         expect(await screen.findByRole('alert')).toHaveTextContent(
-            'Vulnerabilities are incomplete and need updating. Open the Refresh tab to update them.'
+            'Vulnerabilities are incomplete and need updating. Open the Refresh page to update vulnerability data.'
         );
-        expect(screen.getByRole('link', { name: 'Refresh tab' })).toHaveAttribute('href', '/refresh');
+        expect(screen.getByRole('link', { name: 'Refresh page' })).toHaveAttribute('href', '/refresh');
         expect(screen.queryByTestId('refresh-dropdown-toggle')).not.toBeInTheDocument();
     });
 
@@ -1924,7 +1925,7 @@ describe('Vulnerability Table', () => {
         render(<TableVulnerabilities vulnerabilities={withEuvdData} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
 
         expect(await screen.findByRole('alert')).toHaveTextContent(
-            'Vulnerabilities are incomplete and need updating. Open the Refresh tab to update them.'
+            'Vulnerabilities are incomplete and need updating. Open the Refresh page to update vulnerability data.'
         );
     });
 
@@ -1935,7 +1936,7 @@ describe('Vulnerability Table', () => {
         const alerts = await screen.findAllByRole('alert');
         expect(alerts).toHaveLength(1);
         expect(alerts[0]).toHaveTextContent(
-            'Vulnerabilities are incomplete and need updating. Open the Refresh tab to update them.'
+            'Vulnerabilities are incomplete and need updating. Open the Refresh page to update vulnerability data.'
         );
     });
 
@@ -2305,7 +2306,7 @@ describe('Vulnerability Table', () => {
         });
 
         // Initially no active indicator
-        expect(screen.queryByText('✓')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('published-date-filter-count')).not.toBeInTheDocument();
 
         // Open filter, set a filter
         await user.click(screen.getByRole('button', { name: /published date/i }));
@@ -2318,7 +2319,7 @@ describe('Vulnerability Table', () => {
 
         // Active indicator (✓) should appear
         await waitFor(() => {
-            expect(screen.getByText('✓')).toBeInTheDocument();
+            expect(screen.getByTestId('published-date-filter-count')).toHaveTextContent('1');
         });
     });
 
@@ -2609,7 +2610,7 @@ describe('Vulnerability Table', () => {
         await user.click(helperBtn);
 
         expect(await screen.findByText('Keyboard Shortcuts')).toBeInTheDocument();
-        expect(screen.getByText('/')).toBeInTheDocument();
+        expect(within(screen.getByText('Keyboard Shortcuts').parentElement!).getByText('/')).toBeInTheDocument();
         expect(screen.getByText('Focus search bar')).toBeInTheDocument();
         expect(screen.getByText('e')).toBeInTheDocument();
         expect(screen.getByText('Edit focused vulnerability')).toBeInTheDocument();
@@ -2794,14 +2795,14 @@ describe('Vulnerability Table', () => {
 
         const sourceBtn = screen.getByRole('button', { name: /^source$/i });
         const severityBtn = screen.getByRole('button', { name: /^severity$/i });
-        const statusBtn = screen.getByRole('button', { name: /^status$/i });
+        const statusBtn = screen.getByRole('button', { name: /^status( \d+)?$/i });
 
-        expect(sourceBtn).toHaveClass('border-transparent');
-        expect(sourceBtn).not.toHaveClass('border-cyan-400');
-        expect(severityBtn).toHaveClass('border-transparent');
-        expect(severityBtn).not.toHaveClass('border-cyan-400');
-        expect(statusBtn).toHaveClass('border-transparent');
-        expect(statusBtn).not.toHaveClass('border-cyan-400');
+        expect(sourceBtn).toHaveClass('border-white/15');
+        expect(sourceBtn).not.toHaveClass('border-cyan-600');
+        expect(severityBtn).toHaveClass('border-white/15');
+        expect(severityBtn).not.toHaveClass('border-cyan-600');
+        expect(statusBtn).toHaveClass('border-white/15');
+        expect(statusBtn).not.toHaveClass('border-cyan-600');
     });
 
     test('filter buttons show active border when a filter option is selected', async () => {
@@ -2813,22 +2814,22 @@ describe('Vulnerability Table', () => {
         const sourceBtn = screen.getByRole('button', { name: /^source$/i });
         await user.click(sourceBtn);
         await user.click(screen.getByRole('checkbox', { name: 'hardcoded' }));
-        expect(sourceBtn).toHaveClass('border-cyan-400');
-        expect(sourceBtn).not.toHaveClass('border-transparent');
+        expect(sourceBtn).toHaveClass('border-cyan-600');
+        expect(sourceBtn).not.toHaveClass('border-white/15');
 
         // Severity filter
         const severityBtn = screen.getByRole('button', { name: /^severity$/i });
         await user.click(severityBtn);
         await user.click(screen.getByRole('checkbox', { name: 'low' }));
-        expect(severityBtn).toHaveClass('border-cyan-400');
-        expect(severityBtn).not.toHaveClass('border-transparent');
+        expect(severityBtn).toHaveClass('border-cyan-600');
+        expect(severityBtn).not.toHaveClass('border-white/15');
 
         // Status filter
-        const statusBtn = screen.getByRole('button', { name: /^status$/i });
+        const statusBtn = screen.getByRole('button', { name: /^status( \d+)?$/i });
         await user.click(statusBtn);
         await user.click(screen.getByRole('checkbox', { name: /exploitable/i }));
-        expect(statusBtn).toHaveClass('border-cyan-400');
-        expect(statusBtn).not.toHaveClass('border-transparent');
+        expect(statusBtn).toHaveClass('border-cyan-600');
+        expect(statusBtn).not.toHaveClass('border-white/15');
     });
 });
 
@@ -2953,7 +2954,7 @@ describe('More Filters dropdown', () => {
         await user.click(networkLabel);
 
         // Should show active filter indicator (checkmark)
-        expect(screen.getByText('✓')).toBeInTheDocument();
+        expect(screen.getByTestId('more-filters-count')).toHaveTextContent('1');
     });
 
     test('toggles First Scan Date checkbox filter', async () => {
@@ -2974,7 +2975,7 @@ describe('More Filters dropdown', () => {
 
         // Click to select and then deselect
         await user.click(scanDateLabels[0]);
-        expect(screen.getByText('✓')).toBeInTheDocument();
+        expect(screen.getByTestId('more-filters-count')).toHaveTextContent('1');
         await user.click(scanDateLabels[0]);
     });
 
@@ -2990,7 +2991,7 @@ describe('More Filters dropdown', () => {
         await user.click(epssCheckbox);
 
         // Should show active filter indicator
-        expect(screen.getByText('✓')).toBeInTheDocument();
+        expect(screen.getByTestId('more-filters-count')).toHaveTextContent('1');
     });
 
     test('closes More Filters dropdown on outside click', async () => {
@@ -3342,7 +3343,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
 
         // The Packages dropdown shows the package as checked
         const user = userEvent.setup();
-        const packagesBtn = await screen.getByRole('button', { name: /^packages$/i });
+        const packagesBtn = await screen.getByRole('button', { name: /^packages( \d+)?$/i });
         await user.click(packagesBtn);
         expect(screen.getByRole('checkbox', { name: 'aaabbbccc@1.0.0' })).toBeChecked();
     });
@@ -3365,7 +3366,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
         });
 
         // Uncheck the package inside the Packages dropdown
-        const packagesBtn = await screen.getByRole('button', { name: /^packages$/i });
+        const packagesBtn = await screen.getByRole('button', { name: /^packages( \d+)?$/i });
         await user.click(packagesBtn);
         const pkgCheckbox = screen.getByRole('checkbox', { name: 'aaabbbccc@1.0.0' });
         await user.click(pkgCheckbox);
@@ -3393,7 +3394,7 @@ describe('Status helper, banner close, package filter, modal navigation, first s
             expect(screen.queryByRole('cell', {name: /CVE-2018-5678/})).not.toBeInTheDocument();
         });
 
-        await user.click(screen.getByRole('button', { name: /^packages$/i }));
+        await user.click(screen.getByRole('button', { name: /^packages( \d+)?$/i }));
         const packageCheckboxes = () => within(screen.getByRole('searchbox', { name: 'Search packages' }).parentElement as HTMLElement)
             .getAllByRole('checkbox');
 

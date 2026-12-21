@@ -135,10 +135,33 @@ describe("ModalShell", () => {
         expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Close shared dialog" })).toBeInTheDocument();
         expect(screen.getByTestId("modal-backdrop")).toHaveClass("bg-black/70");
-        expect(screen.getByRole("dialog")).toHaveClass("max-w-3xl");
-        expect(screen.getByRole("dialog")).toHaveClass("border-neutral-700", "bg-neutral-900");
+        expect(screen.getByRole("dialog")).toHaveClass("max-w-[768px]");
+        expect(screen.getByRole("dialog")).toHaveClass("border-white/10", "bg-neutral-900", "rounded-[16px]");
         expect(screen.getByText("Content")).toHaveClass("custom-content", "overflow-y-auto");
-        expect(screen.getByRole("contentinfo")).toHaveClass("border-neutral-700", "bg-neutral-950/60");
+        expect(screen.getByRole("contentinfo")).toHaveClass("border-white/10", "bg-neutral-950");
+    });
+
+    test("keeps the close button outside the wrapping header actions", async () => {
+        const user = userEvent.setup();
+        render(
+            <ModalShell
+                {...defaultProps}
+                headerActions={<>
+                    <button type="button">First action</button>
+                    <button type="button">Second action</button>
+                </>}
+            >
+                Content
+            </ModalShell>
+        );
+
+        const actionsGroup = screen.getByRole("button", { name: "First action" }).parentElement as HTMLElement;
+        const closeButton = screen.getByRole("button", { name: "Close modal" });
+        expect(actionsGroup).toContainElement(screen.getByRole("button", { name: "Second action" }));
+        expect(actionsGroup).not.toContainElement(closeButton);
+
+        await user.click(closeButton);
+        expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
     });
 
     test("renders the fullscreen preset", () => {
@@ -155,7 +178,7 @@ describe("ModalShell", () => {
         );
 
         const region = screen.getByRole("region");
-        expect(region).toHaveClass("max-w-none", "border-neutral-700", "bg-neutral-900");
+        expect(region).toHaveClass("max-w-none", "border-white/10", "bg-neutral-900");
         expect(region).not.toHaveClass("[&_.text-sm]:!text-lg", "[&_input]:h-5");
         expect(screen.getByRole("contentinfo")).toHaveClass("px-6", "py-3");
     });
@@ -170,9 +193,9 @@ describe("ModalShell", () => {
             </ModalActions>
         );
 
-        expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("bg-neutral-800");
-        expect(screen.getByRole("button", { name: "Save" })).toHaveClass("bg-cyan-700", "disabled:opacity-50");
-        expect(screen.getByRole("button", { name: "Delete" })).toHaveClass("bg-red-700");
-        expect(screen.getByRole("link", { name: "Download" })).toHaveClass("bg-cyan-700");
+        expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("border-white/15", "bg-transparent");
+        expect(screen.getByRole("button", { name: "Save" })).toHaveClass("bg-cyan-800", "disabled:opacity-50");
+        expect(screen.getByRole("button", { name: "Delete" })).toHaveClass("bg-red-800");
+        expect(screen.getByRole("link", { name: "Download" })).toHaveClass("bg-cyan-800");
     });
 });

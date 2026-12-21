@@ -149,7 +149,11 @@ jest.mock('../../src/components/TableGeneric', () => {
                     <tbody>
                         {data.map((row: any, i: number) => (
                             <tr key={i} data-testid="mock-table-row"
-                                title={row[hoverField]?.map((text: { content: string }) => text.content).join('\n')}>
+                                title={row[hoverField]?.map((text: { content: string }) => text.content).join('\n')}
+                                // Like TableGeneric, a ctrl/meta-click anywhere on a row toggles its selection.
+                                onClick={(event: any) => {
+                                    if (event.ctrlKey || event.metaKey) rowFor(row).getToggleSelectedHandler()();
+                                }}>
                                 {columns.map((col: any, ci: number) => (
                                     <td key={ci}>
                                         {col.cell ? col.cell({ row: rowFor(row), getValue: () => val(row, col) }) : null}
@@ -860,6 +864,8 @@ describe('Review — editing "Apply to variants"', () => {
         expect(editor?.closest('[inert]')).not.toBeNull();
         expect(dialog).toHaveFocus();
         await user.tab({ shift: true });
+        expect(within(dialog).getByRole('button', { name: 'Confirm and save' })).toHaveFocus();
+        await user.tab({ shift: true });
         expect(within(dialog).getByRole('button', { name: 'Back to edit' })).toHaveFocus();
         expect(reconcileCalls()).toHaveLength(0);
 
@@ -1229,6 +1235,17 @@ describe('Review — rendering columns and tabs', () => {
         expect(outdated?.parentElement).toHaveTextContent(/Variant Alpha.*Outdated/);
         expect(screen.getByText('Variant Beta').closest('span')).not.toHaveTextContent('Outdated');
         expect(screen.getByText('Exploitable').closest('td')).not.toHaveTextContent('Outdated');
+    });
+
+    test('orders the tabs Assessments, AI Assessments, Time Estimates, Custom CVSS', async () => {
+        mockNetwork([]);
+        render(<Review projectId="proj1" />);
+        await screen.findByText('No handmade assessments found');
+
+        const tabs = screen.getAllByRole('button', { pressed: undefined })
+            .filter(button => button.hasAttribute('aria-pressed'))
+            .map(button => button.textContent);
+        expect(tabs).toEqual(['Assessments', 'AI Assessments', 'Time Estimates', 'Custom CVSS']);
     });
 
     test('shows the assessments empty state when there are none', async () => {
@@ -1902,7 +1919,7 @@ function mockNetworkWithDeferredVuln(
 }
 
 const searchAssessments = (value: string) => {
-    const input = screen.getByPlaceholderText(/Search by vulnerability/);
+    const input = screen.getByRole('searchbox', { name: 'Search' });
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: 'Enter' });
 };
@@ -2282,6 +2299,9 @@ describe('Review — filters, search and keyboard', () => {
         expect(screen.getByText('CVE-2020-MIXED')).toBeInTheDocument();
         expect(screen.getByText('Partly outdated')).toBeVisible();
         expect(screen.queryByText(/^Outdated$/, { selector: 'span' })).not.toBeInTheDocument();
+        // Variant pills truncate long names, so the full name lives in the tooltip.
+        expect(screen.getByTitle(/^Variant Alpha — Assessed findings are missing/)).toBeInTheDocument();
+        expect(screen.getByTitle('Variant Beta')).toBeInTheDocument();
     });
 
     test('Outdated on the AI Assessments tab includes rows whose context is outdated', async () => {
@@ -2329,20 +2349,20 @@ describe('Review — filters, search and keyboard', () => {
 
         await screen.findByText('CVE-2020-OLD');
         const selector = screen.getByRole('combobox', { name: 'Outdated' });
-        expect(selector).toHaveClass('border-transparent');
+        expect(selector).toHaveClass('border-white/15');
         await user.selectOptions(selector, 'Outdated');
-        expect(selector).toHaveClass('border-cyan-400');
+        expect(selector).toHaveClass('border-sfl-light');
         await waitFor(() => {
             expect(screen.queryByText('CVE-2020-1111')).not.toBeInTheDocument();
         });
 
         await user.selectOptions(selector, 'Not outdated');
-        expect(selector).toHaveClass('border-cyan-400');
+        expect(selector).toHaveClass('border-sfl-light');
         await screen.findByText('CVE-2020-1111');
         expect(screen.queryByText('CVE-2020-OLD')).not.toBeInTheDocument();
 
         await user.selectOptions(selector, 'All');
-        expect(selector).toHaveClass('border-transparent');
+        expect(selector).toHaveClass('border-white/15');
         await screen.findByText('CVE-2020-OLD');
         expect(screen.getByText('CVE-2020-1111')).toBeInTheDocument();
     });
@@ -2453,7 +2473,7 @@ describe('Review — filters, search and keyboard', () => {
         await screen.findByTitle('Edit assessment');
         const user = userEvent.setup();
 
-        const input = screen.getByPlaceholderText(/Search by vulnerability/);
+        const input = screen.getByRole('searchbox', { name: 'Search' });
         await user.type(input, 'pkg');
         expect(screen.getByTestId('mock-table')).toHaveAttribute('data-search', '');
 
@@ -2477,7 +2497,8 @@ describe('Review — filters, search and keyboard', () => {
         render(<Review projectId="proj1" />);
         await screen.findByTitle('Edit assessment');
 
-        const input = screen.getByPlaceholderText(/Search by vulnerability/);
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        expect(input).toHaveAccessibleDescription('Search by vulnerability, package, status, ...');
         expect(input).not.toHaveFocus();
         fireEvent.keyDown(document, { key: '/' });
         expect(input).toHaveFocus();
@@ -2689,12 +2710,12 @@ describe('Review — copying assessment ids', () => {
             // The confirmation replaces the icon in place: nothing is added
             // beside the button, so the neighbouring actions never reflow.
             const button = screen.getByTitle('Copy assessment id');
-            expect(button.querySelector('[data-icon="check"]')).toBeInTheDocument();
-            expect(button.querySelector('[data-icon="copy"]')).not.toBeInTheDocument();
+            expect(button.querySelector('svg.lucide-check')).toBeInTheDocument();
+            expect(button.querySelector('svg.lucide-copy')).not.toBeInTheDocument();
 
             await act(async () => { jest.advanceTimersByTime(2000); });
             await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
-            expect(screen.getByTitle('Copy assessment id').querySelector('[data-icon="copy"]')).toBeInTheDocument();
+            expect(screen.getByTitle('Copy assessment id').querySelector('svg.lucide-copy')).toBeInTheDocument();
         } finally {
             jest.useRealTimers();
         }
@@ -2724,6 +2745,105 @@ describe('Review — copying assessment ids', () => {
         await user.click(await screen.findByTitle('Copy assessment id'));
 
         expect(writeText).toHaveBeenCalledWith('ai1');
+    });
+
+    test('copying from the vulnerability cell neither opens the vulnerability modal nor selects the row', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        stubClipboard(writeText);
+
+        const copy = await screen.findByTitle('Copy assessment id');
+        const idText = screen.getByTitle('Click to view details');
+        expect(copy.closest('td')).toContainElement(idText);
+        // The id text beside the button does open the modal.
+        await user.click(idText);
+        await user.click(await screen.findByText('close-vuln-modal'));
+        await waitFor(() => expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument());
+
+        // A modified click must stay on the button rather than reach the row's selection toggle.
+        await user.keyboard('{Control>}');
+        await user.click(copy);
+        await user.keyboard('{/Control}');
+
+        expect(writeText).toHaveBeenCalledWith('a1');
+        await screen.findByRole('status');
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+        expect(within(copy.closest('tr')!).getByRole('checkbox')).not.toBeChecked();
+    });
+});
+
+// ===========================================================================
+// Read-only assessment view
+// ===========================================================================
+
+describe('Review — viewing assessments', () => {
+    const longImpact = 'unbroken'.repeat(40);
+
+    test('View opens a read-only summary with the full text', async () => {
+        mockNetwork([{ ...RICH_ASSESSMENT, impact_statement: longImpact }]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+
+        const view = within(screen.getByRole('dialog', { name: 'CVE-2020-2222' }));
+        expect(view.getByText(longImpact)).toBeInTheDocument();
+        expect(view.getByText('reviewed carefully')).toBeInTheDocument();
+        expect(view.getByText('apply upstream patch')).toBeInTheDocument();
+        expect(view.getByText('code not reachable')).toBeInTheDocument();
+        expect(view.getByText('Variant Alpha')).toBeInTheDocument();
+        expect(view.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(view.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+    });
+
+    test('Edit from the view opens the assessment editor', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }));
+
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Close assessment editor' })).toBeInTheDocument();
+        expect(screen.getByText('Save Changes')).toBeInTheDocument();
+    });
+
+    test('Edit from the AI assessment view opens the AI editor', async () => {
+        mockNetwork([], { aiReviewList: [makeAssessment('ai1', 'v1')] });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByText('AI Assessments'));
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        expect(within(screen.getByRole('dialog')).getByText('shared note')).toBeInTheDocument();
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }));
+
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Confirm and approve' })).toBeInTheDocument();
+    });
+
+    test.each(['custom', 'ai'] as const)('the %s view follows a background refresh and closes once the assessment is gone', async origin => {
+        const viewed = { ...makeAssessment('a1', 'v1'), origin };
+        // mockNetwork serves these arrays by reference, so mutating them changes the next refresh.
+        const listed: unknown[] = [viewed];
+        mockNetwork(origin === 'custom' ? listed : [], { aiReviewList: origin === 'ai' ? listed : [] });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        if (origin === 'ai') await user.click(await screen.findByText('AI Assessments'));
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        expect(within(screen.getByRole('dialog')).getByText('shared note')).toBeInTheDocument();
+
+        listed[0] = { ...viewed, status_notes: 'refreshed note' };
+        await act(async () => { window.dispatchEvent(new Event(AGENT_WRITE_EVENT)); });
+        await waitFor(() => expect(within(screen.getByRole('dialog')).getByText('refreshed note')).toBeInTheDocument());
+        expect(screen.queryByText('shared note')).not.toBeInTheDocument();
+
+        listed.length = 0;
+        await act(async () => { window.dispatchEvent(new Event(AGENT_WRITE_EVENT)); });
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
 });
 
@@ -3029,6 +3149,17 @@ describe('Review page AI review column', () => {
         verdict: 'differs' as const,
         is_stale: false,
     };
+
+    test('the assessment view shows the AI review summary', async () => {
+        mockNetwork([multiTargetAssessment], { reviews: { 'assess-1': [differsReview] } });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        await screen.findByTitle('1 differ · 1 not reviewed');
+
+        await user.click(screen.getByRole('button', { name: 'View assessment' }));
+
+        expect(within(screen.getByRole('dialog')).getByText('1 differ · 1 not reviewed')).toBeInTheDocument();
+    });
 
     test('renders one row per server-side assessment', async () => {
         // Arrange

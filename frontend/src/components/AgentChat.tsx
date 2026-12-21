@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowDown, faArrowLeft, faArrowRight, faArrowRotateRight, faArrowUp, faArrowUpRightFromSquare, faCheck, faChevronDown, faCircleCheck, faCircleNotch, faCopy, faLocationDot, faPerson, faPersonWalking, faHourglassHalf, faPlug, faPlus, faStop, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronUp, Copy, ExternalLink, Hourglass, LoaderCircle, MapPin, Plug, Plus, RefreshCw, Square, TriangleAlert, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AGENT_MESSAGE_MAX_LENGTH, type AgentContext, type Activity } from '../types/agent';
+import { AGENT_MESSAGE_MAX_LENGTH, type AgentContext } from '../types/agent';
 import { providerIcons } from '../assets/providers';
 import { agentRequest as request, agentErrorMessage as errorMessage } from '../handlers/agent';
 import {
@@ -15,6 +14,12 @@ import AgentConversationList from './AgentConversationList';
 import AgentCodeBlock from './AgentCodeBlock';
 import { aiContextFormAction } from '../helpers/aiContextFormAction';
 import { agentScopeEntries } from '../helpers/agentTaskScope';
+import { ActivityLog, QueueFigure, SetupSteps } from './AgentParts';
+import { choiceCardClass, dangerOutlineButtonClass, fieldLabelClass, inputClass, outlineButtonClass, primaryButtonClass } from '../helpers/overviewStyles';
+import {
+    agentChipButtonClass, agentErrorClass, agentIconButtonClass, agentLinkButtonClass, agentOutlineButtonClass, agentPanelBg, agentPrimaryButtonClass,
+    agentSelectClass, agentUserBubbleClass, agentWarningClass,
+} from '../helpers/agentStyles';
 type ConnectionState = { authenticated: boolean; login: string | null; configured: boolean; token_connected: boolean; provider: string | null };
 type ModelSelection = { model: string; context_tier: string; reasoning_effort: string | null };
 type AgentState = ConnectionState & ModelSelection;
@@ -22,7 +27,6 @@ type DeviceCode = { user_code: string; verification_uri: string; interval: numbe
 type DevicePoll = { status: 'pending' | 'connected'; interval?: number | null; login?: string | null };
 type ModelChoice = { id: string; name: string; context_tiers?: string[]; reasoning_efforts?: string[]; default_reasoning_effort?: string };
 const pageLabels: Record<string, string> = { metrics: 'Overview', packages: 'SBOM', vulnerabilities: 'Vulnerabilities', scans: 'Scans', review: 'Review', exports: 'Export', settings: 'Settings', ai: 'AI context', unknown: 'Page not found' };
-const iconButton = 'flex h-9 w-9 shrink-0 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white';
 const CLIPBOARD_ERROR = 'Clipboard unavailable. Select the text to copy it manually.';
 const skipDiscardKey = 'vulnscout.agent.skipDiscardConfirmation';
 const taskAnchor = (taskId: string) => `agent-task-${taskId}`;
@@ -35,17 +39,6 @@ const connectors = [
     { id: 'local', label: 'Local model', description: 'Connect an OpenAI-compatible server, such as Qwen on Ollama.', icon: providerIcons.local },
 ] as const;
 type Connector = (typeof connectors)[number]['id'];
-
-function ActivityLog({ items, pending = false }: Readonly<{ items: Activity[]; pending?: boolean }>) {
-    if (!items.length) return null;
-    return <details open={pending || undefined} className="mb-3 rounded border border-neutral-200 p-3 text-xs text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
-        <summary className="cursor-pointer">Activity ({items.length})</summary>
-        <ul className="mt-3 space-y-2">{items.map(item => <li key={item.id} className="flex items-start gap-2">
-            <FontAwesomeIcon icon={item.status === 'running' ? faCircleNotch : item.status === 'done' ? faCheck : faXmark} spin={item.status === 'running'} className="mt-1 shrink-0" />
-            <span className="min-w-0 break-words">{item.name.replace(/_/g, ' ')}<span className="sr-only">: {item.status}</span></span>
-        </li>)}</ul>
-    </details>;
-}
 
 function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () => void; context: AgentContext; active?: boolean }>) {
     const [state, setState] = useState<ConnectionState | null>(null);
@@ -451,41 +444,30 @@ function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () =
         }
     }
 
-    return <div className="relative flex h-full min-h-0 min-w-0 flex-col bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100" onKeyDown={event => {
+    const setupRequired = <div className="space-y-3 border-b border-white/10 pb-5 text-[14px]">
+        <h3 className="text-[15px] font-semibold text-neutral-50">Agent setup required</h3>
+        <details className="text-neutral-300">
+            <summary className="cursor-pointer rounded text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">Backend configuration</summary>
+            <p className="mt-2 break-words text-[13px] leading-relaxed text-neutral-400">The bundled MCP server is missing. Check the backend installation or remove an outdated <code className="font-mono text-[12px] text-neutral-300">VULNSCOUT_MCP_SERVER_PATH</code> override.</p>
+        </details>
+        <button type="button" onClick={() => { setError(''); setRefresh(value => value + 1); }} className={agentLinkButtonClass}><RefreshCw aria-hidden="true" size={14} /> Check connection</button>
+    </div>;
+
+    return <div className={`relative flex h-full min-h-0 min-w-0 flex-col ${agentPanelBg} text-neutral-100`} onKeyDown={event => {
         if (event.key === 'Escape' && view === 'conversations') {
             event.preventDefault();
             event.stopPropagation();
             setView('chat');
         }
     }}>
-        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-neutral-200 px-3 dark:border-neutral-800">
-            {view === 'chat' && !inMain && <button type="button" title="All conversations" aria-label="All conversations" onClick={() => setView('conversations')} className={iconButton}><FontAwesomeIcon icon={faArrowLeft} /></button>}
-            {view === 'conversations' && <button type="button" title="Back to conversation" aria-label="Back to conversation" onClick={() => setView('chat')} className={iconButton}><FontAwesomeIcon icon={faArrowLeft} /></button>}
-            <h2 className="min-w-0 flex-1 truncate pr-2 text-sm font-semibold" title={view === 'chat' ? conversation.title : undefined}>{view === 'chat' ? conversation.title : 'Conversations'}</h2>
-            <button type="button" title={paused ? 'Conversations and AI queue (paused)' : failedTask ? 'Conversations and AI queue (a request failed)' : 'Conversations and AI queue'} aria-label={`AI queue (${sharedQueue.length})${paused ? ', paused' : failedTask ? ', failed' : ''}`} aria-pressed={view === 'conversations'} onClick={() => setView(current => current === 'chat' ? 'conversations' : 'chat')} className={`${iconButton} relative ${view === 'conversations' ? 'bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white' : ''}`}>
-                {(failedTask || paused) && <FontAwesomeIcon icon={faTriangleExclamation} className="absolute -right-0.5 top-0.5 h-2.5 w-2.5 text-amber-500" />}
-                {queueActive
-                    ? <span className="agent-walker" data-testid="ai-queue-walking" aria-hidden="true">
-                        <svg className="agent-walker-motion" viewBox="0 0 24 34" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="12" cy="4" r="2.5" fill="currentColor" stroke="none" />
-                            <path d="M12 10L12 19" strokeWidth="4" />
-                            <path d="M12 11L12 16L14 19" opacity="0.55">
-                                <animateTransform attributeName="transform" type="rotate" values="-22 12 11;22 12 11;-22 12 11" dur="1.6s" repeatCount="indefinite" />
-                            </path>
-                            <path d="M12 19L14 25L16 30" opacity="0.55" className="agent-walker-leg">
-                                <animate attributeName="d" values="M12 19L14 25L16 30;M12 19L15 23L12 28;M12 19L10 25L8 30;M12 19L12 25L12 30;M12 19L14 25L16 30" dur="1.6s" repeatCount="indefinite" />
-                            </path>
-                            <path d="M12 11L12 16L14 19">
-                                <animateTransform attributeName="transform" type="rotate" values="22 12 11;-22 12 11;22 12 11" dur="1.6s" repeatCount="indefinite" />
-                            </path>
-                            <path d="M12 19L10 25L8 30" className="agent-walker-leg">
-                                <animate attributeName="d" values="M12 19L10 25L8 30;M12 19L12 25L12 30;M12 19L14 25L16 30;M12 19L15 23L12 28;M12 19L10 25L8 30" dur="1.6s" repeatCount="indefinite" />
-                            </path>
-                        </svg>
-                        <FontAwesomeIcon icon={faPersonWalking} className="agent-walker-still" />
-                    </span>
-                    : <FontAwesomeIcon icon={faPerson} data-testid="ai-queue-idle" />}
-                <span className="ml-1 text-xs">{sharedQueue.length}</span>
+        <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-white/10 px-3">
+            {view === 'chat' && !inMain && <button type="button" title="All conversations" aria-label="All conversations" onClick={() => setView('conversations')} className={agentIconButtonClass}><ChevronLeft aria-hidden="true" size={18} /></button>}
+            {view === 'conversations' && <button type="button" title="Back to conversation" aria-label="Back to conversation" onClick={() => setView('chat')} className={agentIconButtonClass}><ChevronLeft aria-hidden="true" size={18} /></button>}
+            <h2 className={`min-w-0 flex-1 truncate pr-2 text-[15px] font-semibold text-neutral-50 ${view === 'chat' && inMain ? 'pl-1' : ''}`} title={view === 'chat' ? conversation.title : undefined}>{view === 'chat' ? conversation.title : 'Conversations'}</h2>
+            <button type="button" title={paused ? 'Conversations and AI queue (paused)' : failedTask ? 'Conversations and AI queue (a request failed)' : 'Conversations and AI queue'} aria-label={`AI queue (${sharedQueue.length})${paused ? ', paused' : failedTask ? ', failed' : ''}`} aria-pressed={view === 'conversations'} onClick={() => setView(current => current === 'chat' ? 'conversations' : 'chat')} className={`${agentIconButtonClass} relative !w-auto gap-1 px-2 ${view === 'conversations' ? 'bg-white/10 text-neutral-50' : ''}`}>
+                {(failedTask || paused) && <TriangleAlert aria-hidden="true" size={10} strokeWidth={2.5} className="absolute right-0.5 top-0.5 text-amber-400" />}
+                <QueueFigure walking={queueActive} />
+                <span className="text-[12px] tabular-nums">{sharedQueue.length}</span>
             </button>
             {state?.authenticated && <button type="button" title="Configure model provider" aria-label="Configure model provider" aria-expanded={showConnections} onClick={() => {
                 setShowConnections(value => !value);
@@ -495,7 +477,7 @@ function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () =
                 setShowEndpoint(false);
                 setCheckState('idle');
                 setError('');
-            }} disabled={busy || modelBusy || queueRunning} className={iconButton}><FontAwesomeIcon icon={faPlug} /></button>}
+            }} disabled={busy || modelBusy || queueRunning} className={`${agentIconButtonClass} ${showConnections ? 'bg-white/10 text-neutral-50' : ''}`}><Plug aria-hidden="true" size={16} /></button>}
             <button type="button" title="New conversation" aria-label="New conversation" onClick={() => {
                 let skipConfirmation = neverAsk;
                 try { skipConfirmation = localStorage.getItem(skipDiscardKey) === 'true'; } catch { skipConfirmation = neverAsk; }
@@ -505,23 +487,25 @@ function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () =
                     setNeverAsk(false);
                     confirmation.current?.showModal();
                 }
-            }} disabled={busy || modelBusy || mainBusy || !state || (inMain && !conversation.messages.length && !draft)} className={iconButton}><FontAwesomeIcon icon={faPlus} /></button>
-            <button type="button" title="Close agent" aria-label="Close agent" onClick={onClose} className={iconButton}><FontAwesomeIcon icon={faXmark} /></button>
+            }} disabled={busy || modelBusy || mainBusy || !state || (inMain && !conversation.messages.length && !draft)} className={agentIconButtonClass}><Plus aria-hidden="true" size={18} /></button>
+            <button type="button" title="Close agent" aria-label="Close agent" onClick={onClose} className={agentIconButtonClass}><X aria-hidden="true" size={18} /></button>
         </header>
-        {state?.authenticated && state.configured && !showConnections && <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-2 dark:border-neutral-800">
-            <label htmlFor={`${composerId}-model`} className="text-xs text-neutral-500 dark:text-neutral-400">Model</label>
-            <select id={`${composerId}-model`} aria-label="Agent model" value={selectedModel} onChange={event => void selectModel(event.target.value)} disabled={busy || modelBusy || queueRunning || !models.length} title={queueRunning ? 'Wait for the running request to finish before changing models' : 'Select the AI model'} className="min-w-0 flex-1 truncate rounded border border-neutral-300 bg-white px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900">
-                {!selectedModel && <option value="">Select a model</option>}
-                {!models.length && selectedModel && <option value={selectedModel}>{error ? 'Models unavailable' : 'Loading models...'}</option>}
-                {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-            </select>
-            {modelBusy && <FontAwesomeIcon icon={faCircleNotch} spin className="text-xs text-neutral-500" title="Switching model" />}
-            {!state.provider && <div className="flex w-full flex-wrap items-center gap-2 text-xs">
+        {state?.authenticated && state.configured && !showConnections && <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-white/10 px-4 py-3 text-[13px] text-neutral-400">
+            <label htmlFor={`${composerId}-model`}>Model</label>
+            <div className="flex min-w-0 items-center gap-2">
+                <select id={`${composerId}-model`} aria-label="Agent model" value={selectedModel} onChange={event => void selectModel(event.target.value)} disabled={busy || modelBusy || queueRunning || !models.length} title={queueRunning ? 'Wait for the running request to finish before changing models' : 'Select the AI model'} className={`${agentSelectClass} flex-1`}>
+                    {!selectedModel && <option value="">Select a model</option>}
+                    {!models.length && selectedModel && <option value={selectedModel}>{error ? 'Models unavailable' : 'Loading models...'}</option>}
+                    {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                </select>
+                {modelBusy && <LoaderCircle role="img" aria-label="Switching model" size={16} className="shrink-0 animate-spin text-neutral-300" />}
+            </div>
+            {!state.provider && <div className="contents">
                 <label htmlFor={`${composerId}-context`}>Context</label>
                 <select id={`${composerId}-context`} aria-label="Agent context tier" value={contextTier}
                     disabled={busy || modelBusy || queueRunning || !models.length || !selectedModel}
                     onChange={event => void selectModel(selectedModel, event.target.value, reasoningEffort)}
-                    className="min-w-0 rounded border border-neutral-300 bg-white p-1 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900">
+                    className={agentSelectClass}>
                     <option value="default">Default (≤272K input)</option>
                     {contextTier === 'long_context' && !selectedChoice?.context_tiers?.includes('long_context') &&
                         <option value="long_context" disabled>Unavailable long context</option>}
@@ -532,22 +516,22 @@ function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () =
                     <select id={`${composerId}-reasoning`} aria-label="Agent thinking level" value={reasoningEffort ?? ''}
                         disabled={busy || modelBusy || queueRunning}
                         onChange={event => void selectModel(selectedModel, contextTier, event.target.value || null)}
-                        className="rounded border border-neutral-300 bg-white p-1 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900">
+                        className={agentSelectClass}>
                         <option value="">Model default{selectedChoice?.default_reasoning_effort ? ` (${selectedChoice.default_reasoning_effort})` : ''}</option>
                         {selectedChoice?.reasoning_efforts?.map(effort => <option key={effort} value={effort}>{effort}</option>)}
                     </select>
                 </>}
-                {contextTier === 'long_context' && <p className="w-full text-neutral-500">Long context may increase Copilot usage charges.</p>}
-                {unavailableOptions && <p role="status" className="w-full text-amber-700 dark:text-amber-400">
+                {contextTier === 'long_context' && <p className="col-span-2 text-neutral-300">Long context may increase Copilot usage charges.</p>}
+                {unavailableOptions && <p role="status" className="col-span-2 text-amber-300">
                     Saved context or thinking settings are no longer available. Use model defaults or select another model.
                 </p>}
                 {(contextTier !== 'default' || reasoningEffort !== null) && <button type="button"
                     disabled={busy || modelBusy || queueRunning}
                     onClick={() => void selectModel(selectedModel)}
-                    className="text-cyan-700 hover:underline disabled:opacity-50 dark:text-cyan-400">Use model defaults</button>}
+                    className={`${agentLinkButtonClass} col-span-2 justify-self-start font-medium`}>Use model defaults</button>}
             </div>}
         </div>}
-        <dialog ref={confirmation} aria-labelledby={discardTitleId} aria-describedby={discardDescriptionId} className="w-[calc(100%-2rem)] max-w-sm rounded-lg border border-neutral-200 bg-white p-6 text-neutral-900 shadow-xl backdrop:bg-black/50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100" onCancel={() => setNeverAsk(false)} onKeyDown={event => {
+        <dialog ref={confirmation} aria-labelledby={discardTitleId} aria-describedby={discardDescriptionId} className="w-[calc(100%-2rem)] max-w-sm rounded-[14px] border border-white/10 bg-neutral-900 p-6 text-neutral-100 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)] backdrop:bg-black/60" onCancel={() => setNeverAsk(false)} onKeyDown={event => {
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
@@ -555,211 +539,201 @@ function AgentChat({ onClose, context, active = true }: Readonly<{ onClose: () =
                 confirmation.current?.close();
             }
         }}>
-            <h2 id={discardTitleId} className="text-base font-semibold">New conversation?</h2>
-            <p id={discardDescriptionId} className="mt-3 text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">This conversation will be discarded forever. This cannot be undone.</p>
-            <label className="mt-4 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={neverAsk} onChange={event => setNeverAsk(event.target.checked)} className="accent-cyan-500" />
+            <h2 id={discardTitleId} className="text-[17px] font-semibold text-neutral-50">New conversation?</h2>
+            <p id={discardDescriptionId} className="mt-3 text-[14px] leading-relaxed text-neutral-300">This conversation will be discarded forever. This cannot be undone.</p>
+            <label className="mt-4 flex items-center gap-2 text-[14px] text-neutral-200">
+                <input type="checkbox" checked={neverAsk} onChange={event => setNeverAsk(event.target.checked)} className="h-4 w-4 accent-sfl-light" />
                 Never ask again
             </label>
-            <div className="mt-5 flex justify-end gap-3">
-                <button type="button" autoFocus onClick={() => { setNeverAsk(false); confirmation.current?.close(); }} className="rounded border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 focus-visible:outline-cyan-600 dark:border-neutral-600 dark:hover:bg-neutral-800">Cancel</button>
+            <div className="mt-6 flex justify-end gap-3">
+                <button type="button" autoFocus onClick={() => { setNeverAsk(false); confirmation.current?.close(); }} className={outlineButtonClass}>Cancel</button>
                 <button type="button" onClick={() => {
                     try { localStorage.setItem(skipDiscardKey, String(neverAsk)); } catch { setNeverAsk(neverAsk); }
                     confirmation.current?.close();
                     void reset();
-                }} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600 focus-visible:outline-cyan-600">Confirm</button>
+                }} className={primaryButtonClass}>Confirm</button>
             </div>
         </dialog>
 
         {view === 'conversations' ? <AgentConversationList activeConversationId={conversation.id} onOpen={openConversation} onError={setError} /> : <>
-        {state && showSetup && <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-6" role="region" aria-label="Agent connection setup">
-            {!state.configured && <div className="space-y-3 border-b border-neutral-200 pb-5 text-sm dark:border-neutral-800">
-                <h3 className="font-semibold">Agent setup required</h3>
-                <details className="text-neutral-500 dark:text-neutral-400">
-                    <summary className="cursor-pointer text-sm">Backend configuration</summary>
-                    <p className="mt-2 break-words text-xs leading-relaxed">The bundled MCP server is missing. Check the backend installation or remove an outdated <code>VULNSCOUT_MCP_SERVER_PATH</code> override.</p>
-                </details>
-                <button type="button" onClick={() => { setError(''); setRefresh(value => value + 1); }} className="inline-flex items-center gap-2 text-cyan-700 hover:underline dark:text-cyan-400"><FontAwesomeIcon icon={faArrowRotateRight} /> Check connection</button>
-            </div>}
-            <div className="space-y-5 py-2 text-sm">
-                <div className="border-b border-neutral-200 pb-4 dark:border-neutral-800">
-                    <h3 className="text-lg font-semibold">Connect an agent</h3>
+        {state && showSetup && <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5" role="region" aria-label="Agent connection setup">
+            {!state.configured && setupRequired}
+            <div className="space-y-5 text-[14px]">
+                <div className="border-b border-white/10 pb-4">
+                    <h3 className="text-[17px] font-semibold text-neutral-50">Connect an agent</h3>
                     {state.authenticated && <div className="mt-3 flex items-center justify-between gap-3">
-                        <span className="text-xs text-neutral-500">{state.provider
+                        <span className="min-w-0 truncate text-[13px] text-neutral-300">{state.provider
                             ? connectors.find(connector => connector.id === state.provider)?.label
                             : state.login ? `GitHub Copilot · ${state.login}` : 'GitHub Copilot'}</span>
                         {(state.provider || state.token_connected) && <button type="button"
                             disabled={busy || modelBusy || queueRunning}
                             onClick={() => state.provider ? void disconnectProvider() : void signOut()}
-                            className="rounded border border-neutral-300 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-neutral-700 dark:text-red-400 dark:hover:bg-red-950">
+                            className={`${dangerOutlineButtonClass} !h-8 !px-3 !text-[13px]`}>
                             {state.provider ? 'Disconnect provider' : 'Sign out'}
                         </button>}
                     </div>}
-                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">Step {setupStep} of 3</p>
-                    <ol className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                        {['Connector', 'Connect', 'Confirm'].map((label, index) => <li key={label} className={index + 1 <= setupStep ? 'font-semibold text-cyan-700 dark:text-cyan-300' : 'text-neutral-500'}><span className="mr-1">{index + 1}.</span>{label}</li>)}
-                    </ol>
+                    <p className="mt-1 text-[12px] text-neutral-400">Step {setupStep} of 3</p>
+                    <SetupSteps step={setupStep} />
                 </div>
                 {setupStep === 1 ? <>
-                    <h4 className="font-semibold">Select a connector</h4>
+                    <h4 className="text-[14px] font-semibold text-neutral-100">Select a connector</h4>
                     <div className="grid gap-2">
-                        {connectors.map(({ id, label, description, icon }) => <label key={id} className={`flex cursor-pointer items-start gap-3 rounded border px-3 py-3 transition-colors ${providerChoice === id ? 'border-cyan-600 bg-cyan-50 text-neutral-900 dark:border-cyan-500 dark:bg-cyan-950/40 dark:text-white' : 'border-neutral-300 text-neutral-700 hover:border-cyan-600 dark:border-neutral-700 dark:text-neutral-300'}`}>
+                        {connectors.map(({ id, label, description, icon }) => <label key={id} className={`${choiceCardClass(providerChoice === id)} !p-3 focus-within:ring-2 focus-within:ring-sfl-light`}>
                             <input type="radio" name={`agent-connector-${composerId}`} value={id} checked={providerChoice === id} onChange={() => {
                                 setProviderChoice(id);
                                 setProviderKey('');
                                 setProviderUrl('');
                                 setShowEndpoint(false);
                                 setCheckState('idle');
-                            }} className="mt-1 accent-cyan-600" />
-                            <img src={icon} alt="" aria-hidden="true" className={`mt-0.5 h-5 w-5 shrink-0 ${id === 'azure' || id === 'anthropic' ? '' : 'dark:invert'}`} />
-                            <span className="min-w-0"><span className="block font-medium">{label}</span><span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">{description}</span></span>
+                            }} className="mt-1 h-4 w-4 shrink-0 accent-sfl-light focus-visible:outline-none" />
+                            <img src={icon} alt="" aria-hidden="true" className={`mt-0.5 h-5 w-5 shrink-0 ${id === 'azure' || id === 'anthropic' ? '' : 'invert'}`} />
+                            <span className="min-w-0"><span className="block text-[14px] font-semibold text-neutral-50">{label}</span><span className="mt-0.5 block text-[13px] text-neutral-300">{description}</span></span>
                         </label>)}
                     </div>
                 </> : setupStep === 2 && providerChoice === 'github' ? <>
-                    <h4 className="font-semibold">GitHub Copilot</h4>
-                    <p className="text-neutral-500 dark:text-neutral-400">{state.authenticated && !state.provider ? 'Your GitHub account is already connected.' : 'Sign in with a GitHub account that has Copilot access.'}</p>
+                    <h4 className="text-[14px] font-semibold text-neutral-100">GitHub Copilot</h4>
+                    <p className="text-[13px] text-neutral-300">{state.authenticated && !state.provider ? 'Your GitHub account is already connected.' : 'Sign in with a GitHub account that has Copilot access.'}</p>
                 </> : setupStep === 2 ? <>
-                    <h4 className="font-semibold">{connectors.find(connector => connector.id === providerChoice)?.label}</h4>
-                    <form id={providerFormId} onSubmit={event => void connectProvider(event)} className="space-y-3">
-                        <label className="block space-y-1">API key {providerChoice === 'local' && <span className="text-neutral-500">(optional)</span>}
-                            <input aria-label="Provider API key" type="password" autoComplete="off" required={providerChoice !== 'local'} value={providerKey} onChange={event => setProviderKey(event.target.value)} className="w-full rounded border border-neutral-300 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900" />
+                    <h4 className="text-[14px] font-semibold text-neutral-100">{connectors.find(connector => connector.id === providerChoice)?.label}</h4>
+                    <form id={providerFormId} onSubmit={event => void connectProvider(event)} className="space-y-4">
+                        <label className="block"><span className={fieldLabelClass}>API key {providerChoice === 'local' && <span className="font-normal text-neutral-400">(optional)</span>}</span>
+                            <input aria-label="Provider API key" type="password" autoComplete="off" required={providerChoice !== 'local'} value={providerKey} onChange={event => setProviderKey(event.target.value)} className={inputClass} />
                         </label>
-                        <button type="button" aria-expanded={showEndpoint} aria-controls={endpointId} onClick={() => setShowEndpoint(value => !value)} className="flex items-center gap-2 text-sm font-medium text-cyan-700 hover:text-cyan-600 dark:text-cyan-400"><FontAwesomeIcon icon={faChevronDown} className={showEndpoint ? 'rotate-180' : ''} />Use custom endpoint URL{(providerChoice === 'azure' || providerChoice === 'local') && ' (required)'}</button>
-                        {showEndpoint && <label id={endpointId} className="block space-y-1">API base URL
-                            <input aria-label="Provider API base URL" type="url" value={providerUrl} onChange={event => setProviderUrl(event.target.value)} placeholder={providerChoice === 'local' ? 'http://127.0.0.1:11434/v1' : providerChoice === 'azure' ? 'https://your-resource.openai.azure.com/openai/v1/' : 'Default provider endpoint'} className="w-full rounded border border-neutral-300 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900" />
+                        <button type="button" aria-expanded={showEndpoint} aria-controls={endpointId} onClick={() => setShowEndpoint(value => !value)} className={agentLinkButtonClass}>{showEndpoint ? <ChevronUp aria-hidden="true" size={14} /> : <ChevronDown aria-hidden="true" size={14} />}Use custom endpoint URL{(providerChoice === 'azure' || providerChoice === 'local') && ' (required)'}</button>
+                        {showEndpoint && <label id={endpointId} className="block"><span className={fieldLabelClass}>API base URL</span>
+                            <input aria-label="Provider API base URL" type="url" value={providerUrl} onChange={event => setProviderUrl(event.target.value)} placeholder={providerChoice === 'local' ? 'http://127.0.0.1:11434/v1' : providerChoice === 'azure' ? 'https://your-resource.openai.azure.com/openai/v1/' : 'Default provider endpoint'} className={inputClass} />
                         </label>}
                     </form>
-                </> : <div className="space-y-4 py-4 text-center">
+                </> : <div className="flex flex-col items-center gap-3 py-6 text-center">
                     {checkState === 'success' ? <>
-                        <FontAwesomeIcon icon={faCircleCheck} className="text-4xl text-green-600" aria-hidden="true" />
-                        <h4 className="text-lg font-semibold">Connection verified</h4>
-                        <p className="text-neutral-500 dark:text-neutral-400">{connectors.find(connector => connector.id === providerChoice)?.label} is ready.</p>
+                        <Check aria-hidden="true" size={36} strokeWidth={2.5} className="text-green-400" />
+                        <h4 className="text-[16px] font-semibold text-neutral-50">Connection verified</h4>
+                        <p className="text-[13px] text-neutral-300">{connectors.find(connector => connector.id === providerChoice)?.label} is ready.</p>
                     </> : <>
-                        <FontAwesomeIcon icon={checkState === 'error' ? faXmark : faCircleNotch} spin={checkState === 'checking'} className="text-3xl text-cyan-600" aria-hidden="true" />
-                        <h4 className="font-semibold">{checkState === 'error' ? 'Connection failed' : 'Checking connection...'}</h4>
+                        {checkState === 'error'
+                            ? <X aria-hidden="true" size={36} className="text-red-400" />
+                            : <LoaderCircle aria-hidden="true" size={32} className={`text-sfl-light ${checkState === 'checking' ? 'animate-spin' : ''}`} />}
+                        <h4 className="text-[16px] font-semibold text-neutral-50">{checkState === 'error' ? 'Connection failed' : 'Checking connection...'}</h4>
                         {device && <>
-                            <p className="text-neutral-500 dark:text-neutral-400">Enter this code on GitHub to authorize the agent.</p>
+                            <p className="text-[13px] text-neutral-300">Enter this code on GitHub to authorize the agent.</p>
                             <div className="flex items-center justify-center gap-2">
-                                <code className="select-all rounded border border-neutral-200 bg-neutral-50 px-4 py-3 font-mono text-xl dark:border-neutral-700 dark:bg-neutral-900">{device.user_code}</code>
-                                <button type="button" title={copied === 'device' ? 'Copied' : 'Copy code'} aria-label="Copy code" onClick={() => void copy(device.user_code, 'device')} className={iconButton}><FontAwesomeIcon icon={copied === 'device' ? faCheck : faCopy} /></button>
+                                <code className="select-all rounded-[10px] border border-white/15 bg-zinc-900 px-4 py-3 font-mono text-[20px] tracking-[0.15em] text-neutral-50">{device.user_code}</code>
+                                <button type="button" title={copied === 'device' ? 'Copied' : 'Copy code'} aria-label="Copy code" onClick={() => void copy(device.user_code, 'device')} className={agentIconButtonClass}>{copied === 'device' ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}</button>
                             </div>
-                            <a className="inline-flex min-h-10 items-center gap-2 rounded bg-cyan-700 px-4 py-2 font-semibold text-white hover:bg-cyan-600" href={device.verification_uri} target="_blank" rel="noopener noreferrer">Open GitHub <FontAwesomeIcon icon={faArrowUpRightFromSquare} /></a>
-                            <div role="status" className="text-xs text-neutral-500 dark:text-neutral-400">Waiting for approval...</div>
+                            <a className={primaryButtonClass} href={device.verification_uri} target="_blank" rel="noopener noreferrer">Open GitHub <ExternalLink aria-hidden="true" size={14} /></a>
+                            <div role="status" className="text-[13px] text-neutral-400">Waiting for approval...</div>
                         </>}
                     </>}
                 </div>}
             </div>
         </div>}
-        <div ref={conversationLog} hidden={showSetup} className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-6" role="log" aria-label="Agent conversation" aria-live="polite" onScroll={event => {
+        <div ref={conversationLog} hidden={showSetup} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5" role="log" aria-label="Agent conversation" aria-live="polite" onScroll={event => {
             const log = event.currentTarget;
             followMessages.current = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
             setAwayFromBottom(!followMessages.current);
         }}>
-            {!state && !error && <p role="status" className="flex items-center gap-2 py-6 text-sm text-neutral-500"><FontAwesomeIcon icon={faCircleNotch} spin /> Connecting...</p>}
-            {state?.authenticated && state.configured && !models.length && !error && <p role="status" className="flex items-center gap-2 py-6 text-sm text-neutral-500"><FontAwesomeIcon icon={faCircleNotch} spin /> Loading models...</p>}
-            {state && !state.configured && !showSetup && <div className="space-y-3 border-b border-neutral-200 pb-5 text-sm dark:border-neutral-800">
-                <h3 className="font-semibold">Agent setup required</h3>
-                <details className="text-neutral-500 dark:text-neutral-400">
-                    <summary className="cursor-pointer text-sm">Backend configuration</summary>
-                    <p className="mt-2 break-words text-xs leading-relaxed">The bundled MCP server is missing. Check the backend installation or remove an outdated <code>VULNSCOUT_MCP_SERVER_PATH</code> override.</p>
-                </details>
-                <button type="button" onClick={() => { setError(''); setRefresh(value => value + 1); }} className="inline-flex items-center gap-2 text-cyan-700 hover:underline dark:text-cyan-400"><FontAwesomeIcon icon={faArrowRotateRight} /> Check connection</button>
-            </div>}
-            {ready && inMain && conversation.messages.length === 0 && !pendingMessage && <div className="space-y-6 py-6 text-sm">
-                <h3 className="text-lg font-semibold leading-snug">What needs your attention?</h3>
-                <div className="space-y-3">
-                    {prompts.map((prompt, index) => <button key={prompt.label} type="button" disabled={busy || modelBusy || !ready || (largeVulnerabilityView && index === 0)} onClick={() => index === 0 && context.view?.openVulnerabilityId ? void assessInOwnConversation(context.view.openVulnerabilityId) : void send(undefined, prompt.message)} className="group flex w-full items-center justify-between gap-3 rounded border border-neutral-300 px-4 py-3 text-left text-neutral-600 hover:border-cyan-600 hover:text-cyan-700 focus-visible:outline-cyan-600 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-cyan-500 dark:hover:text-cyan-400"><span>{prompt.label}</span><FontAwesomeIcon icon={faArrowRight} className="text-xs text-neutral-400 group-hover:text-cyan-600" /></button>)}
-                    {largeVulnerabilityView && <p className="text-xs text-neutral-500 dark:text-neutral-400">Filter to 100 or fewer vulnerabilities to summarize the displayed rows.</p>}
+            {!state && !error && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={14} className="animate-spin" /> Connecting...</p>}
+            {state?.authenticated && state.configured && !models.length && !error && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={14} className="animate-spin" /> Loading models...</p>}
+            {state && !state.configured && !showSetup && setupRequired}
+            {ready && inMain && conversation.messages.length === 0 && !pendingMessage && <div className="space-y-4 py-4">
+                <h3 className="text-[17px] font-semibold leading-snug text-neutral-50">What needs your attention?</h3>
+                <div className="space-y-2.5">
+                    {prompts.map((prompt, index) => <button key={prompt.label} type="button" disabled={busy || modelBusy || !ready || (largeVulnerabilityView && index === 0)} onClick={() => index === 0 && context.view?.openVulnerabilityId ? void assessInOwnConversation(context.view.openVulnerabilityId) : void send(undefined, prompt.message)} className="group flex w-full items-center justify-between gap-3 rounded-[10px] border border-white/15 px-4 py-3 text-left text-[14px] font-medium text-neutral-100 transition-colors hover:border-sfl-light/60 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-white/15 disabled:hover:bg-transparent"><span>{prompt.label}</span><ArrowRight aria-hidden="true" size={14} className="shrink-0 text-neutral-400 group-hover:text-sfl-light" /></button>)}
+                    {largeVulnerabilityView && <p className="text-[13px] text-neutral-400">Filter to 100 or fewer vulnerabilities to summarize the displayed rows.</p>}
                 </div>
             </div>}
-            {conversation.archived && <p role="status" className="rounded border border-neutral-200 p-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">This conversation was archived to free agent resources. Its transcript stays here; continue in the main conversation.</p>}
+            {conversation.archived && <p role="status" className="rounded-[12px] border border-white/10 bg-white/[0.02] p-3 text-[13px] text-neutral-300">This conversation was archived to free agent resources. Its transcript stays here; continue in the main conversation.</p>}
             {conversation.messages.map((message, index) => <div key={index} id={message.role === 'user' && message.taskId ? taskAnchor(message.taskId) : undefined} className={`min-w-0 scroll-mt-4 ${message.role === 'user' ? 'flex justify-end' : ''}`}>
-                <div className={`min-w-0 break-words text-sm leading-7 transition-shadow [overflow-wrap:anywhere] ${message.role === 'user' ? 'max-w-[90%] whitespace-pre-wrap rounded-lg bg-neutral-100 px-4 py-3 dark:bg-neutral-800' : ''} ${message.taskId && message.taskId === highlighted ? 'rounded-lg ring-2 ring-cyan-500' : ''}`}>
+                <div className={`min-w-0 break-words transition-shadow [overflow-wrap:anywhere] ${message.role === 'user' ? agentUserBubbleClass : 'text-[14px] leading-6 text-neutral-100'} ${message.taskId && message.taskId === highlighted ? 'rounded-[14px] ring-2 ring-sfl-light' : ''}`}>
                     {message.activity && <ActivityLog items={message.activity} />}
                     {message.role === 'assistant' ? <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
                         p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
-                        h1: ({ children }) => <h3 className="mb-3 mt-5 text-base font-semibold">{children}</h3>,
-                        h2: ({ children }) => <h3 className="mb-3 mt-5 text-base font-semibold">{children}</h3>,
-                        h3: ({ children }) => <h4 className="mb-2 mt-4 font-semibold">{children}</h4>,
+                        h1: ({ children }) => <h3 className="mb-3 mt-5 text-[15px] font-semibold text-neutral-50">{children}</h3>,
+                        h2: ({ children }) => <h3 className="mb-3 mt-5 text-[15px] font-semibold text-neutral-50">{children}</h3>,
+                        h3: ({ children }) => <h4 className="mb-2 mt-4 font-semibold text-neutral-50">{children}</h4>,
                         ul: ({ children }) => <ul className="my-3 list-disc space-y-1 pl-5">{children}</ul>,
                         ol: ({ children }) => <ol className="my-3 list-decimal space-y-1 pl-5">{children}</ol>,
-                        blockquote: ({ children }) => <blockquote className="my-3 border-l-2 border-neutral-300 pl-4 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400">{children}</blockquote>,
-                        a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-700 underline underline-offset-2 dark:text-cyan-400">{children}</a>,
-                        code: ({ children }) => <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-xs dark:bg-neutral-800">{children}</code>,
-                        pre: ({ children }) => <AgentCodeBlock buttonClassName={iconButton} onCopyError={() => setError(CLIPBOARD_ERROR)}>{children}</AgentCodeBlock>,
-                        table: ({ children }) => <div tabIndex={0} role="region" aria-label="Response table" className="my-3 max-w-full overflow-x-auto rounded border border-neutral-200 dark:border-neutral-700"><table className="w-full min-w-[360px] border-collapse text-left text-xs leading-5">{children}</table></div>,
-                        th: ({ children }) => <th className="border-b border-neutral-200 bg-neutral-50 p-3 font-semibold dark:border-neutral-700 dark:bg-neutral-900">{children}</th>,
-                        td: ({ children }) => <td className="border-b border-neutral-200 p-3 align-top dark:border-neutral-800">{children}</td>,
+                        blockquote: ({ children }) => <blockquote className="my-3 border-l-2 border-white/20 pl-4 text-neutral-400">{children}</blockquote>,
+                        a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" className="text-sfl-link underline underline-offset-2">{children}</a>,
+                        code: ({ children }) => <code className="rounded bg-white/[0.08] px-1 py-0.5 font-mono text-[12px] text-neutral-100">{children}</code>,
+                        pre: ({ children }) => <AgentCodeBlock buttonClassName={agentIconButtonClass} onCopyError={() => setError(CLIPBOARD_ERROR)}>{children}</AgentCodeBlock>,
+                        table: ({ children }) => <div tabIndex={0} role="region" aria-label="Response table" className="my-3 max-w-full overflow-x-auto rounded-[10px] border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"><table className="w-full min-w-[360px] border-collapse text-left text-[13px] leading-5">{children}</table></div>,
+                        th: ({ children }) => <th className="border-b border-white/10 bg-white/[0.03] px-3 py-2.5 font-semibold text-neutral-100">{children}</th>,
+                        td: ({ children }) => <td className="border-b border-white/[0.06] px-3 py-2.5 align-top">{children}</td>,
                     }}>{message.content}</ReactMarkdown> : message.content}
-                    {message.role === 'assistant' && <button type="button" title={copied === String(index) ? 'Copied' : 'Copy response'} aria-label="Copy response" onClick={() => void copy(message.content, String(index))} className={`${iconButton} mt-2`}><FontAwesomeIcon icon={copied === String(index) ? faCheck : faCopy} className="text-xs" /></button>}
+                    {message.role === 'assistant' && <button type="button" title={copied === String(index) ? 'Copied' : 'Copy response'} aria-label="Copy response" onClick={() => void copy(message.content, String(index))} className={`${agentIconButtonClass} mt-2 text-neutral-400`}>{copied === String(index) ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}</button>}
                 </div>
             </div>)}
-            {failedHere.map(task => <div key={task.id} id={taskAnchor(task.id)} className="space-y-2">
-                <div className="flex justify-end"><div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-lg border border-amber-400 bg-neutral-100 px-4 py-3 text-sm leading-7 [overflow-wrap:anywhere] dark:border-amber-700 dark:bg-neutral-800 ${highlighted === task.id ? 'ring-2 ring-cyan-500' : ''}`}>{task.text}</div></div>
-                <div className="flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                    <FontAwesomeIcon icon={faTriangleExclamation} />
-                    <p role="alert" className="min-w-0 flex-1 break-words">{task.error}</p>
-                    <button type="button" onClick={() => void mutate(() => removeAgentTask(task.id))} className="rounded border border-amber-400 px-3 py-1 text-xs hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/40">Remove failed action</button>
-                    <button type="button" onClick={() => void mutate(() => retryAgentTask(task.id))} className="rounded bg-cyan-700 px-3 py-1 text-xs font-semibold text-white hover:bg-cyan-600">Retry failed action</button>
+            {failedHere.map(task => <div key={task.id} id={taskAnchor(task.id)} className="space-y-3">
+                <div className="flex justify-end"><div className={`${agentUserBubbleClass} border border-amber-600/70 ${highlighted === task.id ? 'ring-2 ring-sfl-light' : ''}`}>{task.text}</div></div>
+                <div className={`${agentWarningClass} space-y-3 p-3 text-[13px]`}>
+                    <div className="flex items-start gap-2">
+                        <TriangleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-amber-400" />
+                        <p role="alert" className="min-w-0 flex-1 break-words leading-5">{task.error}</p>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <button type="button" onClick={() => void mutate(() => removeAgentTask(task.id))} className={agentOutlineButtonClass}>Remove failed action</button>
+                        <button type="button" onClick={() => void mutate(() => retryAgentTask(task.id))} className={agentPrimaryButtonClass}>Retry failed action</button>
+                    </div>
                 </div>
             </div>)}
-            {sharedQueue.filter(task => task.conversationId === conversation.id && task.status === 'queued').map(task => <div key={task.id} id={taskAnchor(task.id)} className="flex flex-col items-end gap-1">
-                <div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-lg border border-dashed border-neutral-300 px-4 py-3 text-sm leading-7 text-neutral-600 [overflow-wrap:anywhere] dark:border-neutral-700 dark:text-neutral-300 ${highlighted === task.id ? 'ring-2 ring-cyan-500' : ''}`}>{task.text}</div>
-                <div className="flex max-w-[90%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-neutral-500">
-                    <span role="status" className="inline-flex items-center gap-1.5"><FontAwesomeIcon icon={faHourglassHalf} />Waiting in the AI queue{task.position ? ` · #${task.position}` : ''}</span>
-                    <details className="text-left"><summary className="cursor-pointer">Request details</summary>
-                        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">{[...(task.detail ? [['Targets', task.detail]] : []), ...(task.context ? agentScopeEntries(task.context) : [])].map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd className="min-w-0 break-words text-neutral-700 dark:text-neutral-300">{value}</dd></div>)}</dl>
+            {sharedQueue.filter(task => task.conversationId === conversation.id && task.status === 'queued').map(task => <div key={task.id} id={taskAnchor(task.id)} className="flex flex-col items-end gap-1.5">
+                <div className={`${agentUserBubbleClass} border border-dashed border-white/20 !bg-transparent text-neutral-300 ${highlighted === task.id ? 'ring-2 ring-sfl-light' : ''}`}>{task.text}</div>
+                <div className="flex max-w-[90%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[12px] text-neutral-400">
+                    <span role="status" className="inline-flex items-center gap-1.5"><Hourglass aria-hidden="true" size={12} />Waiting in the AI queue{task.position ? ` · #${task.position}` : ''}</span>
+                    <button type="button" onClick={() => void mutate(() => removeAgentTask(task.id))} className="rounded font-medium text-red-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">Remove from queue</button>
+                    <details className="w-full text-left"><summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">Request details</summary>
+                        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">{[...(task.detail ? [['Targets', task.detail]] : []), ...(task.context ? agentScopeEntries(task.context) : [])].map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd className="min-w-0 break-words text-neutral-200">{value}</dd></div>)}</dl>
                     </details>
-                    <button type="button" onClick={() => void mutate(() => removeAgentTask(task.id))} className="text-red-700 hover:underline dark:text-red-400">Remove from queue</button>
                 </div>
             </div>)}
-            {pendingMessage && <><div id={conversation.pendingTaskId ? taskAnchor(conversation.pendingTaskId) : undefined} className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap break-words rounded-lg bg-neutral-100 px-4 py-3 text-sm leading-7 [overflow-wrap:anywhere] dark:bg-neutral-800">{pendingMessage}</div></div><div><ActivityLog items={activity} pending />{liveReply && <div className="mb-3 whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{liveReply}</div>}<div className="flex items-center gap-3 text-sm text-neutral-500"><span role="status" className="flex min-w-0 items-center gap-2"><FontAwesomeIcon icon={faCircleNotch} spin />{progress}</span>{conversation.pendingTaskId && sharedQueue.some(task => task.id === conversation.pendingTaskId && task.status === 'running') && <button type="button" onClick={() => void mutate(() => stopAgentTask(conversation.pendingTaskId!))} className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded border border-neutral-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 dark:border-neutral-700 dark:text-red-400 dark:hover:bg-red-950"><FontAwesomeIcon icon={faStop} />Stop</button>}</div></div></>}
+            {pendingMessage && <><div id={conversation.pendingTaskId ? taskAnchor(conversation.pendingTaskId) : undefined} className="flex justify-end"><div className={agentUserBubbleClass}>{pendingMessage}</div></div><div><ActivityLog items={activity} pending />{liveReply && <div className="mb-3 whitespace-pre-wrap break-words text-[14px] leading-6 text-neutral-100 [overflow-wrap:anywhere]">{liveReply}</div>}<div className="flex items-center gap-3 text-[13px] text-neutral-300"><span role="status" className="flex min-w-0 items-center gap-2"><LoaderCircle aria-hidden="true" size={14} className="shrink-0 animate-spin" />{progress}</span>{conversation.pendingTaskId && sharedQueue.some(task => task.id === conversation.pendingTaskId && task.status === 'running') && <button type="button" onClick={() => void mutate(() => stopAgentTask(conversation.pendingTaskId!))} className={`${agentOutlineButtonClass} ml-auto !text-red-300 hover:!bg-red-950/40`}><Square aria-hidden="true" size={10} fill="currentColor" />Stop</button>}</div></div></>}
         </div>
-        {awayFromBottom && !showSetup && <button type="button" aria-label="Jump to latest message" title="Jump to latest message" onClick={() => { if (conversationLog.current) conversationLog.current.scrollTop = conversationLog.current.scrollHeight; }} className={`${iconButton} mx-auto mb-2 border border-neutral-200 dark:border-neutral-700`}><FontAwesomeIcon icon={faArrowDown} /></button>}
-        {error && <div className="mx-4 mb-3 flex items-start gap-2 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"><p role="alert" className="min-w-0 flex-1 break-words leading-relaxed">{error}</p><button type="button" title="Retry connection" aria-label="Retry connection" disabled={busy} onClick={() => { setError(''); setRefresh(value => value + 1); }} className={iconButton}><FontAwesomeIcon icon={faArrowRotateRight} /></button><button type="button" title="Dismiss error" aria-label="Dismiss error" onClick={() => setError('')} className={iconButton}><FontAwesomeIcon icon={faXmark} /></button></div>}
+        {awayFromBottom && !showSetup && <button type="button" aria-label="Jump to latest message" title="Jump to latest message" onClick={() => { if (conversationLog.current) conversationLog.current.scrollTop = conversationLog.current.scrollHeight; }} className={`${agentIconButtonClass} mx-auto mb-2 h-9 w-9 rounded-[10px] border border-white/15`}><ArrowDown aria-hidden="true" size={16} /></button>}
+        {error && <div className={`${agentErrorClass} mx-4 mb-3 flex items-start gap-2 py-2 pl-3 pr-2 text-[13px]`}><p role="alert" className="min-w-0 flex-1 break-words py-1.5 leading-5">{error}</p><button type="button" title="Retry connection" aria-label="Retry connection" disabled={busy} onClick={() => { setError(''); setRefresh(value => value + 1); }} className={`${agentIconButtonClass} text-red-200`}><RefreshCw aria-hidden="true" size={14} /></button><button type="button" title="Dismiss error" aria-label="Dismiss error" onClick={() => setError('')} className={`${agentIconButtonClass} text-red-200`}><X aria-hidden="true" size={16} /></button></div>}
 
-        {state && showSetup && <div className="flex shrink-0 items-center justify-between gap-3 border-t border-neutral-200 px-4 py-3 dark:border-neutral-800">
-            <button type="button" onClick={() => { setDevice(null); setSetupStep(step => step === 3 ? 2 : 1); setCheckState('idle'); setError(''); }} disabled={setupStep === 1 || busy} className="rounded border border-neutral-300 px-4 py-2 text-sm font-semibold hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800">Back</button>
-            {setupStep === 1 ? <button type="button" onClick={() => setSetupStep(2)} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600">Next</button>
-                : setupStep === 3 ? <button type="button" onClick={() => { setShowConnections(false); setSetupStep(1); setDevice(null); setError(''); }} disabled={checkState !== 'success'} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600 disabled:opacity-50">Start using</button>
-                    : providerChoice === 'github' ? <button type="button" onClick={() => state.authenticated && !state.provider ? void verifyGitHub() : void signIn()} disabled={busy} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600 disabled:opacity-50">{state.authenticated && !state.provider ? 'Verify GitHub connection' : 'Sign in with GitHub'}</button>
-                        : <button type="submit" form={providerFormId} disabled={busy} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-600 disabled:opacity-50">Verify connection</button>}
+        {state && showSetup && <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-4 py-3">
+            <button type="button" onClick={() => { setDevice(null); setSetupStep(step => step === 3 ? 2 : 1); setCheckState('idle'); setError(''); }} disabled={setupStep === 1 || busy} className={`${outlineButtonClass} disabled:!opacity-40`}>Back</button>
+            {setupStep === 1 ? <button type="button" onClick={() => setSetupStep(2)} className={primaryButtonClass}>Next</button>
+                : setupStep === 3 ? <button type="button" onClick={() => { setShowConnections(false); setSetupStep(1); setDevice(null); setError(''); }} disabled={checkState !== 'success'} className={primaryButtonClass}>Start using</button>
+                    : providerChoice === 'github' ? <button type="button" onClick={() => state.authenticated && !state.provider ? void verifyGitHub() : void signIn()} disabled={busy} className={primaryButtonClass}>{state.authenticated && !state.provider ? 'Verify GitHub connection' : 'Sign in with GitHub'}</button>
+                        : <button type="submit" form={providerFormId} disabled={busy} className={primaryButtonClass}>Verify connection</button>}
         </div>}
 
-        {state?.authenticated && state.provider && !selectedModel && !showConnections && models.length > 0 && <p role="status" className="px-4 py-2 text-xs text-neutral-500 dark:text-neutral-400">Choose a model above to start chatting.</p>}
+        {state?.authenticated && state.provider && !selectedModel && !showConnections && models.length > 0 && <p role="status" className="px-4 py-2 text-[13px] text-neutral-300">Choose a model above to start chatting.</p>}
 
-        {waitingWhilePaused && <div role="status" className="mx-4 mb-3 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            <FontAwesomeIcon icon={faTriangleExclamation} />
-            <span className="min-w-0 flex-1 break-words">AI queue paused: {paused.reason}</span>
+        {waitingWhilePaused && <div role="status" className={`${agentWarningClass} mx-4 mb-3 flex items-start gap-2 px-3 py-2.5 text-[13px]`}>
+            <TriangleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-amber-400" />
+            <span className="min-w-0 flex-1 break-words leading-5">AI queue paused: {paused.reason}</span>
         </div>}
 
-        {failedElsewhere && <div role="status" className="mx-4 mb-3 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            <FontAwesomeIcon icon={faTriangleExclamation} />
+        {failedElsewhere && <div role="status" className={`${agentWarningClass} mx-4 mb-3 flex items-center gap-2 px-3 py-2 text-[13px]`}>
+            <TriangleAlert aria-hidden="true" size={16} className="shrink-0 text-amber-400" />
             <span className="min-w-0 flex-1 truncate" title={failedElsewhere.title}>AI request failed: {failedElsewhere.title}.</span>
-            <button type="button" onClick={() => showTask(failedElsewhere)} className="shrink-0 font-semibold underline-offset-2 hover:underline">View</button>
+            <button type="button" onClick={() => showTask(failedElsewhere)} className="shrink-0 rounded px-1 font-semibold text-amber-100 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">View</button>
         </div>}
 
-        {state?.authenticated && state.configured && !showConnections && <form onSubmit={event => void send(event)} className="shrink-0 space-y-3 border-t border-neutral-200 px-4 pb-4 pt-3 dark:border-neutral-800">
-            <div className="flex min-w-0 items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-                <FontAwesomeIcon icon={faLocationDot} className="shrink-0" />
+        {state?.authenticated && state.configured && !showConnections && <form onSubmit={event => void send(event)} className="shrink-0 space-y-3 border-t border-white/10 px-4 pb-4 pt-3">
+            <div className="flex min-w-0 items-center gap-2 text-[13px] text-neutral-300">
+                <MapPin aria-hidden="true" size={14} className="shrink-0 text-neutral-400" />
                 <span className="truncate" title={[pageLabel, scopeLabel].filter(Boolean).join(' / ')}>{pageLabel}{scopeLabel && ` / ${scopeLabel}`}</span>
-                {inMain && context.view?.visibleVulnerabilityIds && <span className="ml-auto shrink-0 tabular-nums">{context.view.visibleVulnerabilityIds.length} displayed</span>}
+                {inMain && context.view?.visibleVulnerabilityIds && <span className="ml-auto shrink-0 tabular-nums text-neutral-400">{context.view.visibleVulnerabilityIds.length} displayed</span>}
             </div>
-            {inMain && (formAction || context.view?.openVulnerabilityId) && <div className="flex flex-wrap gap-3 text-xs">
-                {formAction && <button type="button" disabled={busy || modelBusy || !ready || conversation.archived} onClick={() => void send(undefined, formAction.message)} className="inline-flex items-center gap-2 rounded border border-neutral-300 px-3 py-2 text-cyan-700 hover:border-cyan-600 disabled:opacity-50 dark:border-neutral-700 dark:text-cyan-400 dark:hover:border-cyan-500"><FontAwesomeIcon icon={faArrowRight} />{formAction.label}</button>}
-                {context.view?.openVulnerabilityId && <button type="button" disabled={busy || modelBusy || !ready} onClick={() => void assessInOwnConversation(context.view!.openVulnerabilityId!)} className="inline-flex items-center gap-2 rounded border border-neutral-300 px-3 py-2 text-cyan-700 hover:border-cyan-600 disabled:opacity-50 dark:border-neutral-700 dark:text-cyan-400 dark:hover:border-cyan-500"><FontAwesomeIcon icon={faArrowRight} />Assess vulnerability</button>}
+            {inMain && (formAction || context.view?.openVulnerabilityId) && <div className="flex flex-wrap gap-2">
+                {formAction && <button type="button" disabled={busy || modelBusy || !ready || conversation.archived} onClick={() => void send(undefined, formAction.message)} className={agentChipButtonClass}><ArrowRight aria-hidden="true" size={14} />{formAction.label}</button>}
+                {context.view?.openVulnerabilityId && <button type="button" disabled={busy || modelBusy || !ready} onClick={() => void assessInOwnConversation(context.view!.openVulnerabilityId!)} className={agentChipButtonClass}><ArrowRight aria-hidden="true" size={14} />Assess vulnerability</button>}
             </div>}
             <label htmlFor={composerId} className="sr-only">Message the agent</label>
-            <div className="rounded-lg border border-neutral-300 bg-white p-3 transition-colors focus-within:border-cyan-600 focus-within:ring-1 focus-within:ring-cyan-600 dark:border-neutral-700 dark:bg-neutral-900">
+            <div className="rounded-[12px] border border-white/15 bg-zinc-900 p-3 transition-colors focus-within:border-sfl-light focus-within:ring-2 focus-within:ring-sfl-light/40">
                 <textarea ref={composer} id={composerId} rows={2} maxLength={AGENT_MESSAGE_MAX_LENGTH} value={draft} onChange={event => {
                     draftRevision.current += 1;
                     setDraft(event.target.value);
-                }} onKeyDown={onKeyDown} disabled={!ready || busy || modelBusy || conversation.archived} placeholder={inMain ? 'Ask about this view...' : 'Follow up in this conversation...'} className="block max-h-40 min-h-14 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-neutral-400 disabled:opacity-50" />
+                }} onKeyDown={onKeyDown} disabled={!ready || busy || modelBusy || conversation.archived} placeholder={inMain ? 'Ask about this view...' : 'Follow up in this conversation...'} className="block max-h-40 min-h-14 w-full resize-none bg-transparent text-[14px] leading-6 text-neutral-100 outline-none placeholder:text-neutral-500 disabled:cursor-not-allowed disabled:opacity-50" />
                 <div className="mt-2 flex min-w-0 items-center gap-2">
-                    <button type="submit" title="Send message" aria-label="Send message" disabled={!draft.trim() || busy || modelBusy || !ready || conversation.archived} className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-cyan-700 text-white hover:bg-cyan-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 disabled:bg-neutral-100 disabled:text-neutral-400 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-600"><FontAwesomeIcon icon={pendingMessage ? faCircleNotch : faArrowUp} spin={Boolean(pendingMessage)} /></button>
+                    <button type="submit" title="Send message" aria-label="Send message" disabled={!draft.trim() || busy || modelBusy || !ready || conversation.archived} className={`ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-cyan-800 text-white transition-colors hover:bg-cyan-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900 disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-neutral-500 ${pendingMessage ? 'disabled:!bg-cyan-800 disabled:!text-white' : ''}`}>{pendingMessage ? <LoaderCircle aria-hidden="true" size={16} className="animate-spin" /> : <ArrowUp aria-hidden="true" size={16} />}</button>
                 </div>
             </div>
-            {conversation.messages.length > 0 && <details className="text-xs text-neutral-500 dark:text-neutral-400"><summary className="w-fit cursor-pointer">Conversation usage</summary><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 tabular-nums"><span>{conversation.usage.cost == null ? 'Cost not reported' : `SDK cost ${conversation.usage.cost.toFixed(4)}`}</span><span>{conversation.usage.input_tokens?.toLocaleString() ?? '—'} input tokens</span><span>{conversation.usage.output_tokens?.toLocaleString() ?? '—'} output tokens</span></div></details>}
+            {conversation.messages.length > 0 && <details className="text-[12px] text-neutral-400"><summary className="w-fit cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">Conversation usage</summary><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 tabular-nums"><span>{conversation.usage.cost == null ? 'Cost not reported' : `SDK cost ${conversation.usage.cost.toFixed(4)}`}</span><span>{conversation.usage.input_tokens?.toLocaleString() ?? '—'} input tokens</span><span>{conversation.usage.output_tokens?.toLocaleString() ?? '—'} output tokens</span></div></details>}
         </form>}
         </>}
     </div>;

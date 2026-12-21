@@ -22,4 +22,16 @@ describe('SeverityTag component', () => {
      expect(el.className).toMatch(/\bbg-gray-500\b/);
   });
 
+  test('pill variant pairs a dot with the capitalized word', () => {
+     render(<SeverityTag severity="HIGH" variant="pill" />);
+     const el = screen.getByText('High');
+     expect(el.className).toMatch(/\brounded-full\b/);
+     expect(el.querySelector('[aria-hidden="true"]')?.className).toMatch(/\bbg-orange-600\b/);
+  });
+
+  test('pill variant falls back to the unknown style', () => {
+     render(<SeverityTag severity="mystery" variant="pill" />);
+     expect(screen.getByText('Mystery').querySelector('[aria-hidden="true"]')?.className).toMatch(/\bbg-gray-400\b/);
+  });
+
 });

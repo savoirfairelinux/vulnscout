@@ -13,9 +13,9 @@ import type { PostAssessment } from './StatusEditor';
 import TimeEstimateEditor from "./TimeEstimateEditor";
 import type { PostTimeEstimate } from "./TimeEstimateEditor";
 import Iso8601Duration from '../handlers/iso8601duration';
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBox, faChevronDown, faChevronLeft, faChevronRight, faPenToSquare, faTrash, faPlus, faCircleQuestion, faBook, faRotate, faCheck, faRobot, faCopy, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
+import { BookOpen, Bot, Box, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import ConfirmationModal from "./ConfirmationModal";
+import { aiContentClass } from "../helpers/overviewStyles";
 import ConfirmSharedAssessmentNotes from "./ConfirmSharedAssessmentNotes";
 import AssessmentReviews, { verdictOf } from "../handlers/assessmentReviews";
 import type { AssessmentReview } from "../handlers/assessmentReviews";
@@ -30,7 +30,9 @@ import { splitPkgId, formatPkgId, extractSupplierName } from '../helpers/pkgId';
 import type { Variant } from '../handlers/variant';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { refreshIndividual } from "../handlers/individualRefresh";
-import ModalShell, { ModalActions, ModalButton } from "./ModalShell";
+import ModalShell from "./ModalShell";
+import { AdvisoryConfirmModal, CopyIdButton, StatusPill, VulnCard } from "./VulnModalParts";
+import { VULN_HEADER_ROW_CLASS, aiApproveButtonClass, aiEditButtonClass, aiRejectButtonClass, originBadgeClass, statusMarkerClass, vulnCardClass, vulnTableClass, vulnTableHeadRowClass, vulnTableRowClass, vulnAgentButtonClass, vulnCardTitleClass, vulnChipClass, vulnDetailLabelClass, vulnSmallIconButtonClass, vulnEditButtonClass, vulnIconButtonClass, vulnOutlineButtonClass } from "../helpers/vulnModalStyles";
 import { agentActionState as queueActionState, enqueueAgentActions, openAgentChat } from '../handlers/agentQueue';
 import AgentActionButton from './AgentActionButton';
 import useAgentQueue from '../hooks/useAgentQueue';
@@ -73,23 +75,6 @@ const dt_options: Intl.DateTimeFormatOptions = {
     timeZoneName: 'shortOffset'
 };
 
-// Tailwind classes for a simplified-status badge, matching the palette used
-// across the app (red = exploitable, amber = pending, green = not affected).
-const statusBadgeClass = (status: string): string => {
-    switch (status) {
-        case 'Exploitable':
-            return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300';
-        case 'Pending Assessment':
-            return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300';
-        case 'Not affected':
-            return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300';
-        case 'Fixed':
-            return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300';
-        default:
-            return 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-300';
-    }
-};
-
 const originLabel = (origin: string): string => {
     switch (origin) {
         case 'custom':
@@ -101,27 +86,6 @@ const originLabel = (origin: string): string => {
     }
 };
 
-const originBadgeClass = (origin: string): string => {
-    switch (origin) {
-        case 'custom':
-            return 'bg-slate-200 text-slate-800 dark:bg-slate-600 dark:text-slate-100';
-        case 'sbom':
-            return 'bg-blue-200 text-blue-900 dark:bg-blue-800 dark:text-blue-100';
-        case 'scc':
-            return 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-300';
-        case 'grype':
-            return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-300';
-        case 'yocto_cve_check':
-            return 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-300';
-        case 'nvd':
-        case 'nvd_cpe':
-            return 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-300';
-        case 'osv':
-            return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300';
-        default:
-            return 'bg-gray-200 text-gray-800 dark:bg-gray-700 dark:text-gray-300';
-    }
-};
 
 
 
@@ -1430,19 +1394,19 @@ type PendingAiEditTransition =
     ];
 
     const renderStatusTable = (rows: StatusRow[]) => (
-        <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left border-collapse">
+        <div className="overflow-x-auto rounded-[10px] border border-white/[0.06]">
+            <table className={vulnTableClass}>
                 <thead>
-                    <tr className="text-gray-400 border-b border-gray-600">
-                        {statusSortColumns.map((col, idx) => (
+                    <tr className={vulnTableHeadRowClass}>
+                        {statusSortColumns.map(col => (
                             <th
                                 key={col.key}
-                                className={`py-1 font-semibold cursor-pointer select-none hover:text-gray-200 ${idx < statusSortColumns.length - 1 ? 'pr-3' : ''}`}
+                                className="cursor-pointer select-none whitespace-nowrap px-3 py-2 font-semibold hover:text-neutral-50"
                                 onClick={() => toggleStatusSort(col.key)}
                                 aria-sort={statusSort?.key === col.key ? (statusSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                             >
                                 {col.label}
-                                <span className="ml-1 text-xs">
+                                <span className="ml-1 text-[10px]">
                                     {statusSort?.key === col.key ? (statusSort.dir === 'asc' ? '▲' : '▼') : ''}
                                 </span>
                             </th>
@@ -1451,22 +1415,20 @@ type PendingAiEditTransition =
                 </thead>
                 <tbody>
                     {rows.map(({ variant, pkg, assessment }) => (
-                        <tr key={`${variant.id}::${pkg ?? ''}`} className="border-b border-gray-700 last:border-0 align-top">
-                            <td className="py-1.5 pr-3">
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 whitespace-nowrap">
+                        <tr key={`${variant.id}::${pkg ?? ''}`} className={vulnTableRowClass}>
+                            <td className="px-3 py-2">
+                                <span className={`${vulnChipClass} whitespace-nowrap`}>
                                     {variant.name}
                                 </span>
                             </td>
-                            <td className="py-1.5 pr-3 text-gray-300 whitespace-nowrap">{pkg ? formatPkgId(pkg) : '—'}</td>
-                            <td className="py-1.5 pr-3">
-                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${statusBadgeClass(assessment?.simplified_status ?? 'No status')}`}>
-                                    {assessment?.simplified_status ?? 'No status'}
-                                </span>
+                            <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-neutral-200">{pkg ? formatPkgId(pkg) : '—'}</td>
+                            <td className="px-3 py-2">
+                                <StatusPill status={assessment?.simplified_status ?? 'No status'} />
                             </td>
-                            <td className="py-1.5 pr-3 text-gray-300 whitespace-pre-line">{assessment?.justification || '—'}</td>
-                            <td className="py-1.5 pr-3 text-gray-300 whitespace-pre-line">{assessment?.impact_statement || '—'}</td>
-                            <td className="py-1.5 pr-3 text-gray-300 whitespace-pre-line">{assessment?.status_notes || '—'}</td>
-                            <td className="py-1.5 text-gray-300 whitespace-pre-line">{assessment?.workaround || '—'}</td>
+                            <td className="whitespace-pre-line px-3 py-2 text-neutral-300">{assessment?.justification || '—'}</td>
+                            <td className="whitespace-pre-line px-3 py-2 text-neutral-300">{assessment?.impact_statement || '—'}</td>
+                            <td className="whitespace-pre-line px-3 py-2 text-neutral-300">{assessment?.status_notes || '—'}</td>
+                            <td className="whitespace-pre-line px-3 py-2 text-neutral-300">{assessment?.workaround || '—'}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -1722,14 +1684,83 @@ type PendingAiEditTransition =
 
     const headerActions = (
         <>
-            <div className="relative flex items-center gap-2 px-2 py-2">
+            {!readOnly && (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <button
+                        onClick={handleRefresh}
+                        disabled={refreshing}
+                        title={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD, EPSS & ENISA EUVD"}
+                        type="button"
+                        className={`${vulnOutlineButtonClass} ${
+                            allRefreshed
+                                ? "!border-green-600 !text-green-300 hover:!bg-green-900/40"
+                                : partialRefreshed
+                                    ? "!border-yellow-600 !text-yellow-300 hover:!bg-yellow-900/40"
+                                    : ""
+                        }`}
+                    >
+                        {(allRefreshed || partialRefreshed)
+                            ? <Check aria-hidden="true" size={16} />
+                            : <RefreshCw aria-hidden="true" size={16} className={refreshing ? "animate-spin" : ""} />}
+                        {allRefreshed && <span className="sr-only sm:not-sr-only">Updated</span>}
+                        {partialRefreshed && <span className="sr-only sm:not-sr-only">{refreshedList.join(', ')} Updated</span>}
+                        {!allRefreshed && !partialRefreshed && <span aria-hidden="true" className="hidden sm:inline">Refresh</span>}
+                    </button>
+                    {refreshError && <span className="text-[13px] text-red-300">{refreshError}</span>}
+                    {refreshOmissions.length > 0 && <span className="text-[13px] text-neutral-300">{refreshOmissions.join(". ")}.</span>}
+                </div>
+            )}
+            {!readOnly && (
+                <button
+                    onClick={() => { setIsEditing(true); openAgentChat(); }}
+                    type="button"
+                    aria-label={`Open agent chat for ${vuln.id}`}
+                    aria-controls="agent-panel"
+                    title="Open agent chat"
+                    className={vulnAgentButtonClass}
+                >
+                    <Sparkles aria-hidden="true" size={16} />
+                    <span className="hidden sm:inline">Agent</span>
+                </button>
+            )}
+            {!readOnly && (
+                <button
+                    onClick={handleToggleEditing}
+                    disabled={aiEditSaving}
+                    type="button"
+                    className={vulnEditButtonClass(Boolean(isEditing))}
+                    aria-label={isEditing ? "Exit editing" : "Edit"}
+                    title={isEditing ? "Exit editing mode" : "Enter editing mode"}
+                >
+                    <Pencil aria-hidden="true" size={16} />
+                    <span className="hidden sm:inline">{isEditing ? "Exit editing" : "Edit"}</span>
+                </button>
+            )}
+            {vulnerabilities && currentIndex !== undefined && (
+                <div className="flex shrink-0 items-center gap-1 sm:gap-2 sm:border-l sm:border-white/15 sm:pl-3">
+                    <button onClick={() => navigateTo(currentIndex - 1)} disabled={!canNavigatePrevious} type="button" aria-label="Previous vulnerability" title="Previous vulnerability" className={vulnIconButtonClass}>
+                        <ChevronLeft aria-hidden="true" size={18} />
+                    </button>
+                    {navigationInfo && (
+                        <span className="whitespace-nowrap text-[14px] font-medium tabular-nums text-neutral-300" id="navigation-info">
+                            <span className="sr-only">{navigationInfo}</span>
+                            <span aria-hidden="true">{currentIndex + 1} / {vulnerabilities.length}</span>
+                        </span>
+                    )}
+                    <button onClick={() => navigateTo(currentIndex + 1)} disabled={!canNavigateNext} type="button" aria-label="Next vulnerability" title="Next vulnerability" className={vulnIconButtonClass}>
+                        <ChevronRight aria-hidden="true" size={18} />
+                    </button>
+                </div>
+            )}
+            <div className="relative flex items-center gap-2">
                 <HelpPopover
                     ariaLabel="shortcut helper"
                     title="View keyboard shortcuts"
                     heading="Keyboard Shortcuts"
                     open={showShortcutHelper}
                     onOpenChange={setShowShortcutHelper}
-                    surfaceClassName="w-[300px]"
+                    buttonClassName={`${vulnIconButtonClass} !rounded-[10px]`}
+                    surfaceClassName="w-[300px] !left-auto right-0"
                 >
                     <div className="space-y-2 text-neutral-200">
                         <div className="flex justify-between gap-4"><span className="font-semibold text-neutral-300">← / →</span><span>Previous/Next vulnerability</span></div>
@@ -1742,83 +1773,26 @@ type PendingAiEditTransition =
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="transition-colors hover:text-blue-400"
+                    className={vulnIconButtonClass}
                 >
-                    <FontAwesomeIcon icon={faBook} size="lg" />
+                    <BookOpen aria-hidden="true" size={17} />
                 </a>
             </div>
-            {!readOnly && (
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        onClick={handleRefresh}
-                        disabled={refreshing}
-                        title={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD, EPSS & ENISA EUVD"}
-                        type="button"
-                        className={`rounded-lg border bg-transparent px-3 py-2 text-sm font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
-                            allRefreshed
-                                ? "border-green-600 text-green-400 hover:bg-green-900"
-                                : partialRefreshed
-                                    ? "border-yellow-600 text-yellow-400 hover:bg-yellow-900"
-                                    : "border-gray-600 text-gray-300 hover:bg-gray-600 hover:text-white"
-                        }`}
-                    >
-                        <FontAwesomeIcon icon={(allRefreshed || partialRefreshed) ? faCheck : faRotate} className={refreshing ? "animate-spin" : ""} />
-                        {allRefreshed && <span className="ml-2 text-xs">Updated</span>}
-                        {partialRefreshed && <span className="ml-2 text-xs">{refreshedList.join(', ')} Updated</span>}
-                    </button>
-                    {refreshError && <span className="text-xs text-red-400">{refreshError}</span>}
-                    {refreshOmissions.length > 0 && <span className="text-xs">{refreshOmissions.join(". ")}.</span>}
-                </div>
-            )}
-            {!readOnly && (
-                <button
-                    onClick={() => { setIsEditing(true); openAgentChat(); }}
-                    type="button"
-                    aria-label={`Open agent chat for ${vuln.id}`}
-                    aria-controls="agent-panel"
-                    title="Open agent chat"
-                    className="rounded-lg border border-cyan-500 px-3 py-2 text-sm font-medium text-cyan-200 transition-colors hover:bg-cyan-900/40"
-                >
-                    <FontAwesomeIcon icon={faWandMagicSparkles} className="mr-2" />
-                    AI
-                </button>
-            )}
-            {!readOnly && (
-                <button
-                    onClick={handleToggleEditing}
-                    disabled={aiEditSaving}
-                    type="button"
-                    className={`rounded-lg px-3 py-2 text-sm font-medium text-white transition-colors ${isEditing ? "bg-blue-700 hover:bg-blue-800" : "bg-blue-600 hover:bg-blue-700"}`}
-                    title={isEditing ? "Exit editing mode" : "Enter editing mode"}
-                >
-                    <FontAwesomeIcon icon={faPenToSquare} className="mr-2" />
-                    {isEditing ? "Exit editing" : "Edit"}
-                </button>
-            )}
         </>
     );
 
-    const footer = (
-        <ModalActions align="between">
-            {vulnerabilities && currentIndex !== undefined ? (
-                <div className="flex items-center space-x-2">
-                    <button onClick={() => navigateTo(currentIndex - 1)} disabled={!canNavigatePrevious} type="button" aria-label="Previous vulnerability" className="rounded-lg border border-gray-600 bg-gray-800 px-5 py-2.5 text-sm font-medium text-gray-400 hover:bg-gray-700 hover:text-white focus:outline-none focus:ring-4 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
-                        <FontAwesomeIcon icon={faChevronLeft} className="mr-2 h-3 w-3" />
-                    </button>
-                    <button onClick={() => navigateTo(currentIndex + 1)} disabled={!canNavigateNext} type="button" aria-label="Next vulnerability" className="rounded-lg border border-gray-600 bg-gray-800 px-5 py-2.5 text-sm font-medium text-gray-400 hover:bg-gray-700 hover:text-white focus:outline-none focus:ring-4 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
-                        <FontAwesomeIcon icon={faChevronRight} className="ml-2 h-3 w-3" />
-                    </button>
-                    {navigationInfo && <span className="px-3 text-sm text-gray-400" id="navigation-info">{navigationInfo}</span>}
-                </div>
-            ) : <div />}
-            <ModalButton
-                onClick={handleClose}
-                disabled={aiEditSaving}
-                className="!border-gray-600 !bg-gray-800 !text-gray-400 hover:!bg-gray-700 hover:!text-white"
-            >
-                Close
-            </ModalButton>
-        </ModalActions>
+    const headerSubtitle = (
+        <>
+            <CopyIdButton value={vuln.id} label={`Copy ${vuln.id}`} />
+            <SeverityTag
+                severity={vuln.severity.severity}
+                variant="pill"
+            />
+            {vuln.severity.max_score !== undefined && vuln.severity.max_score > 0 && (
+                <span className="text-[14px] font-semibold tabular-nums text-neutral-300" aria-label={`Score ${vuln.severity.max_score}`}>{vuln.severity.max_score.toFixed(1)}</span>
+            )}
+            <StatusPill status={vuln.simplified_status} />
+        </>
     );
 
     return (
@@ -1826,7 +1800,7 @@ type PendingAiEditTransition =
         <ModalShell
             key={vuln.id}
             isOpen={true}
-            title={vuln.id}
+            title={<span className="min-w-0 font-mono text-[22px] font-semibold tracking-tight text-neutral-50 [overflow-wrap:anywhere]">{vuln.id}</span>}
             size="fullscreen"
             titleId="vulnerability_modal_title"
             onClose={handleClose}
@@ -1838,11 +1812,11 @@ type PendingAiEditTransition =
             panelRef={modalRef}
             panelTabIndex={-1}
             headerActions={headerActions}
+            subtitle={headerSubtitle}
             backdropClassName="!bg-gray-900/90"
-            panelClassName="!h-[calc(100vh-6rem)] !max-w-[calc(100vw-6rem)]"
+            panelClassName={`!h-[calc(100dvh-2rem)] !max-w-[calc(100vw-2rem)] md:!h-[calc(100vh-6rem)] md:!max-w-[calc(100vw-6rem)] ${VULN_HEADER_ROW_CLASS}`}
             surfaceClassName="!border-gray-600 !bg-gray-700"
-            contentClassName="relative flex min-h-0 flex-1 flex-col p-0 md:p-0 lg:flex-row"
-            footer={footer}
+            contentClassName="relative flex min-h-0 flex-1 flex-col !p-0 lg:flex-row"
         >
             {submittingMessage && (
                 <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -1868,115 +1842,111 @@ type PendingAiEditTransition =
                     )}
 
                     {/* Modal body */}
-                    <div className="p-4 md:p-5 space-y-4 text-gray-300 text-justify" id="vulnerability_modal_body">
+                    <div className="space-y-5 p-5 text-[15px] text-neutral-200 md:p-6" id="vulnerability_modal_body">
 
-                        <div className="flex flex-row mb-6 ">
-                            <ul className="flex-[1.5] leading-6">
-                                <li key="severity">
-                                    <span className="font-bold mr-1">Severity:</span>
-                                    <SeverityTag severity={vuln.severity.severity} className="text-white" />
-                                </li>
-                                {vuln.epss?.score !== undefined && vuln.epss.score !== 0 && <li key="epss">
-                                    <span className="font-bold mr-1">EPSS Score: </span>
-                                    {(vuln.epss.score * 100).toFixed(2)}%
-                                </li>}
-                                {vuln.published && <li key="published">
-                                    <span className="font-bold mr-1">Published:</span>
-                                    {new Date(vuln.published).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
-                                </li>}
-                                <li key="sources">
-                                    <span className="font-bold mr-1">Found by:</span>
-                                    {vuln.found_by
-                                        .map(formatSourceName)
-                                        .join(', ')
-                                    }
-                                </li>
-                                <li key="status">
-                                    <span className="font-bold mr-1">Status:</span>
-                                    {vuln.simplified_status}
-                                </li>
-                                <li key="packages">
-                                    <span className="font-bold mr-1">Affects:</span>
-                                    <code>{vuln.packages.map(formatPkgId).join(', ')}</code>
-                                </li>
-                                <li key="aliases">
-                                    <span className="font-bold mr-1">Aliases:</span>
-                                    <code>{vuln.aliases.join(', ')}</code>
-                                </li>
-                                {vuln.euvd?.id && (
-                                    <li key="euvd">
-                                        <span className="font-bold mr-1">ENISA EUVD:</span>
-                                        {vuln.euvd.url ? (
-                                            <a
-                                                href={vuln.euvd.url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-blue-400 hover:underline"
-                                            >
-                                                <code>{vuln.euvd.id}</code>
-                                            </a>
-                                        ) : (
-                                            <code>{vuln.euvd.id}</code>
-                                        )}
-                                        {vuln.euvd.known_exploited && (
-                                            <span className="ml-2 px-1.5 py-0.5 rounded text-xs font-semibold bg-red-900/60 text-red-200">
-                                                EU KEV — Known Exploited
+                        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                            <VulnCard className="min-w-0">
+                                <dl className="grid grid-cols-1 items-center gap-y-1 leading-6 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-8 sm:gap-y-3 [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere] [&>dt:not(:first-child)]:mt-2 sm:[&>dt:not(:first-child)]:mt-0">
+                                    <dt key="severity-label" className={vulnDetailLabelClass}>Severity</dt>
+                                    <dd key="severity"><SeverityTag severity={vuln.severity.severity} variant="pill" /></dd>
+                                    {vuln.epss?.score !== undefined && vuln.epss.score !== 0 && <>
+                                        <dt className={vulnDetailLabelClass}>EPSS score</dt>
+                                        <dd className="flex items-center gap-3">
+                                            <span className="tabular-nums">{(vuln.epss.score * 100).toFixed(2)}%</span>
+                                            <span aria-hidden="true" className="h-1.5 w-28 overflow-hidden rounded-full bg-white/10">
+                                                <span className="block h-full rounded-full bg-sfl-light" style={{ width: `${Math.min(100, Math.max(2, vuln.epss.score * 100))}%` }} />
                                             </span>
-                                        )}
-                                    </li>
-                                )}
-                                <li key="related_vulns">
-                                    <span className="font-bold mr-1">Related vulnerabilities:</span>
-                                    <code>{vuln.related_vulnerabilities.join(', ')}</code>
-                                </li>
-                            </ul>
-
-                            <div className="ml-2 grow-1">
-                                <div className="flex gap-3 justify-start items-center mb-2">
-                                    <h3 className="text-lg font-bold text-white flex items-center">
-                                        CVSS
-                                    </h3>
-                                    {isEditing && (
-                                        <div className="relative">
-                                            <button
-                                                onClick={() => setShowCustomCvss(!showCustomCvss)}
-                                                className="text-blue-400 hover:text-blue-300 transition-colors"
-                                                title="Add custom CVSS vector"
-                                                aria-label="Add custom CVSS vector"
-                                            >
-                                                <FontAwesomeIcon icon={faPlus} className="w-4 h-4" />
-                                            </button>
-
-                                            {showCustomCvss && (
-                                                <div className="absolute right-0 mt-2 z-50 w-64">
-                                                    <CustomCvss
-                                                        onCancel={() => setShowCustomCvss(false)}
-                                                        onAddCvss={(vector) => {
-                                                            addCvss(vector);
-                                                        }}
-                                                        triggerBanner={showMessage}
-                                                        variants={!variantId ? availableVariants : undefined}
-                                                        selectedVariantIds={!variantId ? selectedTargetVariantIds : undefined}
-                                                        onSelectedVariantIdsChange={!variantId ? setSelectedTargetVariantIds : undefined}
-                                                    />
-                                                </div>
+                                        </dd>
+                                    </>}
+                                    {vuln.published && <>
+                                        <dt className={vulnDetailLabelClass}>Published</dt>
+                                        <dd>{new Date(vuln.published).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</dd>
+                                    </>}
+                                    <dt className={vulnDetailLabelClass}>Found by</dt>
+                                    <dd className="flex flex-wrap gap-1.5">
+                                        {vuln.found_by.length > 0
+                                            ? vuln.found_by.map(source => <span key={source} className={vulnChipClass}>{formatSourceName(source)}</span>)
+                                            : <span className="text-neutral-500">—</span>}
+                                    </dd>
+                                    <dt className={vulnDetailLabelClass}>Status</dt>
+                                    <dd><StatusPill status={vuln.simplified_status} /></dd>
+                                    <dt className={vulnDetailLabelClass}>Affects</dt>
+                                    <dd className="flex flex-wrap gap-1.5">
+                                        <code className="break-all font-mono text-[14px] text-neutral-100">{vuln.packages.map(formatPkgId).join(', ')}</code>
+                                    </dd>
+                                    <dt className={vulnDetailLabelClass}>Aliases</dt>
+                                    <dd><code className="break-all font-mono text-[14px]">{vuln.aliases.length > 0 ? vuln.aliases.join(', ') : '—'}</code></dd>
+                                    {vuln.euvd?.id && <>
+                                        <dt className={vulnDetailLabelClass}>ENISA EUVD</dt>
+                                        <dd className="flex flex-wrap items-center gap-2">
+                                            {vuln.euvd.url ? (
+                                                <a
+                                                    href={vuln.euvd.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="text-sfl-link hover:underline"
+                                                >
+                                                    <code className="font-mono text-[14px]">{vuln.euvd.id}</code>
+                                                </a>
+                                            ) : (
+                                                <code className="font-mono text-[14px]">{vuln.euvd.id}</code>
                                             )}
-                                        </div>
-                                    )}
-                                </div>
+                                            {vuln.euvd.known_exploited && (
+                                                <span className="rounded-full bg-red-500/15 px-2.5 py-0.5 text-[13px] font-semibold text-red-200">
+                                                    EU KEV — Known Exploited
+                                                </span>
+                                            )}
+                                        </dd>
+                                    </>}
+                                    <dt className={vulnDetailLabelClass}>Related vulnerabilities</dt>
+                                    <dd><code className="break-all font-mono text-[14px] text-sfl-link">{vuln.related_vulnerabilities.length > 0 ? vuln.related_vulnerabilities.join(', ') : '—'}</code></dd>
+                                </dl>
+                            </VulnCard>
 
-                                <div className="flex flex-wrap gap-2">
+                            <VulnCard
+                                className="min-w-0"
+                                title="CVSS"
+                                actions={isEditing && (
+                                    <div className="relative">
+                                        <button
+                                            onClick={() => setShowCustomCvss(!showCustomCvss)}
+                                            className={`${vulnSmallIconButtonClass} border border-white/15`}
+                                            title="Add custom CVSS vector"
+                                            aria-label="Add custom CVSS vector"
+                                            type="button"
+                                        >
+                                            <Plus aria-hidden="true" size={16} />
+                                        </button>
+
+                                        {showCustomCvss && (
+                                            <div className="absolute right-0 z-50 mt-2 w-64">
+                                                <CustomCvss
+                                                    onCancel={() => setShowCustomCvss(false)}
+                                                    onAddCvss={(vector) => {
+                                                        addCvss(vector);
+                                                    }}
+                                                    triggerBanner={showMessage}
+                                                    variants={!variantId ? availableVariants : undefined}
+                                                    selectedVariantIds={!variantId ? selectedTargetVariantIds : undefined}
+                                                    onSelectedVariantIdsChange={!variantId ? setSelectedTargetVariantIds : undefined}
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            >
+                                <div className="flex flex-wrap gap-3">
                                     {vuln.severity.cvss.map((cvss) => (
                                     <div
                                         key={encodeURIComponent(
                                         `${cvss.variant_id ?? 'global'}-${cvss.author}-${cvss.version}-${cvss.base_score}`
                                         )}
-                                        className="bg-gray-800 p-2 rounded-xl min-w-[216px]"
+                                        className="min-w-[216px] flex-1 rounded-xl border border-white/[0.06] bg-[#232a39] p-3"
                                     >
-                                        <h3 className="text-center font-bold">CVSS {cvss.version}</h3>
+                                        <h4 className="text-center text-[13px] font-semibold uppercase tracking-[.08em] text-neutral-300">CVSS {cvss.version}</h4>
                                         {cvss.variant_id && (
-                                            <div className="flex justify-center mb-1">
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">
+                                            <div className="mt-1 flex justify-center">
+                                                <span className={vulnChipClass}>
                                                     {availableVariants.find(v => v.id === cvss.variant_id)?.name ?? cvss.variant_id}
                                                 </span>
                                             </div>
@@ -1987,15 +1957,15 @@ type PendingAiEditTransition =
                                 </div>
 
                                 {!variantId && variantSnapshots.some(s => s.customCvss.length > 0) && (
-                                    <div className="mt-3 p-3 rounded-lg bg-gray-800/70 border border-gray-600">
-                                        <h4 className="font-semibold text-gray-200 mb-2">Custom CVSS by variant</h4>
+                                    <div className="mt-4 border-t border-white/[0.06] pt-3">
+                                        <h4 className="mb-2 text-[13px] font-semibold text-neutral-300">Custom CVSS by variant</h4>
                                         <div className="space-y-2">
                                             {variantSnapshots
                                                 .filter(snapshot => snapshot.customCvss.length > 0)
                                                 .map(snapshot => (
-                                                    <div key={snapshot.variantId} className="text-sm">
-                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 mr-2">{snapshot.variantName}</span>
-                                                        <span className="text-gray-300">
+                                                    <div key={snapshot.variantId} className="flex flex-wrap items-center gap-2 text-[14px]">
+                                                        <span className={vulnChipClass}>{snapshot.variantName}</span>
+                                                        <span className="text-neutral-300">
                                                             {snapshot.customCvss.map(score => `CVSS ${score.version} (${score.base_score})`).join(', ')}
                                                         </span>
                                                     </div>
@@ -2003,94 +1973,99 @@ type PendingAiEditTransition =
                                         </div>
                                     </div>
                                 )}
-                            </div>
-
+                            </VulnCard>
                         </div>
 
                         {detailsLoading && (
-                            <div className="mb-6 rounded-lg bg-gray-800 p-3 text-gray-300">
+                            <div className="rounded-[14px] border border-white/[0.06] bg-[#2a3243] px-5 py-4 text-neutral-300">
                                 Loading description, links, and CVSS details...
                             </div>
                         )}
                         {detailsError && (
-                            <div className="mb-6 rounded-lg bg-red-900 p-3 text-red-100">
+                            <div className="rounded-[14px] border border-red-700/70 bg-red-950/40 px-5 py-4 text-red-200">
                                 Vulnerability details could not be loaded.
                             </div>
                         )}
 
-                        <div className="mb-6 flex flex-col gap-2">
-                            {vuln.texts.map((text) => {
-                                return (
-                                <div key={encodeURIComponent(text.title)}>
-                                    <h3>
-                                        <span className="font-bold mb-2">{text.title?.replace(/\b\w/g, c => c.toLocaleUpperCase())}</span>
-                                        {text.packages && <span className="pl-2">({text.packages.join(", ")})</span>}
-                                    </h3>
-                                    <p className="leading-relaxed bg-gray-800 p-2 px-4 rounded-lg whitespace-pre-line">{text.content}</p>
-                                </div>)
-                            })}
-                        </div>
-
-                        <div className="mb-6 mt-6">
-                            <h3 className="font-bold mb-2">Links</h3>
-                            <ul className="max-h-64 overflow-y-auto bg-gray-800 p-2 px-4 rounded-lg">
-                                {vuln.urls.map(url => (
-                                    <li key={encodeURIComponent(url)} className="truncate"><a className="underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
-                                ))}
-                            </ul>
-                        </div>
-
-                        {(vuln.cpes?.length ?? 0) > 0 && (
-                            <div className="mb-6 mt-6">
-                                <div className="relative mb-2 flex items-center gap-2">
-                                    <h3 className="font-bold">Affected CPEs ({vuln.cpes?.length})</h3>
-                                    <button
-                                        aria-label="About affected CPEs"
-                                        type="button"
-                                        data-cpe-hint
-                                        className="text-sky-300 hover:text-sky-100 transition-colors"
-                                        onClick={() => setShowCpeHint(current => !current)}
-                                    >
-                                        <FontAwesomeIcon icon={faCircleQuestion} />
-                                    </button>
-                                    <button
-                                        aria-expanded={showCpeList}
-                                        aria-label={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
-                                        title={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
-                                        type="button"
-                                        className="text-sky-300 hover:text-sky-100 transition-colors"
-                                        onClick={() => setShowCpeList(current => !current)}
-                                    >
-                                        <FontAwesomeIcon className={showCpeList ? "rotate-180 transition-transform" : "transition-transform"} icon={faChevronDown} />
-                                    </button>
-                                    {showCpeHint && (
-                                        <div
-                                            role="tooltip"
-                                            data-cpe-hint
-                                            className="absolute top-full mt-1 left-0 bg-sky-900 border border-sky-700 rounded-lg shadow-lg p-3 z-50 w-[360px] text-sm text-left"
-                                        >
-                                            <h3 className="font-bold text-white mb-2">Affected CPEs</h3>
-                                            <div className="space-y-1 text-gray-100">
-                                                <p>These CPEs are provided by NVD for this vulnerability.</p>
-                                                <p>They describe all NVD-reported affected products, not only packages in the current scope.</p>
-                                                <p>They do not indicate whether the current project, variant, or scan is affected.</p>
-                                            </div>
-                                        </div>
-                                    )}
+                        {vuln.texts.length > 0 && (
+                            <VulnCard>
+                                <div className="flex flex-col gap-4">
+                                    {vuln.texts.map((text) => {
+                                        return (
+                                        <div key={encodeURIComponent(text.title)}>
+                                            <h3 className={`${vulnCardTitleClass} mb-2`}>
+                                                <span>{text.title?.replace(/\b\w/g, c => c.toLocaleUpperCase())}</span>
+                                                {text.packages && <span className="font-normal normal-case tracking-normal text-neutral-400">({text.packages.join(", ")})</span>}
+                                            </h3>
+                                            <p className="whitespace-pre-line leading-relaxed text-neutral-200">{text.content}</p>
+                                        </div>)
+                                    })}
                                 </div>
-                                {showCpeList && (
-                                    <ul className="max-h-64 overflow-y-auto space-y-1 rounded-lg bg-gray-800 p-3 text-sm">
-                                        {vuln.cpes?.map(cpe => (
-                                            <li key={cpe}><code className="break-all">{cpe}</code></li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </div>
+                            </VulnCard>
                         )}
+
+                        <div className={`grid items-start gap-5 ${(vuln.cpes?.length ?? 0) > 0 ? "xl:grid-cols-2" : ""}`}>
+                            <VulnCard title="Links" className="min-w-0">
+                                <ul className="max-h-64 space-y-1 overflow-y-auto">
+                                    {vuln.urls.map(url => (
+                                        <li key={encodeURIComponent(url)} className="truncate"><a className="text-sfl-link underline-offset-2 hover:underline" href={encodeURI(url)} target="_blank" title={url}>{url}</a></li>
+                                    ))}
+                                </ul>
+                            </VulnCard>
+
+                            {(vuln.cpes?.length ?? 0) > 0 && (
+                                <VulnCard className="min-w-0">
+                                    <div className="relative mb-3 flex items-center gap-2">
+                                        <h3 className={vulnCardTitleClass}>Affected CPEs ({vuln.cpes?.length})</h3>
+                                        <button
+                                            aria-label="About affected CPEs"
+                                            type="button"
+                                            data-cpe-hint
+                                            className={vulnSmallIconButtonClass}
+                                            onClick={() => setShowCpeHint(current => !current)}
+                                        >
+                                            <CircleHelp aria-hidden="true" size={16} />
+                                        </button>
+                                        <button
+                                            aria-expanded={showCpeList}
+                                            aria-label={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
+                                            title={showCpeList ? "Collapse affected CPEs" : "Expand affected CPEs"}
+                                            type="button"
+                                            className={`${vulnSmallIconButtonClass} ml-auto`}
+                                            onClick={() => setShowCpeList(current => !current)}
+                                        >
+                                            <ChevronDown aria-hidden="true" size={18} className={showCpeList ? "rotate-180 transition-transform" : "transition-transform"} />
+                                        </button>
+                                        {showCpeHint && (
+                                            <div
+                                                role="tooltip"
+                                                data-cpe-hint
+                                                className="absolute left-0 top-full z-50 mt-1 w-[360px] rounded-[10px] border border-white/10 bg-zinc-800 p-3 text-left text-[14px] shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)]"
+                                            >
+                                                <h3 className="mb-2 font-semibold text-neutral-50">Affected CPEs</h3>
+                                                <div className="space-y-1 text-neutral-200">
+                                                    <p>These CPEs are provided by NVD for this vulnerability.</p>
+                                                    <p>They describe all NVD-reported affected products, not only packages in the current scope.</p>
+                                                    <p>They do not indicate whether the current project, variant, or scan is affected.</p>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                    <p className="text-[13px] text-neutral-400">Reported by NVD for this vulnerability; not specific to the current scope.</p>
+                                    {showCpeList && (
+                                        <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto rounded-[10px] bg-[#1e2533] p-3 text-[13px]">
+                                            {vuln.cpes?.map(cpe => (
+                                                <li key={cpe}><code className="break-all font-mono">{cpe}</code></li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </VulnCard>
+                            )}
+                        </div>
 
                         <VulnHistory vulnId={vuln.id} reloadKey={historyVersion} />
 
-                        <div className="mb-6 mt-6" tabIndex={isEditing ? undefined : -1}>
+                        <div className={vulnCardClass} tabIndex={isEditing ? undefined : -1}>
                             <TimeEstimateEditor
                                 progressBar={undefined}
                                 onSaveTimeEstimation={(data) => saveEstimation(data)}
@@ -2109,43 +2084,59 @@ type PendingAiEditTransition =
                             />
 
                             {!variantId && variantSnapshots.some(s => s.hasEffort) && (
-                                <div className="mt-3 p-3 rounded-lg bg-gray-800/70 border border-gray-600">
-                                    <h4 className="font-semibold text-gray-200 mb-2">Time estimate by variant</h4>
-                                    <div className="space-y-1 text-sm text-gray-300">
-                                        {variantSnapshots
-                                            .filter(snapshot => snapshot.hasEffort)
-                                            .map(snapshot => (
-                                                <div key={snapshot.variantId}>
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 mr-2">{snapshot.variantName}</span>
-                                                    <span>O: {snapshot.effort.optimistic ?? 'N/A'} | L: {snapshot.effort.likely ?? 'N/A'} | P: {snapshot.effort.pessimistic ?? 'N/A'}</span>
-                                                </div>
-                                            ))}
+                                <div className="mt-4">
+                                    <h4 className={`${vulnCardTitleClass} mb-2`}>Time estimate by variant</h4>
+                                    <div className="overflow-x-auto rounded-[10px] border border-white/[0.06]">
+                                        <table className={vulnTableClass}>
+                                            <thead>
+                                                <tr className={vulnTableHeadRowClass}>
+                                                    <th className="px-3 py-2 font-semibold">Variant</th>
+                                                    <th className="px-3 py-2 font-semibold">Optimistic</th>
+                                                    <th className="px-3 py-2 font-semibold">Likely</th>
+                                                    <th className="px-3 py-2 font-semibold">Pessimistic</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {variantSnapshots
+                                                    .filter(snapshot => snapshot.hasEffort)
+                                                    .map(snapshot => (
+                                                        <tr key={snapshot.variantId} className={vulnTableRowClass}>
+                                                            <td className="px-3 py-2"><span className={vulnChipClass}>{snapshot.variantName}</span></td>
+                                                            <td className="px-3 py-2 tabular-nums text-neutral-200">{snapshot.effort.optimistic ?? 'N/A'}</td>
+                                                            <td className="px-3 py-2 tabular-nums text-neutral-200">{snapshot.effort.likely ?? 'N/A'}</td>
+                                                            <td className="px-3 py-2 tabular-nums text-neutral-200">{snapshot.effort.pessimistic ?? 'N/A'}</td>
+                                                        </tr>
+                                                    ))}
+                                            </tbody>
+                                        </table>
                                     </div>
                                 </div>
                             )}
                         </div>
 
-                        <div className="mt-6">
-                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                <h3 className="font-bold">Assessment summary</h3>
-                            </div>
+                        <div className="space-y-5">
+                            <VulnCard title="Assessment summary">
                             {currentAssessmentRows.length > 0 && (
-                                <div className="mb-4 p-3 rounded-lg bg-gray-800/70 border border-gray-600">
-                                    <h4 className="font-semibold text-gray-200 mb-2">{vuln.packages_current_by_variant !== undefined
+                                <div className="mb-4 last:mb-0">
+                                    <h4 className="mb-2 text-[13px] font-semibold text-neutral-300">{vuln.packages_current_by_variant !== undefined
                                         ? 'Assessments on current findings' : 'Assessments on current SBOM packages and variants'}</h4>
                                     {renderStatusTable(sortStatusRows(currentAssessmentRows))}
                                 </div>
                             )}
                             {deprecatedAssessmentRows.length > 0 && (
-                                <div className="mb-4 p-3 rounded-lg bg-gray-800/70 border border-gray-600">
-                                    <h4 className="font-semibold text-gray-200 mb-2">{vuln.packages_current_by_variant !== undefined
+                                <div className="mb-4 last:mb-0">
+                                    <h4 className="mb-2 text-[13px] font-semibold text-neutral-300">{vuln.packages_current_by_variant !== undefined
                                         ? 'Assessments on historical findings' : 'Assessments on old packages and variants (not present in current SBOMs)'}</h4>
                                     {renderStatusTable(sortStatusRows(deprecatedAssessmentRows))}
                                 </div>
                             )}
+                            {currentAssessmentRows.length === 0 && deprecatedAssessmentRows.length === 0 && (
+                                <p className="text-[14px] text-neutral-400">No assessment yet.</p>
+                            )}
+                            </VulnCard>
                             {isEditing && (
-                                <div className="text-white mb-8">
-                                    <h4 className="font-semibold text-gray-200 mb-2">Add a new assessment</h4>
+                                <section className="rounded-[14px] border border-sfl-light/60 bg-[#2d3d4f] p-5 text-neutral-100 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+                                    <h4 className="mb-4 text-[13px] font-semibold uppercase tracking-[0.1em] text-sfl-link">Add a new assessment</h4>
                                     <StatusEditor
                                         onAddAssessment={(data) => addAssessment(data)}
                                         clearFields={clearAssessmentFields}
@@ -2163,10 +2154,11 @@ type PendingAiEditTransition =
                                         onAssessWithAi={readOnly ? undefined : assessWithAi}
                                         aiAssessState={assessWithAiState}
                                     />
-                                </div>
+                                </section>
                             )}
-                            <h4 className="font-semibold text-gray-200 mb-2">Assessment history</h4>
-                            <div>
+                            <section className={vulnCardClass}>
+                            <h4 className={`${vulnCardTitleClass} mb-4`}>Assessment history</h4>
+                            <div className="space-y-6">
                                 {visibleAiRows.map(row => {
                                     const rowKey = row.id;
                                     const targets = row.targets ?? [];
@@ -2178,19 +2170,19 @@ type PendingAiEditTransition =
                                         <div
                                             key={`ai-${encodeURIComponent(rowKey)}`}
                                             data-assessment-id={row.id}
-                                            className="mb-6 p-4 rounded-lg border-2 border-amber-500 bg-amber-950/30"
+                                            className={`${aiContentClass} p-4 [overflow-wrap:anywhere]`}
                                         >
-                                            <div className="flex items-center justify-between mb-2">
-                                                <span className="inline-flex items-center gap-2 text-amber-300 font-semibold">
-                                                    <FontAwesomeIcon icon={faRobot} className="w-4 h-4" />
+                                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                                <span className="inline-flex flex-wrap items-center gap-2 text-[14px] font-semibold text-amber-300">
+                                                    <Bot aria-hidden="true" size={16} />
                                                     {row === missingDraft ? "AI-generated · Replaced draft" : "AI-generated · Pending review"}
                                                     {(() => {
                                                         const v = availableVariants.find(v => v.id === firstTarget?.variant_id);
-                                                        return v ? <span className="ml-1 opacity-80 text-xs">({v.name})</span> : null;
+                                                        return v ? <span className="font-normal text-amber-200/80">({v.name})</span> : null;
                                                     })()}
                                                     {row.context_outdated && (
                                                         <span
-                                                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300"
+                                                            className="inline-flex items-center rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-200"
                                                             title="The variant's AI context was modified after this assessment was generated"
                                                         >
                                                             Context outdated
@@ -2203,7 +2195,7 @@ type PendingAiEditTransition =
                                                         <button
                                                             type="button"
                                                             onClick={() => handleApproveAiAssessment(row)}
-                                                            className="px-3 py-1 rounded bg-green-600 hover:bg-green-500 text-white text-sm"
+                                                            className={aiApproveButtonClass}
                                                         >
                                                             Approve
                                                         </button>
@@ -2211,14 +2203,14 @@ type PendingAiEditTransition =
                                                             type="button"
                                                             onClick={() => handleEditAiAssessment(row)}
                                                             disabled={aiEditSaving}
-                                                            className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                                                            className={aiEditButtonClass}
                                                         >
                                                             Edit
                                                         </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => handleRejectAiAssessment(row)}
-                                                            className="px-3 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-sm"
+                                                            className={aiRejectButtonClass}
                                                         >
                                                             Reject
                                                         </button>
@@ -2229,31 +2221,31 @@ type PendingAiEditTransition =
                                                         onClick={() => copyRowId(row)}
                                                         aria-label={isMultiTarget(targets) ? "Copy multi-target id" : "Copy assessment id"}
                                                         title={isMultiTarget(targets) ? "Copy multi-target id" : "Copy assessment id"}
-                                                        className="text-amber-300 hover:text-amber-100 transition-colors"
+                                                        className={`${vulnSmallIconButtonClass} text-amber-300 hover:!text-amber-100`}
                                                     >
-                                                        <FontAwesomeIcon icon={faCopy} className="w-4 h-4" />
+                                                        <Copy aria-hidden="true" size={15} />
                                                     </button>
                                                     {copiedRowId === row.id && (
-                                                        <span role="status" className="inline-flex items-center gap-1 text-xs text-amber-300">
-                                                            <FontAwesomeIcon icon={faCheck} className="w-3 h-3" />
+                                                        <span role="status" className="inline-flex items-center gap-1 text-[13px] text-amber-300">
+                                                            <Check aria-hidden="true" size={13} />
                                                             Copied
                                                         </span>
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="text-sm mb-2 flex flex-wrap gap-1">
+                                            <div className="mb-3 flex flex-wrap gap-1.5 text-[13px]">
                                                 {targets.map(target => {
                                                     const { nameVersion, supplier } = splitPkgId(target.package);
                                                     const supplierName = extractSupplierName(supplier);
                                                     const variant = availableVariants.find(v => v.id === target.variant_id);
                                                     return (
-                                                        <span key={`${target.variant_id ?? ''}::${target.package}`} className="inline-flex items-center px-2.5 py-0.5 rounded-full font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300">
-                                                            <FontAwesomeIcon icon={faBox} className="w-3 h-3 mr-1" />
+                                                        <span key={`${target.variant_id ?? ''}::${target.package}`} className={`${vulnChipClass} font-mono !text-[12px]`}>
+                                                            <Box aria-hidden="true" size={12} className="shrink-0 text-neutral-400" />
                                                             {nameVersion}
-                                                            {supplierName && <span className="ml-1 opacity-70 text-xs">({supplierName})</span>}
-                                                            {variant && <span className="ml-1.5 opacity-80">· {variant.name}</span>}
+                                                            {supplierName && <span className="font-sans opacity-70">({supplierName})</span>}
+                                                            {variant && <span className="font-sans opacity-80">· {variant.name}</span>}
                                                             {target.outdated && (
-                                                                <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-amber-200 text-amber-900 dark:bg-amber-700 dark:text-amber-100">
+                                                                <span className="inline-flex items-center rounded-full bg-amber-500/25 px-1.5 py-px font-sans text-[10px] font-semibold uppercase tracking-wide text-amber-100">
                                                                     Outdated
                                                                 </span>
                                                             )}
@@ -2274,12 +2266,12 @@ type PendingAiEditTransition =
                                                 />
                                             ) : (
                                                 <>
-                                                    <h3 className="text-lg font-semibold text-white mb-1">
+                                                    <h3 className="mb-1 text-[16px] font-semibold text-neutral-50">
                                                         {row.simplified_status}
                                                         {row.justification && <> - {row.justification}</>}
                                                     </h3>
                                                     {(row.impact_statement || hasStatusNotes || hasWorkaround) && (
-                                                        <p className="text-base font-normal text-gray-300 whitespace-pre-line">
+                                                        <p className="whitespace-pre-line text-[14px] leading-6 text-neutral-200">
                                                             {row.impact_statement && <>{row.impact_statement}<br/></>}
                                                             {hasStatusNotes && <>{row.status_notes}<br/></>}
                                                             {hasWorkaround && row.workaround}
@@ -2292,7 +2284,7 @@ type PendingAiEditTransition =
                                 })}
 
                                 {nonAiRows.length > 0 && (
-                                <ol className="relative">
+                                <ol className="relative ps-7">
                                 {nonAiRows.map((row, index) => {
                                     const dt = new Date(row.timestamp);
                                     const rowKey = row.id;
@@ -2322,16 +2314,16 @@ type PendingAiEditTransition =
                                     };
 
                                     return (
-                                        <li key={rowKey} data-assessment-id={row.id} className={`relative mb-10 last:mb-0 ms-4 ${isNewlyAdded ? 'new-element-glow' : ''}`}>
+                                        <li key={rowKey} data-assessment-id={row.id} className={`relative mb-4 rounded-xl border border-white/[0.06] bg-[#232a39] p-4 [overflow-wrap:anywhere] last:mb-0 ${isNewlyAdded ? 'new-element-glow' : ''}`}>
                                             {index < nonAiRows.length - 1 && (
-                                                // Runs from this node's centre to the next one's, across the mb-10 gap.
-                                                <span aria-hidden="true" data-timeline-connector className="absolute -start-4 top-3 -bottom-[3.25rem] w-px bg-gray-800"></span>
+                                                // Runs from this node's centre to the next one's, across the mb-4 gap.
+                                                <span aria-hidden="true" data-timeline-connector className="absolute -start-[1.125rem] top-[1.375rem] -bottom-[2.375rem] w-0.5 -translate-x-1/2 bg-cyan-700/70"></span>
                                             )}
-                                            <div className="absolute w-3 h-3 rounded-full top-1.5 -start-[1.375rem] border border-gray-800 bg-gray-800"></div>
-                                            <div className="mb-2 flex flex-wrap items-center gap-2">
-                                                <time className="text-sm font-normal leading-none text-gray-400">{dt.toLocaleString(undefined, dt_options)}</time>
+                                            <span aria-hidden="true" className={`absolute -start-[1.125rem] top-[1.375rem] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-4 ring-[#2a3243] ${statusMarkerClass(row.simplified_status)}`}></span>
+                                            <div className="mb-3 flex flex-wrap items-center gap-2">
+                                                <time className="font-mono text-[13px] leading-none text-neutral-400">{dt.toLocaleString(undefined, dt_options)}</time>
                                                 {row.origin && (
-                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${originBadgeClass(row.origin)}`} title={`Assessment origin: ${row.origin}`}>
+                                                    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ${originBadgeClass(row.origin)}`} title={`Assessment origin: ${row.origin}`}>
                                                         {originLabel(row.origin)}
                                                     </span>
                                                 )}
@@ -2342,24 +2334,24 @@ type PendingAiEditTransition =
                                                         name={`Review assessment ${row.id} with AI`}
                                                         title="Review this assessment with AI"
                                                         onRun={() => reviewWithAi(row)}
-                                                        iconClassName="h-3 w-3"
-                                                        className="inline-flex items-center gap-1 rounded border border-cyan-500 px-2 py-0.5 text-xs font-medium text-cyan-200 hover:bg-cyan-900/40 disabled:cursor-not-allowed disabled:border-neutral-600 disabled:text-neutral-400 disabled:hover:bg-transparent"
+                                                        iconClassName="h-3.5 w-3.5"
+                                                        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-cyan-500/70 px-3 text-[13px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-900/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:border-neutral-600 disabled:text-neutral-400 disabled:hover:bg-transparent"
                                                     />
                                                 )}
                                             </div>
-                                            <div className="text-sm mb-2 flex flex-wrap gap-1">
+                                            <div className="mb-3 flex flex-wrap gap-1.5 text-[13px]">
                                                 {targets.map(target => {
                                                     const { nameVersion, supplier } = splitPkgId(target.package);
                                                     const supplierName = extractSupplierName(supplier);
                                                     const variant = availableVariants.find(v => v.id === target.variant_id);
                                                     return (
-                                                        <span key={`${target.variant_id ?? ''}::${target.package}`} className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-medium ${target.outdated ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300' : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300'}`} title={supplierName ? `Supplier: ${supplierName}` : undefined}>
-                                                            <FontAwesomeIcon icon={faBox} className="w-3 h-3 mr-1" />
+                                                        <span key={`${target.variant_id ?? ''}::${target.package}`} className={`${vulnChipClass} font-mono !text-[12px] ${target.outdated ? '!bg-amber-500/15 !text-amber-200' : ''}`} title={supplierName ? `Supplier: ${supplierName}` : undefined}>
+                                                            <Box aria-hidden="true" size={12} className="shrink-0 opacity-70" />
                                                             {nameVersion}
-                                                            {supplierName && <span className="ml-1 opacity-70 text-xs">({supplierName})</span>}
-                                                            {variant && <span className="ml-1.5 opacity-80">· {variant.name}</span>}
+                                                            {supplierName && <span className="font-sans opacity-70">({supplierName})</span>}
+                                                            {variant && <span className="font-sans opacity-80">· {variant.name}</span>}
                                                             {target.outdated && (
-                                                                <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-amber-200 text-amber-900 dark:bg-amber-700 dark:text-amber-100">
+                                                                <span className="inline-flex items-center rounded-full bg-amber-500/25 px-1.5 py-px font-sans text-[10px] font-semibold uppercase tracking-wide text-amber-100">
                                                                     Outdated
                                                                 </span>
                                                             )}
@@ -2369,24 +2361,26 @@ type PendingAiEditTransition =
                                             </div>
                                             <div className="flex items-start justify-between">
                                                 <div className="flex-1">
-                                                    <h3 className="text-lg font-semibold text-white mb-2 flex items-center">
+                                                    <h3 className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[16px] font-semibold text-neutral-50">
                                                         {row.simplified_status}{row.justification && <> - {row.justification}</>}
-                                                        <div className="flex items-center ml-3 gap-2">
+                                                        <div className="flex items-center gap-1">
                                                             {isEditing && (
                                                                 <>
                                                                     <button
                                                                         onClick={() => handleEditAssessment(firstId, row, nonAiServerRows.length > 0)}
-                                                                        className="text-blue-400 hover:text-blue-300 transition-colors"
+                                                                        className={vulnSmallIconButtonClass}
                                                                         title="Edit assessment"
+                                                                        type="button"
                                                                     >
-                                                                        <FontAwesomeIcon icon={faPenToSquare} className="w-4 h-4" />
+                                                                        <Pencil aria-hidden="true" size={15} />
                                                                     </button>
                                                                     <button
                                                                         onClick={() => handleDeleteAssessment(row)}
-                                                                        className="text-red-400 hover:text-red-300 transition-colors"
+                                                                        className={`${vulnSmallIconButtonClass} text-red-300 hover:!bg-red-500/15 hover:!text-red-200`}
                                                                         title="Delete assessment"
+                                                                        type="button"
                                                                     >
-                                                                        <FontAwesomeIcon icon={faTrash} className="w-4 h-4" />
+                                                                        <Trash2 aria-hidden="true" size={15} />
                                                                     </button>
                                                                 </>
                                                             )}
@@ -2395,20 +2389,20 @@ type PendingAiEditTransition =
                                                                 onClick={() => copyRowId(row)}
                                                                 aria-label={isMultiTarget(targets) ? "Copy multi-target id" : "Copy assessment id"}
                                                                 title={isMultiTarget(targets) ? "Copy multi-target id" : "Copy assessment id"}
-                                                                className="text-gray-400 hover:text-gray-200 transition-colors"
+                                                                className={vulnSmallIconButtonClass}
                                                             >
-                                                                <FontAwesomeIcon icon={faCopy} className="w-4 h-4" />
+                                                                <Copy aria-hidden="true" size={15} />
                                                             </button>
                                                             {copiedRowId === row.id && (
-                                                                <span role="status" className="inline-flex items-center gap-1 text-xs text-green-400">
-                                                                    <FontAwesomeIcon icon={faCheck} className="w-3 h-3" />
+                                                                <span role="status" className="inline-flex items-center gap-1 text-[13px] font-normal text-green-400">
+                                                                    <Check aria-hidden="true" size={13} />
                                                                     Copied
                                                                 </span>
                                                             )}
                                                         </div>
                                                     </h3>
                                                     {!isBeingEdited && (row.impact_statement || row.status === 'not_affected' || hasStatusNotes || hasWorkaround) && (
-                                                        <p className="text-base font-normal text-gray-300 whitespace-pre-line">
+                                                        <p className="whitespace-pre-line text-[14px] leading-6 text-neutral-300">
                                                             {row.impact_statement && <>{row.impact_statement}<br/></>}
                                                             {!row.impact_statement && row.status == 'not_affected' && <>no impact statement<br/></>}
                                                             {hasStatusNotes && <>{row.status_notes}<br/></>}
@@ -2429,14 +2423,14 @@ type PendingAiEditTransition =
                                                             return (
                                                                 <div
                                                                     key={review.id}
-                                                                    className="mt-2 ml-4 p-3 rounded-lg border border-sky-700 bg-sky-950/30"
+                                                                    className="mt-2 rounded-[10px] border border-sky-700/70 bg-[#1b2537] p-3"
                                                                 >
-                                                                    <div className="flex items-center justify-between mb-2">
-                                                                        <span className="inline-flex items-center gap-2 text-sky-300 font-semibold text-sm">
-                                                                            <FontAwesomeIcon icon={faRobot} className="w-4 h-4" />
+                                                                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                                                        <span className="inline-flex flex-wrap items-center gap-2 text-[13px] font-semibold text-sky-300">
+                                                                            <Bot aria-hidden="true" size={15} />
                                                                             AI review
                                                                             {multiTarget && (
-                                                                                <span className="text-gray-400 font-normal">
+                                                                                <span className="font-normal text-neutral-400">
                                                                                     · {review.package} @ {variantName}
                                                                                 </span>
                                                                             )}
@@ -2448,13 +2442,13 @@ type PendingAiEditTransition =
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={() => setReviewToDiscard(review)}
-                                                                                className="px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 text-white text-xs"
+                                                                                className="inline-flex h-8 items-center rounded-[10px] border border-white/15 px-3 text-[13px] font-semibold text-neutral-100 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                                                                             >
                                                                                 Discard review
                                                                             </button>
                                                                         )}
                                                                     </div>
-                                                                    <p className="text-sm text-gray-200 whitespace-pre-line">
+                                                                    <p className="whitespace-pre-line text-[14px] leading-6 text-neutral-200">
                                                                         <strong>{review.status}</strong>
                                                                         {review.justification && <> · {review.justification}</>}<br/>
                                                                         {review.impact_statement && <>{review.impact_statement}<br/></>}
@@ -2463,10 +2457,10 @@ type PendingAiEditTransition =
                                                                         {review.responses.length > 0 && <>
                                                                             responses: {review.responses.join(', ')}<br/>
                                                                         </>}
-                                                                        <span className="text-gray-400">why: {review.rationale}</span>
+                                                                        <span className="text-neutral-400">why: {review.rationale}</span>
                                                                     </p>
                                                                     {review.is_stale && (
-                                                                        <p className="mt-2 text-xs text-amber-400">
+                                                                        <p className="mt-2 text-[13px] text-amber-300">
                                                                             ⚠ Assessment was edited after this review was generated.
                                                                         </p>
                                                                     )}
@@ -2508,6 +2502,7 @@ type PendingAiEditTransition =
                                 </ol>
                                 )}
                             </div>
+                            </section>
                         </div>
                     </div>
 
@@ -2528,7 +2523,6 @@ type PendingAiEditTransition =
                     ? "Discard changes"
                     : pendingNavigation !== null ? "Yes, navigate" : "Yes, close"}
                 cancelText="No, stay"
-                showTitleIcon={true}
                 onConfirm={handleConfirmClose}
                 onCancel={handleCancelClose}
             />
@@ -2539,7 +2533,6 @@ type PendingAiEditTransition =
                 message="No targets remain. Saving this edit will delete the assessment. This action cannot be undone."
                 confirmText="Yes, delete"
                 cancelText="Keep editing"
-                showTitleIcon={true}
                 onConfirm={confirmTargetEdit}
                 onCancel={() => setPendingTargetEdit(null)}
             />
@@ -2556,18 +2549,16 @@ type PendingAiEditTransition =
                 message={`Are you sure you want to delete this assessment? This action cannot be undone.`}
                 confirmText="Yes, delete"
                 cancelText="Cancel"
-                showTitleIcon={true}
                 onConfirm={handleConfirmDelete}
                 onCancel={handleCancelDelete}
             />
 
-            <ConfirmationModal
+            <AdvisoryConfirmModal
                 isOpen={reviewToDiscard !== null}
                 title="Discard AI review?"
                 message="The review will be removed. The assessment itself is unchanged."
                 confirmText="Confirm"
                 cancelText="Cancel"
-                showTitleIcon={true}
                 onConfirm={() => reviewToDiscard && handleDiscardReview(reviewToDiscard)}
                 onCancel={() => setReviewToDiscard(null)}
             />
