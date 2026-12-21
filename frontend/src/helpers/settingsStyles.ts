@@ -8,20 +8,20 @@ const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible
 export const settingsNavItemClass = (active: boolean) => [
     "flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left text-[14px] font-medium transition-colors",
     active
-        ? "bg-cyan-900/70 text-white shadow-[inset_3px_0_0_#56b0c9]"
+        ? "bg-cyan-900/70 text-white"
         : "text-neutral-200 hover:bg-white/[0.06] hover:text-white",
     focusRing,
 ].join(" ");
 
 export const settingsTreeRowClass = (selected: boolean) => [
     "group flex items-center rounded-[10px] transition-colors",
-    selected ? "bg-cyan-900/70 shadow-[inset_3px_0_0_#56b0c9]" : "hover:bg-white/[0.06]",
+    selected ? "bg-cyan-900/70" : "hover:bg-white/[0.06]",
 ].join(" ");
 
 export const settingsVariantRowClass = (selected: boolean) => [
     "group mt-0.5 flex items-center rounded-[10px] transition-colors",
     selected
-        ? "bg-violet-950/80 text-white shadow-[inset_3px_0_0_#a78bfa]"
+        ? "bg-violet-950/80 text-white"
         : "text-neutral-300 hover:bg-white/[0.06] hover:text-white",
 ].join(" ");
 

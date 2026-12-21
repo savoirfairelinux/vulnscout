@@ -686,7 +686,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                     <p>Select a project with the project/variant selector in the top bar.</p>
                 </div>
             ) : (
-                <div className="flex items-start gap-6">
+                <div className="flex flex-col gap-6 md:flex-row md:items-start">
                     <ContextSidebar
                         projectName={projectName}
                         variants={variants ?? []}

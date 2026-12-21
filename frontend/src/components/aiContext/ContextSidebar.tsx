@@ -12,11 +12,11 @@ type Props = {
 
 const HINT_ID = "ai-context-scope-hint";
 const ITEM = [
-    "flex w-full items-center gap-2.5 rounded-[10px] border-l-2 px-3 py-2 text-left text-[14px] transition-colors",
+    "flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[14px] transition-colors",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light",
 ].join(" ");
-const ITEM_CURRENT = "border-sfl-light bg-cyan-900/50 font-semibold text-white";
-const ITEM_IDLE = "border-transparent text-neutral-200 hover:bg-white/5";
+const ITEM_CURRENT = "bg-cyan-900/50 font-semibold text-white";
+const ITEM_IDLE = "text-neutral-200 hover:bg-white/5";
 
 function ContextSidebar({ projectName, variants, inScopeIds, selected, onSelect }: Readonly<Props>) {
     const projectSelected = selected?.kind === 'project';
@@ -24,7 +24,7 @@ function ContextSidebar({ projectName, variants, inScopeIds, selected, onSelect 
 
     return (
         <nav aria-label="AI context items"
-            className="w-64 shrink-0 self-start rounded-[14px] border border-white/[0.06] bg-zinc-700 p-3 shadow-[0_1px_2px_rgba(0,0,0,0.35),0_8px_24px_-12px_rgba(0,0,0,0.5)]">
+            className="w-full self-start md:w-64 md:shrink-0 rounded-[14px] border border-white/[0.06] bg-zinc-700 p-3 shadow-[0_1px_2px_rgba(0,0,0,0.35),0_8px_24px_-12px_rgba(0,0,0,0.5)]">
             <p className="truncate px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[.1em] text-neutral-400">{projectName}</p>
             <button
                 type="button"
@@ -44,7 +44,7 @@ function ContextSidebar({ projectName, variants, inScopeIds, selected, onSelect 
                     const locked = !inScopeIds.includes(variant.id);
                     const current = selected?.kind === 'variant' && selected.id === variant.id;
                     let tone = ITEM_IDLE;
-                    if (locked) tone = 'border-transparent cursor-not-allowed text-neutral-500';
+                    if (locked) tone = 'cursor-not-allowed text-neutral-500';
                     else if (current) tone = ITEM_CURRENT;
                     return (
                         <li key={variant.id}>
