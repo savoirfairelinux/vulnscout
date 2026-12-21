@@ -514,8 +514,7 @@ class _SccBulkWriter:
 
         # Pre-loaded existing findings, plus the simplified status (and its
         # timestamp key) of each finding's most recent assessment for this
-        # variant.  This lets a re-scan record a fresh assessment only when the
-        # engine verdict actually changes the finding's state.
+        # variant. Presence of an assessment prevents a new pending placeholder.
         self._finding_index: dict[tuple, uuid.UUID] = {}
         self._last_simplified: dict[uuid.UUID, str] = {}
         self._last_ts: dict[uuid.UUID, str] = {}
@@ -550,9 +549,7 @@ class _SccBulkWriter:
             for fid, package_id, vuln_id in rows:
                 self._finding_index[(package_id, vuln_id.upper())] = fid
 
-        # For every pre-existing finding remember the simplified status of its
-        # most recent assessment for this variant, so the writer only records a
-        # new assessment when the engine verdict changes that state.
+        # Record existing assessment state for this variant without changing it.
         finding_ids = list(self._finding_index.values())
         for i in range(0, len(finding_ids), self._SELECT_CHUNK):
             chunk = finding_ids[i:i + self._SELECT_CHUNK]
@@ -655,6 +652,7 @@ class _SccBulkWriter:
             "id": uuid.uuid4(),
             "finding_id": finding_id,
             "scan_id": self._scan_id,
+            "scanner_verdict": status,
         })
 
         # A finding is shared globally by package/CVE, while assessment state is
@@ -918,13 +916,13 @@ def sbom_cve_check_scan_command(project: str, variant: str | None, run_id: str |
 
     Unlike the live ``nvd-scan`` / ``osv-scan`` paths, this command matches every
     active package against locally-cloned advisory databases, applies product-name
-    aliasing and semantic version-range analysis, and records the engine's VEX
+    aliasing and semantic version-range analysis, and records the engine's
     verdict.  It detects vulnerabilities the CPE/PURL API scans miss (notably the
     Linux kernel) and works against the existing clones.
 
-    Every verdict is recorded — including ``not_affected`` and ``fixed`` — so the
-    full VEX picture is captured.  A new assessment is written only when the
-    verdict changes a finding's most recent state.
+    Verdicts, including ``not_affected`` and ``fixed``, are scan evidence, not
+    VEX statements. Findings without an assessment start as Pending Assessment;
+    existing assessments are left unchanged.
     """
     from ..controllers.scc_engine import get_engine
 

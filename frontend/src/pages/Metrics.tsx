@@ -238,6 +238,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                         if (!details || controller.signal.aborted) return;
                         setModalVuln(current => current?.id === details.id ? {
                             ...current, texts: details.texts, urls: details.urls, cpes: details.cpes,
+                            scanner_verdicts: details.scanner_verdicts,
                             severity: { ...current.severity, cvss: details.severity.cvss }, details_loaded: true,
                         } : current);
                     })

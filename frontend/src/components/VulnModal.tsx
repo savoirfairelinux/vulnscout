@@ -149,6 +149,13 @@ type PendingAiEditTransition =
     | { kind: "switch"; row: Assessment }
     | { kind: "exit" };
 
+const SCANNER_VERDICT_LABELS = {
+    fixed: 'Fixed',
+    affected: 'Affected',
+    not_affected: 'Not affected',
+    under_investigation: 'Under investigation',
+};
+
   function VulnModal(props: Readonly<Props>) {
         const { vuln, detailsLoading = false, detailsError = false, isEditing: initialIsEditing, readOnly = false, onClose, appendAssessment, appendCVSS, vulnerabilities, currentIndex, onNavigate, variantId, projectId, comparisonScope, includeOutdated = false } = props;
     // Full-row saves belong to the snapshot the modal opened with. Its callback
@@ -1895,6 +1902,24 @@ type PendingAiEditTransition =
                                     <span className="font-bold mr-1">Status:</span>
                                     {vuln.simplified_status}
                                 </li>
+                                {!!vuln.scanner_verdicts?.length && <li key="scanner-verdicts">
+                                    <details open>
+                                        <summary className="cursor-pointer font-bold">Scanner verdicts</summary>
+                                        <p className="text-sm text-gray-400">Advisory matches, not VEX or triage assessments.</p>
+                                        <ul className="max-h-40 overflow-y-auto pl-4 text-sm">
+                                            {vuln.scanner_verdicts.map(entry => (
+                                                <li key={entry.id}>
+                                                    <strong>{SCANNER_VERDICT_LABELS[entry.verdict]}</strong>
+                                                    {' — '}{formatPkgId(entry.package)} ({entry.variant})
+                                                    {' · '}{entry.source ? formatSourceName(entry.source) : 'Local advisory engine'}
+                                                    {entry.timestamp && <> · <time dateTime={entry.timestamp}>
+                                                        {new Date(entry.timestamp).toLocaleString()}
+                                                    </time></>}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </details>
+                                </li>}
                                 <li key="packages">
                                     <span className="font-bold mr-1">Affects:</span>
                                     <code>{vuln.packages.map(formatPkgId).join(', ')}</code>

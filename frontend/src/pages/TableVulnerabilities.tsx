@@ -393,6 +393,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     texts: details.texts,
                     urls: details.urls,
                     cpes: details.cpes,
+                    scanner_verdicts: details.scanner_verdicts,
                     severity: {
                         ...summary.severity,
                         cvss: details.severity.cvss,

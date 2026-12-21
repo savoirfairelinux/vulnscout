@@ -193,6 +193,11 @@ SCHEMAS: dict[str, Any] = {
         "published": _TEXT, "data_fetched_at": _DATE, "data_updated_at": _DATE,
         "nvd_fetched_at": _DATE, "ghsa_fetched_at": _DATE, "euvd_fetched_at": _DATE,
         "first_scan_date": _DATE, "texts": _array(_ref("VulnerabilityText")),
+        "scanner_verdicts": _array(_object({
+            "id": _UUID, "scan_id": _UUID, "variant_id": _UUID, "variant": _STRING,
+            "package": _PACKAGE_ID, "source": _TEXT, "timestamp": _DATE,
+            "verdict": {"type": "string", "enum": ["fixed", "affected", "not_affected", "under_investigation"]},
+        }, ("id", "scan_id", "variant_id", "variant", "package", "source", "timestamp", "verdict"))),
         "variants": _STRINGS, "details_loaded": _BOOL,
     }, ("id", "severity", "effort", "packages")),
     "VulnerabilityCollection": {

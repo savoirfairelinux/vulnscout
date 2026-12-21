@@ -23,6 +23,7 @@ from ..models import (
     Scan,
     Variant,
     Metrics,
+    Package,
     SBOMDocument,
     SBOMObservation,
     Iso8601Duration
@@ -388,6 +389,35 @@ def _compact_json_response(payload_obj: typing.Any) -> ResponseReturnValue:
     return response
 
 
+def _scanner_verdicts(vuln_id: str, scope: EvidenceScope, evidence: VulnerabilityEvidence) -> list[dict]:
+    scan_ids = evidence.scans_by_vulnerability.get(vuln_id)
+    if not scan_ids:
+        return []
+    packages_by_variant = evidence.visible.display.get(vuln_id, {})
+    rows = db.session.execute(
+        db.select(Observation.id, Observation.scanner_verdict, Scan, Package)
+        .join(Finding, Finding.id == Observation.finding_id)
+        .join(Scan, Scan.id == Observation.scan_id)
+        .join(Package, Package.id == Finding.package_id)
+        .where(
+            Finding.vulnerability_id == vuln_id,
+            Observation.scan_id.in_(scan_ids),
+            Observation.scanner_verdict.is_not(None),
+        )
+        .order_by(Scan.timestamp.desc(), Scan.id.desc(), Package.name, Package.version, Observation.id)
+    )
+    return [
+        {
+            "id": str(obs_id), "verdict": verdict, "source": scan.scan_source,
+            "scan_id": str(scan.id), "timestamp": ensure_utc_iso(scan.timestamp),
+            "variant_id": str(scan.variant_id), "variant": scope.variants[scan.variant_id],
+            "package": package.string_id,
+        }
+        for obs_id, verdict, scan, package in rows
+        if package.string_id in packages_by_variant.get(str(scan.variant_id), ())
+    ]
+
+
 def _apply_individual_refresh_scope(data: dict, record: Vulnerability, scope: dict) -> None:
     """Remove out-of-scope inventory and overrides from a provider response."""
     selection, _ = resolve_evidence_scope(scope, historical=False)
@@ -628,6 +658,7 @@ def init_app(app: Flask) -> None:
             return err if err is not None else ({"error": "Internal error"}, 500)
         evidence = vulnerability_evidence(scope, [id])
         response = _serialize_evidence([record], scope, evidence, include_texts=True)[id]
+        response["scanner_verdicts"] = _scanner_verdicts(id, scope, evidence)
         if agent_scoped:
             variant_key = str(scope.selected[0]) if scope.selected else ""
             packages = response["assessment_targets_by_variant"].get(variant_key)
