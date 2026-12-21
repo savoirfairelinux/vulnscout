@@ -457,6 +457,34 @@ class TestPutVariantContext:
         assert resp.status_code == 404
 
 
+@pytest.mark.parametrize("kind", ["project", "variant-editor", "variant-text"])
+@pytest.mark.parametrize("preexisting", [False, True])
+def test_context_put_rejects_late_save_even_when_retry_did_not_change_content(
+    client, project, variant, kind, preexisting,
+):
+    if kind == "project":
+        put_url = get_url = f"/api/projects/{project.id}/context"
+        field, value, extras = "description", "Newer", {}
+    else:
+        put_url = f"/api/variants/{variant.id}/context"
+        get_url = f"/api/context?project_id={project.id}&variant_id={variant.id}"
+        field, value = "environment", "Newer"
+        extras = {"stride": {}} if kind == "variant-editor" else {}
+    if preexisting:
+        assert client.put(put_url, json={**extras, field: value}).status_code == 200
+    before = client.get(get_url).get_json()["context_revision"]
+    retry = client.put(put_url, json={**extras, field: value, "expected_revision": before})
+    assert retry.status_code == 200
+    revision = retry.get_json()["context_revision"]
+    assert revision != before
+    late = client.put(put_url, json={**extras, field: "Older", "expected_revision": before})
+    assert late.status_code == 409
+    saved = client.get(get_url).get_json()
+    assert saved[field] == value
+    assert saved["context_revision"] == revision
+    assert client.put(put_url, json={**extras, field: "Next", "expected_revision": revision}).status_code == 200
+
+
 class TestPostContextFile:
 
     @pytest.mark.parametrize("size", [5 * 1024 * 1024 + 64 * 1024 + 1, 10 * 1024 * 1024])

@@ -67,12 +67,13 @@ async function fetchCopySources(): Promise<CopySourceProject[]> {
  */
 export type AiContextScope = { projectId?: string; variantIds?: string[]; revision?: number };
 
+type ProjectDraft = { description: string; revision: string | null };
 type SaveTarget =
-    | { kind: 'project'; projectId: string; description: string; sent: string }
-    | { kind: 'variant'; projectId: string; variantId: string; draft: VariantDraft; draftRevision?: string };
+    | { kind: 'project'; projectId: string; description: string; sent: ProjectDraft; revision: string | null }
+    | { kind: 'variant'; projectId: string; variantId: string; draft: VariantDraft; revision: string | null; draftRevision?: string };
 
-const DIRTY_PROJECT_AGENT_TEXT = "The agent updated the project description. Your unsaved edits were kept; saving replaces the agent's change.";
-const DIRTY_VARIANT_AGENT_TEXT = "The agent updated the variant context. Your unsaved edits were kept; saving replaces the agent's change.";
+const DIRTY_PROJECT_AGENT_TEXT = "The agent updated the project description. Your unsaved edits were kept. Copy them before reloading to review the saved context.";
+const DIRTY_VARIANT_AGENT_TEXT = "The agent updated the variant context. Your unsaved edits were kept. Copy them before reloading to review the saved context.";
 const FIX_FIELDS_TEXT = "Fix the highlighted fields before saving.";
 const DIRTY_FILL_TEXT = "Save or discard your changes before filling from a document.";
 const CONFLICT_FILL_TEXT = "Discard the conflicting AI draft before filling from a document.";
@@ -83,7 +84,8 @@ type AiDraftView =
     | { kind: 'loaded'; key: string; variantId: string; draft: AiContextDraft; applied: VariantDraft }
     | { kind: 'pending' | 'conflict'; key: string; variantId: string; draft: AiContextDraft };
 const EMPTY_VARIANT_DRAFT = emptyDraft();
-const sameText = (a: string, b: string) => a === b;
+const sameDescription = (a: ProjectDraft, b: ProjectDraft) => a.description === b.description;
+const EMPTY_PROJECT_DRAFT: ProjectDraft = { description: '', revision: null };
 type BannerType = 'success' | 'error' | 'info';
 
 /** The variant tab that owns a server field path (e.g. "components[0].name", "system.actors"). */
@@ -138,7 +140,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
     // Which scope the pending save outdates; null when no confirmation is open.
     const [confirmOutdate, setConfirmOutdate] = useState<SaveTarget['kind'] | null>(null);
     // The save a pending confirmation belongs to, and who waits for its outcome.
-    const pendingSaveRef = useRef<{ target: SaveTarget; resolve: (saved: boolean) => void } | null>(null);
+    const pendingSaveRef = useRef<{ target: SaveTarget; editor: string; resolve: (saved: boolean) => void } | null>(null);
     const [banner, setBanner] = useState<{ msg: ReactNode; type: BannerType } | null>(null);
     const [importDetails, setImportDetails] = useState<ImportResult | null>(null);
     // Copy dialog sources; null while the dialog is closed.
@@ -184,10 +186,10 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
     // Drafts: only the open item has a key, so only it is loaded.
     const projectKey = projectId && selected?.kind === 'project' ? projectId : null;
     const variantKey = projectId && selected?.kind === 'variant' ? `${projectId}/${selected.id}` : null;
-    const projectDraft = useLoadedDraft<string>(
+    const projectDraft = useLoadedDraft<ProjectDraft>(
         projectKey,
-        () => Context.getProject(projectId ?? '').then(ctx => ctx.description ?? ''),
-        '', sameText, showLoadError,
+        () => Context.getProject(projectId ?? '').then(ctx => ({ description: ctx.description ?? '', revision: ctx.context_revision ?? null })),
+        EMPTY_PROJECT_DRAFT, sameDescription, showLoadError,
     );
     const variantDraft = useLoadedDraft<VariantDraft>(
         variantKey,
@@ -197,6 +199,11 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
     const openKey = projectKey ?? variantKey;
     const openKeyRef = useRef(openKey);
     openKeyRef.current = openKey;
+    const editorIdentity = JSON.stringify([openKey, projectDraft.epoch, variantDraft.epoch, scope.revision]);
+    const editorIdentityRef = useRef(editorIdentity);
+    editorIdentityRef.current = editorIdentity;
+    const failedSaveEditorRef = useRef<string | null>(null);
+
     // Tagged with the draft key: a view for another item is never shown.
     const [aiDraftView, setAiDraft] = useState<AiDraftView | null>(null);
     const aiDraft = aiDraftView?.key === variantKey ? aiDraftView : null;
@@ -227,6 +234,8 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         const key = variantKey;
         const variantId = selected?.kind === 'variant' ? selected.id : null;
         if (key === null || variantId === null || variantDraft.baseline === null) return;
+        const editor = editorIdentityRef.current;
+        if (failedSaveEditorRef.current === editor) return;
         if (draftLoadBlockedRef.current) {
             heldDraftLoadRef.current = true;
             return;
@@ -252,7 +261,8 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
             heldDraftLoadRef.current = true;
             return;
         }
-        if (unmountedRef.current || request !== draftRequestRef.current || openKeyRef.current !== key) return;
+        if (unmountedRef.current || request !== draftRequestRef.current || openKeyRef.current !== key
+            || failedSaveEditorRef.current === editor) return;
         const current = variantDraftRef.current;
         const previous = aiDraftRef.current;
         if (current.baseline === null) return;
@@ -260,7 +270,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         const conflict = draft?.status === 'conflict';
         const applied = draft?.values && !conflict && baseline ? applyAiDraft(baseline, draft.values) : null;
         const noChange = applied !== null && baseline !== null && draftsEqual(applied, baseline);
-        if (baseline && (untouched || !draft)) {
+        if (baseline && untouched) {
             if (!current.commit(baseline, untouched ? current.draft : baseline) && draft) {
                 setAiDraft({ kind: 'pending', key, variantId, draft });
                 return;
@@ -358,11 +368,14 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         if (!projectId || !selected) return null;
         if (selected.kind === 'project') {
             if (projectDraft.baseline === null) return null;
-            if (!projectDraft.draft.trim()) {
+            if (!projectDraft.draft.description.trim()) {
                 setFieldError("Project description is required.");
                 return null;
             }
-            return { kind: 'project', projectId, description: projectDraft.draft.trim(), sent: projectDraft.draft };
+            return {
+                kind: 'project', projectId, description: projectDraft.draft.description.trim(),
+                sent: projectDraft.draft, revision: projectDraft.baseline.revision,
+            };
         }
         if (variantDraft.baseline === null) return null;
         const missing = requiredFieldErrors(variantDraft.draft.stride);
@@ -375,22 +388,30 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         }
         return {
             kind: 'variant', projectId, variantId: selected.id, draft: variantDraft.draft,
+            revision: variantDraft.baseline.contextRevision ?? null,
             draftRevision: aiDraft?.kind === 'loaded' ? aiDraft.draft.revision : undefined,
         };
     };
 
     // False when edits made while a save was in flight are still unsaved.
     const savedEverythingRef = useRef(true);
-    const performSave = async (target: SaveTarget, key: string | null): Promise<boolean> => {
+    const performSave = async (target: SaveTarget, editor: string): Promise<boolean> => {
         setBusy(true);
         hideErrorBanner();
         savedEverythingRef.current = true;
+        let contextSaved = false;
         try {
             if (target.kind === 'project') {
-                const saved = await Context.saveProject(target.projectId, target.description);
-                if (openKeyRef.current === key) savedEverythingRef.current = projectDraft.commit(saved.description ?? target.description, target.sent);
+                const saved = await Context.saveProject(target.projectId, target.description, target.revision);
+                if (editorIdentityRef.current === editor) {
+                    savedEverythingRef.current = projectDraft.commit({
+                        description: saved.description ?? target.description, revision: saved.context_revision ?? null,
+                    }, target.sent);
+                }
             } else {
-                const saved = await Context.saveVariantEditor(target.variantId, target.draft);
+                const saved = await Context.saveVariantEditor(target.variantId, target.draft, target.revision);
+                contextSaved = true;
+                if (failedSaveEditorRef.current === editor) failedSaveEditorRef.current = null;
                 const value = saved?.editor
                     ? draftFromContext({ ...saved, project_id: target.projectId, description: null })
                     : target.draft;
@@ -402,27 +423,30 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                         } catch (e: unknown) {
                             throw new Error(`Context saved, but AI draft cleanup failed: ${e instanceof Error ? e.message : "please retry."}`);
                         }
-                        if (openKeyRef.current === key && aiDraftRef.current?.draft.revision === target.draftRevision) setAiDraft(null);
-                    } else if (pendingDraft?.kind === 'pending' && openKeyRef.current === key) {
+                        if (editorIdentityRef.current === editor && aiDraftRef.current?.draft.revision === target.draftRevision) setAiDraft(null);
+                    } else if (pendingDraft?.kind === 'pending' && editorIdentityRef.current === editor) {
                         // Reloaded after the commit renders, so the editor reads as clean.
                         setAiDraft(null);
                         setDraftReloads(n => n + 1);
                     }
                 } finally {
-                    if (openKeyRef.current === key) savedEverythingRef.current = variantDraft.commit(value, target.draft);
+                    if (editorIdentityRef.current === editor) savedEverythingRef.current = variantDraft.commit(value, target.draft);
                 }
             }
-            if (!unmountedRef.current) setAnnouncement("Saved.");
+            if (!unmountedRef.current && editorIdentityRef.current === editor) setAnnouncement("Saved.");
             return true;
         } catch (e: any) {
             const fields = e instanceof ContextSaveError ? e.fields : {};
             const first = Object.keys(fields)[0];
-            if (e instanceof ContextSaveError && !unmountedRef.current && openKeyRef.current === key) {
+            if (e instanceof ContextSaveError && !unmountedRef.current && editorIdentityRef.current === editor) {
                 setFieldErrors(fields);
                 if (first !== undefined) setVariantTab(tabForField(first));
             }
             // Field problems are shown inline; the raw server text joins their paths.
-            showBanner(first === undefined ? (e?.message || "Failed to save context.") : FIX_FIELDS_TEXT, "error");
+            if (!unmountedRef.current && editorIdentityRef.current === editor) {
+                if (target.kind === 'variant' && !contextSaved) failedSaveEditorRef.current = editor;
+                showBanner(first === undefined ? (e?.message || "Failed to save context.") : FIX_FIELDS_TEXT, "error");
+            }
             return false;
         } finally {
             if (!unmountedRef.current) setBusy(false);
@@ -439,13 +463,13 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         setAnnouncement('');
         const target = buildSaveTarget();
         if (!target) return false;
-        const key = openKeyRef.current;
+        const editor = editorIdentityRef.current;
         const pending = await hasPendingAi(target);
         // The selection may have moved on while the check was in flight.
-        if (unmountedRef.current || key !== openKeyRef.current) return false;
-        if (!pending) return performSave(target, key);
+        if (unmountedRef.current || editor !== editorIdentityRef.current) return false;
+        if (!pending) return performSave(target, editor);
         return new Promise<boolean>(resolve => {
-            pendingSaveRef.current = { target, resolve };
+            pendingSaveRef.current = { target, editor, resolve };
             setConfirmOutdate(target.kind);
         });
     };
@@ -505,8 +529,8 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
         pendingSaveRef.current = null;
         setConfirmOutdate(null);
         if (!pending) return;
-        if (!confirmed) pending.resolve(false);
-        else void performSave(pending.target, openKeyRef.current).then(pending.resolve);
+        if (!confirmed || pending.editor !== editorIdentityRef.current) pending.resolve(false);
+        else void performSave(pending.target, pending.editor).then(pending.resolve);
     };
 
     // Import overwrites stored context, so unsaved edits are confirmed first.
@@ -690,8 +714,8 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                         {selected?.kind === 'project' && (
                             <ProjectDescriptionPanel
                                 projectName={projectName}
-                                value={projectDraft.draft}
-                                onChange={projectDraft.setDraft}
+                                value={projectDraft.draft.description}
+                                onChange={description => projectDraft.setDraft({ ...projectDraft.draft, description })}
                                 onSave={() => { void requestSave(); }}
                                 saving={busy}
                                 dirty={projectDraft.dirty}

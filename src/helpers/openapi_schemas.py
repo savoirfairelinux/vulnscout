@@ -481,7 +481,7 @@ SCHEMAS: dict[str, Any] = {
         "alias": _STRING, "detached": _BOOL, "warning": _TEXT,
     }, ("alias", "detached", "warning")),
     "ProjectContext": _object({
-        "project_id": _UUID, "description": _TEXT,
+        "project_id": _UUID, "description": _TEXT, "context_revision": _TEXT,
     }, ("project_id", "description")),
     "ContextSystem": _object({key: _TEXT for key in SYSTEM_KEYS}),
     "StrideModel": _object({
@@ -514,7 +514,7 @@ SCHEMAS: dict[str, Any] = {
     }, ("system", "stride", "files", "updated_at"),
         description="Stored system and STRIDE editor values."),
     "VariantContext": _object({
-        "variant_id": _UUID, **_CONTEXT_FIELDS, "updated_at": _DATE,
+        "variant_id": _UUID, **_CONTEXT_FIELDS, "updated_at": _DATE, "context_revision": _TEXT,
         "files": _array(_ref("ContextFile")), "editor": _ref("VariantContextEditor"),
     }, ("variant_id", "files", "editor"),
         description="Top-level fields are what agents see: threat_model and risks are rendered from STRIDE."),
@@ -525,7 +525,7 @@ SCHEMAS: dict[str, Any] = {
             "alias": _STRING, "file_id": _STRING,
         }, ("alias", "file_id")),
             description="Host folders attached read-only; browse them with file_id mount:<alias>."),
-        "editor": _ref("VariantContextEditor"),
+        "editor": _ref("VariantContextEditor"), "context_revision": _TEXT,
     }, ("project_id", "variant_id", "description", "files", "mounts")),
     "ScanConfiguration": _object({
         "exclude_native": _BOOL,
@@ -1041,9 +1041,10 @@ SCHEMAS.update({
     "OperationDismissal": _object({
         "status": {"type": "string", "enum": ["dismissed"]}, "op_id": _STRING,
     }, ("status", "op_id")),
-    "ProjectContextUpdate": _object({"description": _TEXT}),
+    "ProjectContextUpdate": _object({"description": _TEXT, "expected_revision": _TEXT}),
     "VariantContextUpdate": _object({
         **_CONTEXT_TEXT_FIELDS,
+        "expected_revision": _TEXT,
         "system": _ref("ContextSystem"), "stride": _ref("StrideModel"),
     }, description=(
         "With stride, replace all editable fields. An empty object clears all STRIDE rows; "

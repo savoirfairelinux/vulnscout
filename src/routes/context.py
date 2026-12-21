@@ -8,11 +8,13 @@ import logging
 from datetime import datetime, timezone
 
 from flask import jsonify, request
+from sqlalchemy import update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..controllers.context import ProjectContextController, VariantContextController
-from ..extensions import db
+from ..extensions import db, hold_write_lock
 from ..helpers import context_draft, host_mounts as host_helper
 from ..helpers.datetime_utils import ensure_utc_iso
 from ..helpers.codebase_reference import (
@@ -30,6 +32,7 @@ from ..helpers.host_mounts import HostHelperError, HostHelperUnavailable
 from ..helpers.host_mounts import validate_pattern as validate_mount_pattern
 from ..models.host_mount import MOUNT_FILE_ID_PREFIX, HostMount
 from ..models.project import Project
+from ..models.project_context import ProjectContext
 from ..models.variant import Variant
 from ..models.variant_context import (
     ContextFile,
@@ -70,6 +73,46 @@ def _variant_uuid_or_error(variant_id):
 
 def _revision(vc) -> str | None:
     return ensure_utc_iso(vc.updated_at) if vc is not None else None
+
+
+def _write_revision(context) -> str | None:
+    if context is None or (context.updated_at is None and context.write_revision is None):
+        return None
+    return f"{context.write_revision or ''}/{_revision(context) or ''}"
+
+
+def _lock_context_write(parent, parent_id, context, foreign_key) -> bool:
+    # SQLite needs a write statement before reading the revision to serialize
+    # across connections. PostgreSQL instead locks the actual context row.
+    if db.session.get_bind().dialect.name == "sqlite":
+        connection = db.session.connection()
+        hold_write_lock()
+        result = connection.execute(update(parent.__table__).where(parent.id == parent_id).values(id=parent.id))
+        return result.rowcount == 1
+    parent_row = db.select(parent.id).where(parent.id == parent_id).with_for_update(read=True, key_share=True)
+    if db.session.scalar(parent_row) is None:
+        return False
+    # Reserve the row even on the first write, including against another writer
+    # that does not lock the parent. A failed precondition rolls it back.
+    db.session.execute(pg_insert(context).values({foreign_key.key: parent_id}).on_conflict_do_nothing(
+        index_elements=[foreign_key],
+    ))
+    db.session.execute(db.select(context.id).where(foreign_key == parent_id).with_for_update()).scalar_one()
+    return True
+
+
+def _write_precondition_error(body, context):
+    if "expected_revision" not in body:
+        return None
+    expected = body.pop("expected_revision")
+    if expected is not None and not isinstance(expected, str):
+        return jsonify({"error": "expected_revision must be a string or null."}), 400
+    if expected != _write_revision(context):
+        return jsonify({
+            "error": "Context changed on the server. Your draft was kept. "
+                     "Copy your edits before reloading to review the saved context.",
+        }), 409
+    return None
 
 
 def _draft_dir(vc) -> str:
@@ -289,7 +332,6 @@ def init_app(app):
         if variant.project_id != project_uuid:
             return jsonify({"error": "Variant does not belong to the specified project"}), 400
 
-        from ..models.project_context import ProjectContext
         pc = ProjectContext.get_by_project(project_uuid)
         vc = VariantContext.get_by_variant(variant_uuid)
 
@@ -298,6 +340,7 @@ def init_app(app):
             "project_id": str(project_uuid),
             "description": pc.description if pc else None,
             "variant_id": str(variant_uuid),
+            "context_revision": _write_revision(vc),
             **{key: variant_part.get(key) for key in _AGENT_VARIANT_KEYS},
             "files": variant_part["files"],
             "editor": variant_part["editor"],
@@ -321,11 +364,11 @@ def init_app(app):
         project = Project.get_by_id(project_uuid)
         if project is None:
             return jsonify({"error": "Project not found"}), 404
-        from ..models.project_context import ProjectContext
         pc = ProjectContext.get_by_project(project_uuid)
         return jsonify({
             "project_id": str(project_uuid),
             "description": pc.description if pc else None,
+            "context_revision": _write_revision(pc),
         })
 
     @app.route('/api/projects/<project_id>/context', methods=['PUT'])
@@ -337,19 +380,33 @@ def init_app(app):
         response 200 ProjectContext Updated project context.
         response 400 Error Invalid project identifier.
         response 404 Error Project not found.
+        response 409 Error The saved context no longer matches expected_revision.
         """
         project_uuid, err = parse_uuid_or_400(project_id, 'project_id')
         if err:
             return err
         assert project_uuid is not None
         body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Expected a JSON object."}), 400
+        if not _lock_context_write(Project, project_uuid, ProjectContext, ProjectContext.project_id):
+            db.session.rollback()
+            return jsonify({"error": f"Project {project_uuid} not found."}), 404
+        err = _write_precondition_error(body, ProjectContext.get_by_project(project_uuid))
+        if err:
+            db.session.rollback()
+            return err
         try:
             pc = ProjectContextController.upsert(
-                project_uuid, description=body.get('description')
+                project_uuid, description=body.get('description'), commit=False,
             )
         except ValueError as exc:
+            db.session.rollback()
             return jsonify({"error": str(exc)}), 404
-        return jsonify(ProjectContextController.serialize(pc))
+        pc.write_revision = uuid.uuid4()
+        response = {**ProjectContextController.serialize(pc), "context_revision": _write_revision(pc)}
+        db.session.commit()
+        return jsonify(response)
 
     @app.route('/api/variants/<variant_id>/context', methods=['PUT'])
     def put_variant_context(variant_id):
@@ -364,15 +421,25 @@ def init_app(app):
         response 200 VariantContext Updated variant context.
         response 400 Error Invalid variant identifier or context fields.
         response 404 Error Variant not found.
+        response 409 Error The saved context no longer matches expected_revision.
         """
         variant_uuid, err = parse_uuid_or_400(variant_id, 'variant_id')
         if err:
             return err
         assert variant_uuid is not None
         body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Expected a JSON object."}), 400
+        if not _lock_context_write(Variant, variant_uuid, VariantContext, VariantContext.variant_id):
+            db.session.rollback()
+            return jsonify({"error": f"Variant {variant_uuid} not found."}), 404
+        err = _write_precondition_error(body, VariantContext.get_by_variant(variant_uuid))
+        if err:
+            db.session.rollback()
+            return err
         try:
             if 'stride' in body:
-                vc = VariantContextController.save_editor(variant_uuid, body)
+                vc = VariantContextController.save_editor(variant_uuid, body, commit=False)
             else:
                 text_fields = {key: body.get(key) for key in _STRIDE_TEXT_KEYS if body.get(key) is not None}
                 if text_fields:
@@ -382,12 +449,18 @@ def init_app(app):
                     variant_description=body.get('variant_description'),
                     environment=body.get('environment'),
                     other_info=body.get('other_info'),
+                    commit=False,
                 )
         except StrideValidationError as exc:
+            db.session.rollback()
             return jsonify({"error": str(exc), "fields": exc.fields}), 400
         except ValueError as exc:
+            db.session.rollback()
             return jsonify({"error": str(exc)}), 404
-        return jsonify(VariantContextController.serialize(vc))
+        vc.write_revision = uuid.uuid4()
+        response = {**VariantContextController.serialize(vc), "context_revision": _write_revision(vc)}
+        db.session.commit()
+        return jsonify(response)
 
     @app.route('/api/variants/<variant_id>/context/draft', methods=['GET'])
     def get_context_draft(variant_id):

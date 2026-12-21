@@ -342,6 +342,7 @@ The agent-facing keys are plain text: `threat_model` and `risks` are rendered fr
 Approved host folders are listed under `mounts` as `{"alias": "<alias>", "file_id": "mount:<alias>"}`.
 There is no source selector or external path setting.
 The `editor` object carries system and STRIDE data, uploaded attachment metadata and the revision timestamp.
+`context_revision` is the variant's opaque write revision.
 
 ### Get or Update Project Context
 
@@ -351,6 +352,10 @@ PUT /api/projects/<project_id>/context
 ```
 
 The `PUT` request accepts a JSON object with a `description` field.
+To save only if the context has not changed, also pass `expected_revision` with
+the exact `context_revision` from the last GET or successful PUT (including a
+JSON `null` for a context with no revision). A stale revision returns `409`
+without saving. Omitting `expected_revision` preserves unconditional writes.
 
 ### Update Variant Context
 
@@ -359,6 +364,9 @@ PUT /api/variants/<variant_id>/context
 ```
 
 Two body shapes are accepted.
+Either can use `expected_revision` with the variant's `context_revision` from
+the merged context GET or the last successful variant PUT. The same `null`,
+omission and `409` rules as for project context apply.
 
 **Editor shape** (body contains `stride`) is the full draft saved by the AI Context page:
 `variant_description`, `environment`, `other_info`,

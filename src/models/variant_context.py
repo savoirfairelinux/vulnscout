@@ -188,6 +188,7 @@ class VariantContext(Base):
     # Bumped only when a field's value actually changes; AI assessments older
     # than this were written against a previous context.  NULL = never modified.
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    write_revision: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
 
     system_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
     system_actors: Mapped[str | None] = mapped_column(Text, nullable=True)
