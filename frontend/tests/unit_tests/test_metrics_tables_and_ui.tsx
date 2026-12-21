@@ -45,12 +45,13 @@ jest.mock('react-chartjs-2', () => ({
 
 jest.mock('../../src/components/TableGeneric', () => ({
     __esModule: true,
-    default: ({ data }: any) => (
+    default: ({ data, columns }: any) => (
         <table data-testid="mock-table">
             {data.map((row: any, i: number) => (
                 <tr key={i} data-testid="mock-table-row" data-count={row.count}
                     data-version={row.version} data-package={row.package}>
                     <td>{row.cve || row.name || row.id}</td>
+                    {row.original && <td>{columns.find((column: any) => column.accessorKey === 'edit')?.cell({ row: { original: row } })}</td>}
                 </tr>
             ))}
         </table>
@@ -59,8 +60,8 @@ jest.mock('../../src/components/TableGeneric', () => ({
 
 jest.mock('../../src/components/VulnModal', () => ({
     __esModule: true,
-    default: ({ vuln, onClose, onNavigate, currentIndex }: any) => (
-        <div data-testid="vuln-modal">
+    default: ({ vuln, onClose, onNavigate, currentIndex, projectId, variantId, comparisonScope }: any) => (
+        <div data-testid="vuln-modal" data-project={projectId} data-variant={variantId} data-base-variant={comparisonScope?.baseVariantId}>
             <span data-testid="modal-vuln-id">{vuln?.id}</span>
             <span data-testid="modal-index">{currentIndex}</span>
             <button data-testid="modal-close" onClick={onClose}>Close</button>
@@ -159,6 +160,17 @@ const waitForRender = () =>
 describe('Metrics — sections and UI', () => {
     afterEach(() => {
         jest.clearAllMocks();
+    });
+
+    test.each([false, true])('passes the indicator scope to the modal (comparison: %s)', async comparison => {
+        const vuln = makeVuln('CVE-METRICS', [makeAssessment('var-1', 'Exploitable')], ['pkg@1.0'], 'high', 8);
+        render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[vuln]} variantId="var-1" baseVariantId={comparison ? "var-2" : undefined} />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+        const modal = screen.getByTestId('vuln-modal');
+        expect(modal).toHaveAttribute('data-project', 'proj-1');
+        expect(modal).toHaveAttribute('data-variant', 'var-1');
+        if (comparison) expect(modal).toHaveAttribute('data-base-variant', 'var-2');
+        else expect(modal).not.toHaveAttribute('data-base-variant');
     });
 
     test('package rankings count a vulnerability once per persisted package and display its release', async () => {

@@ -6,6 +6,7 @@ import { Cvss2, Cvss3P0, Cvss3P1, Cvss4P0 } from 'ae-cvss-calculator';
 type CVSS = {
     author: string;
     origin?: string;
+    metric_id?: string;
     variant_id?: string;
     severity: string;
     version: string;
@@ -271,6 +272,7 @@ const asCVSS = (data: any): CVSS | [] => {
     };
     if (typeof data?.author === "string") score.author = data.author
     if (typeof data?.origin === "string") score.origin = data.origin
+    if (typeof data?.metric_id === "string") score.metric_id = data.metric_id
     if (typeof data?.variant_id === "string") score.variant_id = data.variant_id
     if (typeof data?.severity === "string") score.severity = data.severity
     if (typeof data?.vector_string === "string") {
