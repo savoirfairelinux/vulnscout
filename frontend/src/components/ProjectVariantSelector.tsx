@@ -354,6 +354,9 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
             || !variants.some(variant => variant.id === selectedCompareVariantId)));
 
     const panelPosition = isOpen ? getPanelPosition() : { top: 0, right: 0 };
+    const projectLabel = appliedProject || 'Select Project';
+    const variantLabel = appliedLabel || (appliedProject ? 'All variants' : 'No variant');
+    const triggerLabel = `${projectLabel} / ${variantLabel}`;
 
     return (
         <>
@@ -365,18 +368,19 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                     setIsOpen(!isOpen);
                 }}
                 className={[
-                    'flex h-9 items-center gap-3 rounded-[10px] border border-white/15 bg-cyan-900/60 pl-3 pr-2.5 text-left transition-colors',
+                    'flex h-9 min-w-0 max-w-full items-center gap-2 rounded-[10px] border border-white/15 bg-cyan-900/60 pl-3 pr-2.5 text-left transition-colors sm:gap-3',
                     'hover:border-white/25 hover:bg-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light',
                     isOpen ? 'border-sfl-light/60 bg-cyan-900' : ''
                 ].join(' ')}
                 type="button"
+                title={triggerLabel}
             >
-                <div className="flex flex-col items-start leading-none">
-                    <span aria-hidden="true" className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
-                    <span className="mt-1 flex max-w-[240px] items-baseline gap-1 text-[13px]">
-                        <span className="truncate font-semibold">{appliedProject || 'Select Project'}</span>
+                <div className="flex min-w-0 max-w-[240px] flex-col items-start leading-none">
+                    <span aria-hidden="true" className="max-w-full truncate text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
+                    <span className="mt-1 flex min-w-0 max-w-full items-baseline gap-1 text-[13px]">
+                        <span className="truncate font-semibold">{projectLabel}</span>
                         <span aria-hidden="true" className="opacity-60">/</span>
-                        <span className="truncate font-normal opacity-90">{appliedLabel || (appliedProject ? 'All variants' : 'No variant')}</span>
+                        <span className="truncate font-normal opacity-90">{variantLabel}</span>
                     </span>
                 </div>
                 <ChevronDown aria-hidden="true" size={15} strokeWidth={2} className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />

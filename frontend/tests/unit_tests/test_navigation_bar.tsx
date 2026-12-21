@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 // @ts-expect-error TS6133
-import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import NavigationBar from '../../src/components/NavigationBar';
 import { ROUTES } from '../../src/routes';
+import { UnsavedGuardProvider, useUnsavedGuard } from '../../src/hooks/useUnsavedGuard';
 
 jest.mock('../../src/components/VersionDisplay', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../src/components/ProjectVariantSelector', () => ({ __esModule: true, default: () => null }));
@@ -22,6 +23,38 @@ function renderAt(path: string) {
             <NavigationBar {...DEFAULT_PROPS} />
         </MemoryRouter>,
     );
+}
+
+function LocationDisplay() {
+    return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
+function RegisterGuard() {
+    const { registerGuard } = useUnsavedGuard();
+    useEffect(() => {
+        registerGuard({ label: 'the draft', save: () => Promise.resolve(true) });
+    }, [registerGuard]);
+    return null;
+}
+
+function renderWithLocation(path: string, { guarded = false } = {}) {
+    return render(
+        <UnsavedGuardProvider>
+            <MemoryRouter initialEntries={[path]}>
+                {guarded && <RegisterGuard />}
+                <NavigationBar {...DEFAULT_PROPS} />
+                <LocationDisplay />
+            </MemoryRouter>
+        </UnsavedGuardProvider>,
+    );
+}
+
+function openMenu() {
+    const button = screen.getByRole('button', { name: 'Menu' });
+    fireEvent.click(button);
+    const list = document.getElementById(button.getAttribute('aria-controls')!);
+    expect(list).not.toBeNull();
+    return { button, list: list! };
 }
 
 describe('NavigationBar', () => {
@@ -88,5 +121,75 @@ describe('NavigationBar', () => {
             </MemoryRouter>,
         );
         expect(screen.getByLabelText('Open operation queue, 1 of 3 finished')).toBeInTheDocument();
+    });
+
+    describe('page menu', () => {
+        test('toggles aria-expanded and lists every page link inside the main navigation', () => {
+            renderWithLocation(ROUTES.scans);
+            const button = screen.getByRole('button', { name: 'Menu' });
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+
+            const { list } = openMenu();
+            expect(button).toHaveAttribute('aria-expanded', 'true');
+            expect(screen.getByRole('navigation', { name: 'Main navigation' })).toContainElement(list);
+            expect(within(list).getAllByRole('link').map(link => link.textContent)).toEqual(
+                ['SBOM', 'Vulnerabilities', 'Scans', 'Refresh', 'Review', 'AI', 'Export'],
+            );
+            expect(within(list).getByRole('link', { name: 'Scans' })).toHaveAttribute('aria-current', 'page');
+
+            fireEvent.click(button);
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(list).not.toBeInTheDocument();
+        });
+
+        test('navigates and closes when a link is clicked', () => {
+            renderWithLocation(ROUTES.metrics);
+            const { button, list } = openMenu();
+
+            fireEvent.click(within(list).getByRole('link', { name: 'Review' }));
+
+            expect(screen.getByTestId('location')).toHaveTextContent(ROUTES.review);
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(list).not.toBeInTheDocument();
+        });
+
+        test('closes on Escape and returns focus to the menu button', () => {
+            renderWithLocation(ROUTES.metrics);
+            const { button, list } = openMenu();
+            within(list).getByRole('link', { name: 'SBOM' }).focus();
+
+            fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(list).not.toBeInTheDocument();
+            expect(button).toHaveFocus();
+        });
+
+        test('closes on a click outside the menu', () => {
+            renderWithLocation(ROUTES.metrics);
+            const { button, list } = openMenu();
+
+            fireEvent.pointerDown(screen.getByTestId('location'));
+
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(list).not.toBeInTheDocument();
+        });
+
+        test('asks before leaving unsaved changes and navigates only once the leave is confirmed', async () => {
+            renderWithLocation(ROUTES.metrics, { guarded: true });
+            const { list } = openMenu();
+
+            fireEvent.click(within(list).getByRole('link', { name: 'Export' }));
+
+            expect(screen.getByRole('alertdialog', { name: 'Unsaved changes' })).toBeInTheDocument();
+            expect(screen.getByTestId('location')).toHaveTextContent(ROUTES.metrics);
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+            });
+
+            expect(screen.getByTestId('location')).toHaveTextContent(ROUTES.exports);
+            expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+        });
     });
 });
