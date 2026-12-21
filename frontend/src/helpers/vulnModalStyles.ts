@@ -106,16 +106,16 @@ export const vulnOutdatedToggleClass = "mt-4 flex cursor-pointer select-none ite
 
 /**
  * Lays the ModalShell title and subtitle (copy button, severity, status) out on one row.
- * Targets panel > header > row > title column, since ModalShell stacks them by default.
+ * Targets panel > header > row > title/actions group > title column, since ModalShell stacks them by default.
  */
 export const VULN_HEADER_ROW_CLASS = [
-    "[&>div:first-child>div:first-child>div:first-child]:flex",
-    "[&>div:first-child>div:first-child>div:first-child]:flex-wrap",
-    "[&>div:first-child>div:first-child>div:first-child]:items-center",
-    "[&>div:first-child>div:first-child>div:first-child]:gap-x-3",
-    "[&>div:first-child>div:first-child>div:first-child]:gap-y-2",
-    "[&>div:first-child>div:first-child>div:first-child>div:last-child]:!mt-0",
-    "[&>div:first-child>div:first-child>div:first-child>div:last-child]:flex",
-    "[&>div:first-child>div:first-child>div:first-child>div:last-child]:items-center",
-    "[&>div:first-child>div:first-child>div:first-child>div:last-child]:gap-2",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child]:flex",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child]:flex-wrap",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child]:items-center",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child]:gap-x-3",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child]:gap-y-2",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child>div:last-child]:!mt-0",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child>div:last-child]:flex",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child>div:last-child]:items-center",
+    "[&>div:first-child>div:first-child>div:first-child>div:first-child>div:last-child]:gap-2",
 ].join(" ");

@@ -141,6 +141,29 @@ describe("ModalShell", () => {
         expect(screen.getByRole("contentinfo")).toHaveClass("border-white/10", "bg-neutral-950");
     });
 
+    test("keeps the close button outside the wrapping header actions", async () => {
+        const user = userEvent.setup();
+        render(
+            <ModalShell
+                {...defaultProps}
+                headerActions={<>
+                    <button type="button">First action</button>
+                    <button type="button">Second action</button>
+                </>}
+            >
+                Content
+            </ModalShell>
+        );
+
+        const actionsGroup = screen.getByRole("button", { name: "First action" }).parentElement as HTMLElement;
+        const closeButton = screen.getByRole("button", { name: "Close modal" });
+        expect(actionsGroup).toContainElement(screen.getByRole("button", { name: "Second action" }));
+        expect(actionsGroup).not.toContainElement(closeButton);
+
+        await user.click(closeButton);
+        expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+    });
+
     test("renders the fullscreen preset", () => {
         render(<ModalShell {...defaultProps} size="fullscreen">Content</ModalShell>);
 

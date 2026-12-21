@@ -86,26 +86,27 @@ export function ModalHeader({
 }: Readonly<ModalHeaderProps>) {
     return (
         <div className={`border-b border-white/10 bg-neutral-900 px-6 py-4 ${className}`.trim()}>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="min-w-[10rem] flex-1">
-                    <div className="flex items-center gap-2">
-                        {icon}
-                        <h2 id={titleId} className="flex items-center text-[17px] font-semibold leading-6 text-neutral-50">{title}</h2>
+            {/* The close button sits outside the wrapping title/actions group so it stays visible on narrow screens. */}
+            <div className="flex items-start gap-4 md:items-center">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-[10rem] flex-1">
+                        <div className="flex items-center gap-2">
+                            {icon}
+                            <h2 id={titleId} className="flex min-w-0 items-center text-[17px] font-semibold leading-6 text-neutral-50">{title}</h2>
+                        </div>
+                        {subtitle && <div className="mt-1 text-[13px] text-neutral-400">{subtitle}</div>}
                     </div>
-                    {subtitle && <div className="mt-1 text-[13px] text-neutral-400">{subtitle}</div>}
+                    {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                    {actions}
-                    {showCloseButton && <button
-                        type="button"
-                        onClick={onClose}
-                        disabled={closeDisabled}
-                        aria-label={closeLabel}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:text-neutral-600"
-                    >
-                        <X aria-hidden="true" size={18} strokeWidth={2} />
-                    </button>}
-                </div>
+                {showCloseButton && <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={closeDisabled}
+                    aria-label={closeLabel}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light disabled:cursor-not-allowed disabled:text-neutral-600"
+                >
+                    <X aria-hidden="true" size={18} strokeWidth={2} />
+                </button>}
             </div>
             {children}
         </div>

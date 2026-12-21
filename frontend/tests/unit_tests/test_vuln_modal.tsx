@@ -2571,7 +2571,8 @@ describe('Vulnerability Modal', () => {
         expect(screen.getByTestId('vuln-modal-backdrop')).toHaveClass('!bg-gray-900/90');
         expect(screen.getByRole('dialog')).toHaveClass(
             '!border-gray-600', '!bg-gray-700',
-            '!h-[calc(100vh-6rem)]', '!max-w-[calc(100vw-6rem)]',
+            '!h-[calc(100dvh-2rem)]', '!max-w-[calc(100vw-2rem)]',
+            'md:!h-[calc(100vh-6rem)]', 'md:!max-w-[calc(100vw-6rem)]',
         );
         expect(screen.getByRole('heading', { name: vulnerability.id }).closest('.border-b')).toHaveClass('!border-gray-600');
         expect(document.getElementById('vulnerability_modal_body')?.parentElement?.parentElement).toHaveClass('!bg-gray-700');

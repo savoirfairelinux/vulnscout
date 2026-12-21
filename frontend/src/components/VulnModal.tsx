@@ -1685,7 +1685,7 @@ type PendingAiEditTransition =
     const headerActions = (
         <>
             {!readOnly && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <button
                         onClick={handleRefresh}
                         disabled={refreshing}
@@ -1702,9 +1702,9 @@ type PendingAiEditTransition =
                         {(allRefreshed || partialRefreshed)
                             ? <Check aria-hidden="true" size={16} />
                             : <RefreshCw aria-hidden="true" size={16} className={refreshing ? "animate-spin" : ""} />}
-                        {allRefreshed && <span>Updated</span>}
-                        {partialRefreshed && <span>{refreshedList.join(', ')} Updated</span>}
-                        {!allRefreshed && !partialRefreshed && <span aria-hidden="true">Refresh</span>}
+                        {allRefreshed && <span className="sr-only sm:not-sr-only">Updated</span>}
+                        {partialRefreshed && <span className="sr-only sm:not-sr-only">{refreshedList.join(', ')} Updated</span>}
+                        {!allRefreshed && !partialRefreshed && <span aria-hidden="true" className="hidden sm:inline">Refresh</span>}
                     </button>
                     {refreshError && <span className="text-[13px] text-red-300">{refreshError}</span>}
                     {refreshOmissions.length > 0 && <span className="text-[13px] text-neutral-300">{refreshOmissions.join(". ")}.</span>}
@@ -1720,7 +1720,7 @@ type PendingAiEditTransition =
                     className={vulnAgentButtonClass}
                 >
                     <Sparkles aria-hidden="true" size={16} />
-                    Agent
+                    <span className="hidden sm:inline">Agent</span>
                 </button>
             )}
             {!readOnly && (
@@ -1729,14 +1729,15 @@ type PendingAiEditTransition =
                     disabled={aiEditSaving}
                     type="button"
                     className={vulnEditButtonClass(Boolean(isEditing))}
+                    aria-label={isEditing ? "Exit editing" : "Edit"}
                     title={isEditing ? "Exit editing mode" : "Enter editing mode"}
                 >
                     <Pencil aria-hidden="true" size={16} />
-                    {isEditing ? "Exit editing" : "Edit"}
+                    <span className="hidden sm:inline">{isEditing ? "Exit editing" : "Edit"}</span>
                 </button>
             )}
             {vulnerabilities && currentIndex !== undefined && (
-                <div className="flex items-center gap-2 border-l border-white/15 pl-3">
+                <div className="flex shrink-0 items-center gap-1 sm:gap-2 sm:border-l sm:border-white/15 sm:pl-3">
                     <button onClick={() => navigateTo(currentIndex - 1)} disabled={!canNavigatePrevious} type="button" aria-label="Previous vulnerability" title="Previous vulnerability" className={vulnIconButtonClass}>
                         <ChevronLeft aria-hidden="true" size={18} />
                     </button>
@@ -1799,7 +1800,7 @@ type PendingAiEditTransition =
         <ModalShell
             key={vuln.id}
             isOpen={true}
-            title={<span className="font-mono text-[22px] font-semibold tracking-tight text-neutral-50">{vuln.id}</span>}
+            title={<span className="min-w-0 font-mono text-[22px] font-semibold tracking-tight text-neutral-50 [overflow-wrap:anywhere]">{vuln.id}</span>}
             size="fullscreen"
             titleId="vulnerability_modal_title"
             onClose={handleClose}
@@ -1813,9 +1814,9 @@ type PendingAiEditTransition =
             headerActions={headerActions}
             subtitle={headerSubtitle}
             backdropClassName="!bg-gray-900/90"
-            panelClassName={`!h-[calc(100vh-6rem)] !max-w-[calc(100vw-6rem)] ${VULN_HEADER_ROW_CLASS}`}
+            panelClassName={`!h-[calc(100dvh-2rem)] !max-w-[calc(100vw-2rem)] md:!h-[calc(100vh-6rem)] md:!max-w-[calc(100vw-6rem)] ${VULN_HEADER_ROW_CLASS}`}
             surfaceClassName="!border-gray-600 !bg-gray-700"
-            contentClassName="relative flex min-h-0 flex-1 flex-col p-0 md:p-0 lg:flex-row"
+            contentClassName="relative flex min-h-0 flex-1 flex-col !p-0 lg:flex-row"
         >
             {submittingMessage && (
                 <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -1845,7 +1846,7 @@ type PendingAiEditTransition =
 
                         <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
                             <VulnCard className="min-w-0">
-                                <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-8 gap-y-3 leading-6">
+                                <dl className="grid grid-cols-1 items-center gap-y-1 leading-6 sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-8 sm:gap-y-3 [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere] [&>dt:not(:first-child)]:mt-2 sm:[&>dt:not(:first-child)]:mt-0">
                                     <dt key="severity-label" className={vulnDetailLabelClass}>Severity</dt>
                                     <dd key="severity"><SeverityTag severity={vuln.severity.severity} variant="pill" /></dd>
                                     {vuln.epss?.score !== undefined && vuln.epss.score !== 0 && <>
@@ -2169,7 +2170,7 @@ type PendingAiEditTransition =
                                         <div
                                             key={`ai-${encodeURIComponent(rowKey)}`}
                                             data-assessment-id={row.id}
-                                            className={`${aiContentClass} p-4`}
+                                            className={`${aiContentClass} p-4 [overflow-wrap:anywhere]`}
                                         >
                                             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                                 <span className="inline-flex flex-wrap items-center gap-2 text-[14px] font-semibold text-amber-300">
@@ -2313,7 +2314,7 @@ type PendingAiEditTransition =
                                     };
 
                                     return (
-                                        <li key={rowKey} data-assessment-id={row.id} className={`relative mb-4 rounded-xl border border-white/[0.06] bg-[#232a39] p-4 last:mb-0 ${isNewlyAdded ? 'new-element-glow' : ''}`}>
+                                        <li key={rowKey} data-assessment-id={row.id} className={`relative mb-4 rounded-xl border border-white/[0.06] bg-[#232a39] p-4 [overflow-wrap:anywhere] last:mb-0 ${isNewlyAdded ? 'new-element-glow' : ''}`}>
                                             {index < nonAiRows.length - 1 && (
                                                 // Runs from this node's centre to the next one's, across the mb-4 gap.
                                                 <span aria-hidden="true" data-timeline-connector className="absolute -start-[1.125rem] top-[1.375rem] -bottom-[2.375rem] w-0.5 -translate-x-1/2 bg-cyan-700/70"></span>
