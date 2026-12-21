@@ -11,7 +11,7 @@ import { describeChange, fieldLabel, formatHistoryValue, sourceLabel } from '../
 import { ROUTES } from '../routes';
 import RefreshControls from '../components/RefreshControls';
 import RefreshHistoryExport from '../components/RefreshHistoryExport';
-import ModalShell, { ModalActions, ModalButton } from '../components/ModalShell';
+import ModalShell from '../components/ModalShell';
 import Vulnerabilities, { type Vulnerability } from '../handlers/vulnerabilities';
 import { Badge, HistoryCard, Overline, StatBlock, StatRow, TimelineItem, ToolbarToggle } from '../components/HistoryWidgets';
 import type { BadgeTone } from '../components/HistoryWidgets';
@@ -314,8 +314,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
         {runId && <ModalShell isOpen title="Refresh Result" size="fullscreen" onClose={closeResult}
             subtitle={run?.run_id === runId ? `${formatDate(run.started_at)} · ${run.sources.map(sourceLabel).join(', ')} · ${coverageStatus(run.status)}` : undefined}
             testId="refresh-result-modal-backdrop"
-            contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={<ModalActions><ModalButton onClick={closeResult}>Close</ModalButton></ModalActions>}>
+            contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0">
             {run?.run_id === runId && <nav aria-label="Refresh result sections" className={`${tabListClass} mx-6 mt-4 shrink-0`}>
                 <button type="button" className={sectionTabClass('changes')} aria-pressed={section === 'changes'} onClick={() => setSection('changes')}>
                     Changes <span className={tabCountClass(section === 'changes')}>{run.summary.total_changes.toLocaleString()}</span>
@@ -325,24 +324,24 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                 </button>
                 <button type="button" className={sectionTabClass('overview')} aria-pressed={section === 'overview'} onClick={() => setSection('overview')}>Overview</button>
             </nav>}
-            <div className={`min-h-0 flex-1 overflow-auto px-6 py-5 text-[14px] text-neutral-200 ${section === 'coverage' ? 'flex flex-col gap-4' : 'space-y-4'}`}>
-            {loading && <p role="status" className="flex items-center gap-2 text-neutral-300"><Loader2 aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading refresh results…</p>}
-            {error && <div role="alert" className="flex items-center gap-3 rounded-[10px] border border-red-500/40 bg-red-950/40 px-4 py-2.5 text-[13px] text-red-200">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-[14px] text-neutral-200">
+            {loading && <p role="status" className="flex shrink-0 items-center gap-2 text-neutral-300"><Loader2 aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading refresh results…</p>}
+            {error && <div role="alert" className="flex shrink-0 items-center gap-3 rounded-[10px] border border-red-500/40 bg-red-950/40 px-4 py-2.5 text-[13px] text-red-200">
                 <p>{error}</p>
                 {retryButton(retryResult)}
             </div>}
-            {!loading && !error && !run && <p role="status" className="text-neutral-300">Requested refresh run is unavailable in this scope. No other run has been substituted.</p>}
+            {!loading && !error && !run && <p role="status" className="shrink-0 text-neutral-300">Requested refresh run is unavailable in this scope. No other run has been substituted.</p>}
             {run?.run_id === runId && <>
             {run.status === 'running' && <p role="status" className="flex shrink-0 items-center gap-2 text-[13px] text-cyan-200"><Loader2 aria-hidden="true" size={15} className="animate-spin" />Refresh in progress. Only committed changes are shown.</p>}
             {incomplete && <p role="alert" className="shrink-0 rounded-[10px] border border-amber-500/40 bg-amber-950/30 px-4 py-2.5 text-[13px] text-amber-200">{coverageWarning(run)} Coverage gaps do not imply unchanged data or removals.{section !== 'coverage' && ' Select Coverage to see provider outcomes.'}</p>}
             {run.summary.first_enrichments > 0 && <p role="status" className="shrink-0 text-[13px] text-neutral-300">First enrichment: {run.summary.first_enrichments} values had no recorded previous value. No baseline exists for those fields. These are additions, not modifications.</p>}
             {section === 'overview' && <>
-                <StatRow>
+                <div className="shrink-0"><StatRow>
                     <StatBlock value={summary?.Targeted} label="Vulnerabilities targeted" />
                     <StatBlock value={run.summary.changed_vulnerabilities} label="Vulnerabilities changed" />
                     <StatBlock value={run.summary.total_changes} label="Field changes" />
-                </StatRow>
-                <div className={dialogTableWrapClass}>
+                </StatRow></div>
+                <div className={`min-h-0 flex-initial ${dialogTableWrapClass}`}>
                     <table aria-label="Refresh metadata" className={dialogTableClass}>
                         <thead className={dialogTheadClass}><tr><th className={dialogThClass}>Property</th><th className={dialogThClass}>Value</th></tr></thead>
                         <tbody>
@@ -353,19 +352,19 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                         </tbody>
                     </table>
                 </div>
-                <div className={dialogTableWrapClass}>
+                <div className={`min-h-0 flex-auto ${dialogTableWrapClass}`}>
                     <table aria-label="Distinct vulnerability counts" className={dialogTableClass}>
                         <thead className={dialogTheadClass}><tr><th className={dialogThClass}>Category</th><th className={dialogThClass}>Vulnerabilities</th></tr></thead>
                         <tbody>{Object.entries({ ...summary, Changed: run.summary.changed_vulnerabilities }).map(([label, count]) =>
                             <tr key={label} className={dialogRowClass}><th scope="row" className="px-4 py-2.5 font-semibold text-neutral-300">{label}</th><td className="px-4 py-2.5 tabular-nums">{count}</td></tr>)}</tbody>
                     </table>
                 </div>
-                <p className="text-[13px] text-neutral-400">Each vulnerability is counted once per category. A vulnerability may appear in several categories if providers have different outcomes.</p>
+                <p className="shrink-0 text-[13px] text-neutral-400">Each vulnerability is counted once per category. A vulnerability may appear in several categories if providers have different outcomes.</p>
             </>}
             {section === 'coverage' && <>
                 <h3 className="shrink-0 text-[15px] font-semibold text-neutral-50">Per-source coverage and gaps</h3>
                 <p className="shrink-0 text-[13px] text-neutral-400">No record means a successful lookup returned no data for that identifier. This and explicit unsupported identifiers are not coverage gaps or removals. Unverified skips and failures still leave gaps.</p>
-                <div className={`${dialogTableWrapClass} max-h-80 shrink-0`}>
+                <div className={`min-h-0 flex-initial ${dialogTableWrapClass}`}>
                     <table aria-label="Provider coverage" className={dialogTableClass}>
                         <thead className={dialogTheadClass}><tr>
                             {['Source', 'Status', 'Targeted', 'Checked', 'No record', 'Skipped', 'Failed', 'Cancelled', 'Pending'].map(label => <th key={label} scope="col" className={dialogThClass}>{label}</th>)}
@@ -410,7 +409,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                 </div>}
             </>}
             {section === 'changes' && <>
-            <div className="flex flex-wrap items-end gap-4">
+            <div className="flex shrink-0 flex-wrap items-end gap-4">
                 <label className="flex flex-col"><span className={fieldLabelClass}>Source</span><select className={`${selectClass} w-48`} value={source} onChange={event => { setSource(event.target.value); setOffset(0); }}>
                     <option value="">All sources</option>
                     {sourceNames.map(name => <option key={name} value={name}>{sourceLabel(name)}</option>)}
@@ -423,10 +422,10 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                     <option value="removal">Confirmed removals</option>
                 </select></label>
             </div>
-            {pageLoading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><Loader2 aria-hidden="true" size={15} className="animate-spin text-cyan-300" />Loading changes…</p>}
-            {pageError && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{pageError}</p>}
+            {pageLoading && <p role="status" className="flex shrink-0 items-center gap-2 text-[13px] text-neutral-300"><Loader2 aria-hidden="true" size={15} className="animate-spin text-cyan-300" />Loading changes…</p>}
+            {pageError && <p role="alert" className="shrink-0 rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{pageError}</p>}
             {page && <>
-                {page.total === 0 && <p role="status" className="text-neutral-300">{source || changeType
+                {page.total === 0 && <p role="status" className="shrink-0 text-neutral-300">{source || changeType
                     ? 'No changes match these filters.'
                     : run.status === 'complete' && run.coverage.length === 0
                         ? 'No vulnerabilities were targeted in this scope. No comparison baseline is available.'
@@ -439,8 +438,8 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                     : run.status === 'complete'
                         ? 'Refresh complete: zero changes. Checked data is unchanged.'
                         : 'No committed changes recorded yet. Coverage is incomplete. Unchanged data cannot be concluded.'}</p>}
-                <p className="text-[13px] text-neutral-400">{page.total} field changes match. A CVE may continue on the next page. Missing provider responses are never treated as removals.</p>
-                {page.changes.length > 0 && <div className={`${dialogTableWrapClass} max-h-[60vh]`}>
+                <p className="shrink-0 text-[13px] text-neutral-400">{page.total} field changes match. A CVE may continue on the next page. Missing provider responses are never treated as removals.</p>
+                {page.changes.length > 0 && <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table aria-label="Refresh changes" className={`${dialogTableClass} min-w-[72rem]`}>
                         <thead className={dialogTheadClass}><tr>
                             {['Vulnerability', 'Field', 'Source', 'Change', 'Before', 'After', 'Changed', 'Packages'].map(label => <th key={label} scope="col" className={dialogThClass}>{label}</th>)}
@@ -466,7 +465,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
                         </tr>)}</tbody>
                     </table>
                 </div>}
-                {page.total > 0 && <nav aria-label="Change pages" className="flex items-center gap-3 text-[13px] text-neutral-300">
+                {page.total > 0 && <nav aria-label="Change pages" className="flex shrink-0 items-center gap-3 text-[13px] text-neutral-300">
                     <button type="button" className={smallOutlineButtonClass} disabled={offset === 0} onClick={() => setOffset(value => Math.max(0, value - PAGE_SIZE))}>Previous changes</button>
                     <span>{offset + 1}–{Math.min(offset + PAGE_SIZE, page.total)} of {page.total} changes</span>
                     <button type="button" className={smallOutlineButtonClass} disabled={offset + PAGE_SIZE >= page.total} onClick={() => setOffset(value => value + PAGE_SIZE)}>Next changes</button>

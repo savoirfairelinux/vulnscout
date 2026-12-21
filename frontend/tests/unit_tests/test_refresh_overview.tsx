@@ -353,7 +353,8 @@ describe('Refresh overview', () => {
         const popup = screen.getByRole('dialog', { name: 'Refresh Result' });
         expect(within(popup).getByRole('status')).toHaveTextContent('Loading refresh results');
         expect(screen.queryByText('Old description')).not.toBeInTheDocument();
-        await userEvent.click(within(popup).getByRole('button', { name: 'Close' }));
+        expect(within(popup).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+        await userEvent.click(within(popup).getByRole('button', { name: 'Close modal' }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(detail.mock.calls[0][2].aborted).toBe(true);
     });
@@ -574,7 +575,7 @@ describe('Refresh overview', () => {
         show();
         const popup = await openResult();
         expect(await within(popup).findByText('New description')).toBeInTheDocument();
-        if (method === 'button') await userEvent.click(within(popup).getByRole('button', { name: 'Close' }));
+        if (method === 'button') await userEvent.click(within(popup).getByRole('button', { name: 'Close modal' }));
         else if (method === 'Escape') await userEvent.keyboard('{Escape}');
         else await userEvent.click(screen.getByTestId('refresh-result-modal-backdrop'));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
