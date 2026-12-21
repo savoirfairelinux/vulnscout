@@ -654,7 +654,7 @@ function AIContext({ scope, onAgentContextChange }: Readonly<{
                     rel="noopener noreferrer"
                     aria-label="documentation"
                     title="Open documentation"
-                    className="text-white hover:text-blue-300 transition-colors"
+                    className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                     >
                     <FontAwesomeIcon icon={faBook} size='lg' />
                 </a>

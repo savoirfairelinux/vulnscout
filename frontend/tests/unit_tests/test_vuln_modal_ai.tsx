@@ -175,7 +175,8 @@ describe('VulnModal AI actions', () => {
         expect(screen.getByRole('button', { name: /edit$/i })).toHaveTextContent('Edit');
         const aiButton = screen.getByRole('button', { name: `Open agent chat for ${vulnerability.id}` });
         expect(aiButton).toHaveTextContent('AI');
-        expect(aiButton).toHaveAttribute('aria-controls', 'agent-panel');
+        // The agent panel may not be mounted yet, so the button must not reference it.
+        expect(aiButton).not.toHaveAttribute('aria-controls');
 
         await user.click(aiButton);
         expect(chatOpenings()).toBe(1);

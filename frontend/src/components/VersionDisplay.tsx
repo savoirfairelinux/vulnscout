@@ -32,7 +32,7 @@ function VersionDisplay({ inline = false, showName = true }: Readonly<Props>) {
 
   return (
     <div className={inline
-      ? "text-[10px] font-mono font-normal leading-none text-cyan-200 select-none"
+      ? "text-[10px] font-mono font-normal leading-none text-cyan-50 select-none"
       : "fixed bottom-4 right-4 text-xs text-gray-400 dark:text-gray-500 font-mono select-none pointer-events-none z-10"
     }>
       {showName ? `VulnScout ${version}` : version}

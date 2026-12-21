@@ -702,11 +702,28 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
     }
   }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Moving between Settings pages puts focus on the new page's heading, once it has loaded,
+  // so the next Tab continues in that page instead of the sidebar.
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const focusedPathRef = useRef(location.pathname);
+  const headingFocusPendingRef = useRef(false);
+  useEffect(() => {
+    if (focusedPathRef.current !== location.pathname) {
+      focusedPathRef.current = location.pathname;
+      const active = document.activeElement;
+      headingFocusPendingRef.current = !(active instanceof Element && active.closest('[role="dialog"], [data-modal-companion]'));
+    }
+    if (headingFocusPendingRef.current && pageHeadingRef.current) {
+      headingFocusPendingRef.current = false;
+      pageHeadingRef.current.focus({ preventScroll: true });
+    }
+  });
+
   // ---- Styles ----
   const inputClass =
-    "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:outline-none focus:border-cyan-400";
+    "w-full rounded px-2 py-1.5 text-sm bg-slate-900/60 border border-slate-600 text-white focus:border-cyan-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
   const btnPrimary =
-    "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
+    "px-4 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150";
   // ---- Card styles: gradient header + slate body with ring & shadow ----
   const cardHeader =
     "bg-gradient-to-r from-slate-700 to-slate-800 px-4 py-2.5 flex items-center gap-2 rounded-t-lg border-b border-slate-600/60";
@@ -754,11 +771,11 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
   return (
     <div className="w-full">
       <div className="grid items-start gap-6 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
-        <aside className="overflow-hidden rounded-lg border border-slate-700 bg-slate-800 shadow-lg shadow-black/20 xl:sticky xl:top-4">
+        <div className="overflow-hidden rounded-lg border border-slate-700 bg-slate-800 shadow-lg shadow-black/20 xl:sticky xl:top-4">
           <div className="flex items-center justify-between border-b border-slate-700 px-4 py-3">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Settings</span>
           </div>
-          <nav aria-label="Settings navigation" className="p-2">
+          <nav aria-label="Settings" className="p-2">
             <button
               type="button"
               onClick={() => navigate(ROUTES.settings)}
@@ -789,7 +806,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
 
             <div className="my-3 border-t border-slate-700" />
             <div className="flex items-center justify-between px-3 pb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Projects</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Projects</span>
             </div>
 
             <div className="space-y-1">
@@ -900,7 +917,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                           inputAriaLabel="New variant name"
                           submitAriaLabel="Create variant"
                           placeholder="New variant name"
-                          buttonClassName="mt-1 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-1.5 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                          buttonClassName="mt-1 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-1.5 text-left text-xs italic text-slate-400 transition-colors hover:border-sky-500 hover:text-sky-400"
                           className="mt-1"
                         >
                           <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
@@ -918,7 +935,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 inputAriaLabel="New project name"
                 submitAriaLabel="Create project"
                 placeholder="New project name"
-                buttonClassName="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-2 text-left text-xs italic text-slate-500 transition-colors hover:border-sky-500 hover:text-sky-400"
+                buttonClassName="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-slate-600 px-3 py-2 text-left text-xs italic text-slate-400 transition-colors hover:border-sky-500 hover:text-sky-400"
                 className="mt-2"
               >
                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" aria-hidden="true" />
@@ -926,9 +943,9 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               </InlineAddInput>
             </div>
           </nav>
-        </aside>
+        </div>
 
-        <main className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-6">
           {flash && (
             <MessageBanner
               type="success"
@@ -946,8 +963,8 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
             </div>
           ) : (
           <>
-          <header className="border-b border-slate-700 pb-4">
-            <p className="text-xs font-medium text-slate-500">
+          <div className="border-b border-slate-700 pb-4">
+            <p className="text-xs font-medium text-slate-400">
               {crumbs.map((crumb, index) => (
                 <span key={index}>
                   {index > 0 && " / "}
@@ -964,7 +981,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 </span>
               ))}
             </p>
-            <h1 className="mt-1 flex items-center gap-3 text-2xl font-bold text-white">
+            <h1 ref={pageHeadingRef} tabIndex={-1} className="mt-1 flex items-center gap-3 text-2xl font-bold text-white focus:outline-none">
               {pageTitle}
               {pageTag && (
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pageTag.className}`}>
@@ -972,7 +989,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
                 </span>
               )}
             </h1>
-          </header>
+          </div>
 
         {/* ======== General Settings tab ======== */}
         {route.kind === "general" && (
@@ -1096,7 +1113,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         </div>
 
         {/* ======== NVD API Key ======== */}
-        <section aria-labelledby="settings-heading-nvd">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFolderOpen} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-nvd" className="text-xl font-bold text-white">NVD API Key</h2>
@@ -1189,7 +1206,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         <NativePackageSettings />
 
         {/* ======== Grype Scanner ======== */}
-        <section aria-labelledby="settings-heading-grype">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faBug} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-grype" className="text-xl font-bold text-white">Grype Scanner</h2>
@@ -1257,7 +1274,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
           </div>
         </section>
 
-        <section aria-labelledby="settings-heading-outdated-data" aria-busy={maintenanceBusy}>
+        <section aria-busy={maintenanceBusy}>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
             <h2 id="settings-heading-outdated-data" className="text-xl font-bold text-white">Data Maintenance</h2>
@@ -1275,13 +1292,13 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={openDeleteOutdatedDataConfirmation} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              <button type="button" onClick={openDeleteOutdatedDataConfirmation} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                 <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze outdated data
               </button>
-              <button type="button" onClick={() => openAdditionalCleanupConfirmation("empty-scans")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              <button type="button" onClick={() => openAdditionalCleanupConfirmation("empty-scans")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                 <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze empty scans
               </button>
-              <button type="button" onClick={() => openAdditionalCleanupConfirmation("orphaned-vulnerabilities")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-900 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              <button type="button" onClick={() => openAdditionalCleanupConfirmation("orphaned-vulnerabilities")} disabled={maintenanceBusy} className="px-4 py-2 rounded-lg bg-red-800 hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 text-white text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                 <FontAwesomeIcon icon={faTrash} className="mr-1" aria-hidden="true" /> Analyze orphaned CVEs
               </button>
             </div>
@@ -1295,7 +1312,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "project" && contextProject && (
         <>
         {/* ======== Variants overview ======== */}
-        <section aria-labelledby="settings-heading-project-variants">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFolder} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-project-variants" className="text-xl font-bold text-white">Variants</h2>
@@ -1360,7 +1377,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         </section>
 
         {/* ======== Danger Zone ======== */}
-        <section aria-labelledby="settings-heading-project-delete">
+        <section>
           <div className={dangerCardHeader}>
             <FontAwesomeIcon icon={faTrash} className="text-red-400" aria-hidden="true" />
             <h2 id="settings-heading-project-delete" className="text-xl font-bold text-red-300">Danger Zone</h2>
@@ -1408,7 +1425,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         {route.kind === "variant" && contextVariant && (
         <>
         {/* ======== Import SBOM ======== */}
-        <section aria-labelledby="settings-heading-import">
+        <section>
           <div className={cardHeader}>
             <FontAwesomeIcon icon={faFileImport} className="text-cyan-400" aria-hidden="true" />
             <h2 id="settings-heading-import" className="text-xl font-bold text-white">Import SBOM</h2>
@@ -1490,7 +1507,7 @@ function Settings({ onDataChanged, onLoadingMessage, projectId, onAgentContextCh
         )}
         </>
         )}
-        </main>
+        </div>
       </div>
 
 

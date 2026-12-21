@@ -48,7 +48,7 @@ function show(initial = '/refresh', props: { projectId?: string; variantId?: str
 }
 
 async function openResult() {
-    await userEvent.click(await screen.findByRole('button', { name: 'View Refresh Result' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^View Refresh Result/ }));
     return screen.findByRole('dialog', { name: 'Refresh Result' });
 }
 
@@ -72,7 +72,7 @@ describe('Refresh overview', () => {
 
     test('opens persisted metadata, coverage and before/after tables in the Scan-style result popup', async () => {
         show();
-        await screen.findByRole('button', { name: 'View Refresh Result' });
+        await screen.findByRole('button', { name: /^View Refresh Result/ });
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(screen.queryByText('Old description')).not.toBeInTheDocument();
         expect(detail).not.toHaveBeenCalled();
@@ -89,9 +89,12 @@ describe('Refresh overview', () => {
         expect(historyExport).toHaveClass('bg-green-700', 'hover:bg-green-600', 'border-green-500');
         expect(historyExport.parentElement).toHaveClass('ml-auto', 'flex', 'items-center', 'gap-2');
         const entries = screen.getByRole('list', { name: 'Refresh runs' });
-        const entry = within(entries).getByRole('article');
+        const entry = within(entries).getByRole('listitem');
+        // Each run is a list item headed by its start time and sources, with a uniquely named result button.
+        expect(within(entry).getByRole('heading', { level: 2 })).toHaveTextContent(/NVD, EPSS$/);
+        expect(within(entries).queryByRole('article')).not.toBeInTheDocument();
         expect(within(entry).queryByText('Vulnerability Data Refresh')).not.toBeInTheDocument();
-        expect(within(entry).getByRole('button', { name: 'View Refresh Result' })).toHaveAttribute('aria-pressed', 'false');
+        expect(within(entry).getByRole('button', { name: /^View Refresh Result for .* · NVD, EPSS$/ })).not.toHaveAttribute('aria-pressed');
         expect(entry).toHaveTextContent('NVD');
         expect(entry).toHaveTextContent('EPSS');
         expect(entry).toHaveTextContent('complete');
@@ -103,7 +106,6 @@ describe('Refresh overview', () => {
         expect(list).toHaveBeenCalledWith(expect.objectContaining({ project_id: 'project-a', variant_id: 'variant-a' }), expect.any(AbortSignal));
         const popup = await openResult();
         expect(popup).toHaveAttribute('aria-modal', 'true');
-        expect(within(entry).getByRole('button', { name: 'View Refresh Result' })).toHaveAttribute('aria-pressed', 'true');
         const changes = await within(popup).findByRole('table', { name: 'Refresh changes' });
         for (const column of ['Vulnerability', 'Field', 'Source', 'Change', 'Before', 'After', 'Changed', 'Packages']) {
             expect(within(changes).getByRole('columnheader', { name: column })).toBeInTheDocument();
@@ -131,7 +133,7 @@ describe('Refresh overview', () => {
             total: 2, limit: 20, offset: 0 });
         list.mockResolvedValueOnce({ runs: [run], total: 1, limit: 20, offset: 0 });
         show();
-        const entry = (await screen.findByText('Individual refresh')).closest('article')!;
+        const entry = (await screen.findByText('Individual refresh')).closest('li')!;
         expect(entry).toHaveTextContent('Individual refresh');
         expect(entry).toHaveTextContent('ENISA EUVD / EU KEV');
         expect(entry).toHaveTextContent('1 vulnerabilities refreshed');
@@ -142,7 +144,7 @@ describe('Refresh overview', () => {
             hide_individual: true, offset: 0, project_id: 'project-a', variant_id: 'variant-a',
         }), expect.any(AbortSignal)));
         await waitFor(() => expect(screen.queryByText('Loading refresh runs…')).not.toBeInTheDocument());
-        const entries = within(screen.getByRole('list', { name: 'Refresh runs' })).getAllByRole('article');
+        const entries = within(screen.getByRole('list', { name: 'Refresh runs' })).getAllByRole('listitem');
         expect(entries).toHaveLength(1);
         expect(entries[0]).toHaveTextContent('Full refresh');
         expect(screen.queryByText('Individual refresh')).not.toBeInTheDocument();
@@ -400,8 +402,8 @@ describe('Refresh overview', () => {
         detail.mockImplementation(async (id: string) => id === older.run_id ? older : run);
         show();
         const entries = await screen.findByRole('list', { name: 'Refresh runs' });
-        const olderCard = within(entries).getByRole('article', { name: /EUVD/ });
-        await userEvent.click(within(olderCard).getByRole('button', { name: 'View Refresh Result' }));
+        const olderCard = within(entries).getByRole('heading', { name: /EUVD/ }).closest('li')!;
+        await userEvent.click(within(olderCard).getByRole('button', { name: /^View Refresh Result/ }));
         await waitFor(() => expect(detail).toHaveBeenCalledWith('older-internal-id',
             { project_id: 'project-a', variant_id: 'variant-a' }, expect.any(AbortSignal)));
         expect(await screen.findByRole('dialog', { name: 'Refresh Result' })).toBeInTheDocument();
@@ -424,7 +426,7 @@ describe('Refresh overview', () => {
     ] as const)('timeline cards make %s coverage explicit without opening details', async (status, message) => {
         list.mockResolvedValue({ runs: [{ ...run, status, source_status: { nvd: 'incomplete', epss: 'complete' } }], total: 1, limit: 20, offset: 0 });
         show();
-        const card = await screen.findByRole('article');
+        const card = await screen.findByRole('listitem');
         expect(within(card).getByText(message)).toBeInTheDocument();
     });
 
@@ -568,7 +570,7 @@ describe('Refresh overview', () => {
         else await userEvent.click(screen.getByTestId('refresh-result-modal-backdrop'));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(screen.queryByText('New description')).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'View Refresh Result' })).toHaveFocus();
+        expect(screen.getByRole('button', { name: /^View Refresh Result/ })).toHaveFocus();
         await openResult();
         expect(await screen.findByText('New description')).toBeInTheDocument();
     });

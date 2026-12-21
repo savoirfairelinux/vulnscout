@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Loading from "./pages/Loading";
 import Explorer from "./pages/Explorer";
 
@@ -10,6 +10,9 @@ import Explorer from "./pages/Explorer";
  */
 function App() {
   const [loading, setLoading] = useState(true);
+  // The loading screen stays until the app's first data load finishes, so startup is one loading
+  // state followed by one ready state.
+  const [ready, setReady] = useState(false);
   const [loadingText, setLoadingText] = useState({
     topline: 'Vulnerability analysis is running...',
     details: 'Starting...'
@@ -26,6 +29,7 @@ function App() {
       .then(data => {
         if (data?.status === 'done') {
           setLoading(false);
+          setLoadingText(text => ({ ...text, details: 'Loading data...' }));
           return;
         }
         setLoadingText({
@@ -46,18 +50,32 @@ function App() {
     return () => clearInterval(interval);
   }, [loading]);
 
+  // Until ready, the app loads underneath the loading screen, out of reach of screen readers and the keyboard.
+  // Set during commit, so it is never exposed before the attribute applies.
+  const appRef = useCallback((element: HTMLDivElement | null) => element?.toggleAttribute('inert', !ready), [ready]);
+
+  // Hand focus to the revealed app: an open dialog (such as the setup popup) or the main content.
+  useEffect(() => {
+    if (!ready) return;
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+    (dialog ?? document.getElementById('main-content'))?.focus();
+  }, [ready]);
+
   return (
     <div className="dark">
-      {
-        loading ? (
+      {!ready && (
+        <div className="fixed inset-0 z-[200] overflow-auto">
           <Loading
             topline={loadingText.topline}
             details={loadingText.details}
           />
-        ) : (
-          <Explorer />
-        )
-      }
+        </div>
+      )}
+      {!loading && (
+        <div ref={appRef}>
+          <Explorer onReady={() => setReady(true)} />
+        </div>
+      )}
     </div>
   );
 }

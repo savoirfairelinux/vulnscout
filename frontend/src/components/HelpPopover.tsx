@@ -51,7 +51,7 @@ export default function HelpPopover({
                 aria-controls={open ? panelId : undefined}
                 aria-describedby={open && role === "tooltip" ? panelId : undefined}
                 title={title ?? ariaLabel}
-                className={`text-neutral-300 transition-colors hover:text-white ${buttonClassName}`.trim()}
+                className={`inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-neutral-300 transition-colors hover:text-white ${buttonClassName}`.trim()}
                 onClick={() => setOpen(!open)}
             >
                 <FontAwesomeIcon icon={faCircleQuestion} aria-hidden="true" />

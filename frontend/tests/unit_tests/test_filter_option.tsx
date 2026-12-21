@@ -149,3 +149,23 @@ describe('FilterOption select all', () => {
         expect(setShowCustom).toHaveBeenCalledWith(false);
     });
 });
+
+describe('FilterOption disclosure', () => {
+    test('exposes its expanded state and closes on Escape back to the button', async () => {
+        const user = userEvent.setup();
+        render(<Harness options={OPTIONS} />);
+        const button = screen.getByRole('button', { name: 'Packages' });
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+
+        await user.click(button);
+        expect(button).toHaveAttribute('aria-expanded', 'true');
+        const panel = document.getElementById(button.getAttribute('aria-controls') as string);
+        expect(panel).toContainElement(screen.getByRole('checkbox', { name: 'zlib@1.3' }));
+
+        await user.tab();
+        expect(panel).toContainElement(document.activeElement as HTMLElement);
+        await user.keyboard('{Escape}');
+        expect(button).toHaveAttribute('aria-expanded', 'false');
+        expect(button).toHaveFocus();
+    });
+});

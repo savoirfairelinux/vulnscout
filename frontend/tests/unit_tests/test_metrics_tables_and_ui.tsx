@@ -38,9 +38,9 @@ jest.mock('chart.js', () => {
 });
 
 jest.mock('react-chartjs-2', () => ({
-    Pie:  () => <div data-testid="pie-chart" />,
-    Line: () => <div data-testid="line-chart" />,
-    Bar:  () => <div data-testid="bar-chart" />,
+    Pie:  (props: any) => <div role="img" aria-label={props['aria-label']} data-testid="pie-chart" />,
+    Line: (props: any) => <div role="img" aria-label={props['aria-label']} data-testid="line-chart" />,
+    Bar:  (props: any) => <div role="img" aria-label={props['aria-label']} data-testid="bar-chart" />,
 }));
 
 jest.mock('../../src/components/TableGeneric', () => ({
@@ -196,6 +196,28 @@ describe('Metrics — sections and UI', () => {
         await waitForRender();
         expect(screen.getByText('Most critical unfixed vulnerabilities')).toBeInTheDocument();
         expect(screen.getByText('Most vulnerable packages')).toBeInTheDocument();
+    });
+
+    test('outlines the dashboard with one h1, an h2 per card and named charts', async () => {
+        render(<Metrics {...DEFAULT_PROPS} />);
+        await waitForRender();
+
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Dashboard');
+        expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
+            'Vulnerabilities by Severity',
+            'Vulnerabilities by Status',
+            'Assessment trend for current findings',
+            'Vulnerabilities by Database',
+            'Most critical unfixed vulnerabilities',
+            'Most vulnerable packages',
+        ]);
+        const [severity, status] = screen.getAllByTestId('pie-chart');
+        expect(severity).toHaveAccessibleName(/^Unknown: \d+, Low: \d+, Medium: \d+, High: \d+, Critical: \d+$/);
+        expect(status).toHaveAccessibleName(/^Not affected: \d+, Fixed: \d+, Pending Assessment: \d+, Exploitable: \d+$/);
+        expect(screen.getByTestId('line-chart')).toHaveAccessibleName(/^\S.*: \d+(, .+: \d+)*$/);
+        expect(screen.getByTestId('bar-chart')).toHaveAccessibleName(/: \d+|^No data$/);
+        expect(screen.getByRole('button', { name: 'See all vulnerabilities' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'See all packages' })).toBeInTheDocument();
     });
 
     // -----------------------------------------------------------------------

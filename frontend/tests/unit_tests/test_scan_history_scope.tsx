@@ -702,6 +702,17 @@ describe('ScanHistory selected variant scope', () => {
             } as Scan,
         ];
 
+        test('scan cards are headed by their date and type without skipping levels', async () => {
+            mockList.mockResolvedValue(history());
+            render(<ScanHistory projectId="project" variantIds={['v1']} />);
+
+            expect(await screen.findByRole('heading', {level: 2, name: /Scan run · 2 scanners/})).toBeInTheDocument();
+            const levels = screen.getAllByRole('heading').map(heading => Number(heading.tagName.slice(1)));
+            expect(levels[0]).toBe(1);
+            levels.slice(1).forEach((level, index) => expect(level).toBeLessThanOrEqual(levels[index] + 1));
+            expect(screen.getAllByRole('heading', {level: 3, name: 'Current result'}).length).toBeGreaterThan(1);
+        });
+
         test('opens one source-attributed diff for a grouped run', async () => {
             mockList.mockResolvedValue(history());
             const assessmentFor = (assessmentId: string, packageId: string, packageName: string) => ({

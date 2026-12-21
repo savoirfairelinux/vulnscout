@@ -88,7 +88,7 @@ test('details expose paths, hashes, source documents, and build evidence with fi
     expect(screen.getByText('No recorded files match these filters.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(screen.getByRole('button', { name: /Inspect lib\/listed.c/ })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Close modal' }));
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(close).toHaveBeenCalled();
     expect(load).toHaveBeenCalledWith(pkg.id, 'variant', undefined, undefined, undefined, undefined);
 });
@@ -210,7 +210,7 @@ test('SBOM recorded counts explain the inventory and open details with older col
     expect(button.closest('td')).toHaveClass('p-0');
     expect(button).toHaveClass('h-full', 'w-full', 'p-4');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Recorded files helper' }));
+    await user.click(screen.getByRole('button', { name: 'Recorded files help' }));
     expect(screen.getByRole('tooltip')).toHaveTextContent(
         'File records associated with this component in the imported SBOMs. '
         + 'May include source code, patches, licenses, configuration files, and SPDX 2 binaries/outputs; '
@@ -302,5 +302,5 @@ test.each([true, false])('renaming saved columns preserves file column visibilit
     await waitFor(() => expect(JSON.parse(localStorage.getItem(`${key}.visibleColumns`)!)).toEqual(
         visible ? ['Name', 'Recorded Files'] : ['Name'],
     ));
-    expect(screen.queryByRole('button', { name: 'Recorded files helper' }) !== null).toBe(visible);
+    expect(screen.queryByRole('button', { name: 'Recorded files help' }) !== null).toBe(visible);
 });

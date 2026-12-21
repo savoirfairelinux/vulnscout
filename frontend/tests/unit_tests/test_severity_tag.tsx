@@ -11,8 +11,16 @@ describe('SeverityTag component', () => {
      render(<SeverityTag severity="critical" className="extra-class" />);
      const el = screen.getByText(/critical/i);
      expect(el).toBeInTheDocument();
-     expect(el.className).toMatch(/\bbg-red-500\b/);
+     expect(el.className).toMatch(/\bbg-red-700\b/);
+     expect(el.className).toMatch(/\btext-white\b/);
      expect(el.className).toMatch(/\bextra-class\b/);
+  });
+
+  test('uses dark text on light badges so every severity keeps readable contrast', () => {
+     render(<><SeverityTag severity="medium" /><SeverityTag severity="low" /><SeverityTag severity="none" /></>);
+     for (const label of ['medium', 'low', 'none']) {
+        expect(screen.getByText(label).className).toMatch(/\btext-neutral-900\b/);
+     }
   });
 
   test('falls back to gray when severity unknown', () => {

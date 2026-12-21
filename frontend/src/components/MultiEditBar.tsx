@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useId, useRef } from "react";
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark, faPenToSquare, faClock } from '@fortawesome/free-solid-svg-icons';
 import type { Vulnerability } from "../handlers/vulnerabilities";
@@ -10,6 +10,7 @@ import { asAssessment, Assessment } from "../handlers/assessments";
 import { patchEffort } from "../handlers/vulnerabilities";
 import Variants from '../handlers/variant';
 import BulkAssessmentAction from './BulkAssessmentAction';
+import { announce } from '../helpers/announce';
 
 type Props = {
     vulnerabilities: Vulnerability[];
@@ -32,6 +33,27 @@ type Props = {
 function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssessment, patchVuln, triggerBanner, hideBanner, projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation} : Readonly<Props>) {
 
     const [panelOpened, setPanelOpened] = useState<number>(0)
+    const panelIds = useId()
+    const statusPanelRef = useRef<HTMLDivElement>(null)
+    const timePanelRef = useRef<HTMLDivElement>(null)
+    const openedByUser = useRef(false)
+
+    // Move focus into a panel when the user opens it.
+    useEffect(() => {
+        if (!openedByUser.current) return
+        openedByUser.current = false
+        const panel = panelOpened === 1 ? statusPanelRef.current : panelOpened === 2 ? timePanelRef.current : null
+        panel?.querySelector<HTMLElement>('select, input, textarea, button')?.focus()
+    }, [panelOpened])
+
+    // Announce selection changes; the count badge alone is not read when it updates.
+    const selectionCount = selectedVulns.length
+    const previousSelectionCount = useRef(selectionCount)
+    useEffect(() => {
+        if (previousSelectionCount.current === selectionCount) return
+        previousSelectionCount.current = selectionCount
+        announce(`${selectionCount} ${selectionCount === 1 ? 'vulnerability' : 'vulnerabilities'} selected`)
+    }, [selectionCount])
     const [isLoading, setIsLoading] = useState<boolean>(false)
     const [affectedVariantNames, setAffectedVariantNames] = useState<string[]>([])
     const [isAllVariantsMode, setIsAllVariantsMode] = useState<boolean>(false)
@@ -251,13 +273,14 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
 
                 {/* Selection summary */}
                 <div className="flex items-center gap-2 pr-3 mr-1 border-r border-white/15">
-                    <span className={[
+                    <span className="sr-only">{selectionCount} {selectionCount === 1 ? 'vulnerability' : 'vulnerabilities'} selected</span>
+                    <span aria-hidden="true" className={[
                         "inline-flex items-center justify-center min-w-[1.75rem] h-7 px-2 rounded-full text-sm font-bold transition-colors",
                         hasSelection ? "bg-cyan-400 text-cyan-950" : "bg-white/15 text-white/70"
                     ].join(' ')} data-testid="selected-vulns-count">
                         {selectedVulns.length}
                     </span>
-                    <span className="text-sm font-medium text-cyan-50 whitespace-nowrap">
+                    <span aria-hidden="true" className="text-sm font-medium text-cyan-50 whitespace-nowrap">
                         Selected vulnerabilities
                     </span>
                 </div>
@@ -293,8 +316,10 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
                             : "border-white/20 text-cyan-50 bg-white/10 hover:bg-white/20 hover:border-white/35 disabled:hover:bg-white/10"
                     ].join(' ')}
                     disabled={!hasSelection}
-                    aria-pressed={panelOpened === 1}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 1 ? 0 : 1); }}
+                    type="button"
+                    aria-expanded={panelOpened === 1}
+                    aria-controls={`${panelIds}-status`}
+                    onClick={() => { hideBanner(); openedByUser.current = panelOpened !== 1; setPanelOpened(panelOpened == 1 ? 0 : 1); }}
                 >
                     <FontAwesomeIcon icon={faPenToSquare} />
                     Change status
@@ -309,8 +334,10 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
                             : "border-white/20 text-cyan-50 bg-white/10 hover:bg-white/20 hover:border-white/35 disabled:hover:bg-white/10"
                     ].join(' ')}
                     disabled={!hasSelection}
-                    aria-pressed={panelOpened === 2}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 2 ? 0 : 2); }}
+                    type="button"
+                    aria-expanded={panelOpened === 2}
+                    aria-controls={`${panelIds}-time`}
+                    onClick={() => { hideBanner(); openedByUser.current = panelOpened !== 2; setPanelOpened(panelOpened == 2 ? 0 : 2); }}
                 >
                     <FontAwesomeIcon icon={faClock} />
                     Change time estimate
@@ -322,7 +349,7 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
                 <div className={[
                     'absolute left-0 top-0 mt-1 z-50 w-full max-w-4xl rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-3',
                     panelOpened == 1 ? 'block' : 'hidden'
-                ].join(' ')} data-testid="multi-edit-status-panel">
+                ].join(' ')} id={`${panelIds}-status`} ref={statusPanelRef} data-testid="multi-edit-status-panel">
                     <StatusEditor
                         onAddAssessment={(data) => addAssessment(data)}
                         progressBar={undefined}
@@ -355,7 +382,7 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
                 <div className={[
                     'absolute left-0 top-0 mt-1 z-50 w-full max-w-4xl rounded-lg border border-sky-700/60 bg-neutral-900 shadow-xl p-3',
                     panelOpened == 2 ? 'block' : 'hidden'
-                ].join(' ')} data-testid="multi-edit-time-panel">
+                ].join(' ')} id={`${panelIds}-time`} ref={timePanelRef} data-testid="multi-edit-time-panel">
                     <TimeEstimateEditor
                         onSaveTimeEstimation={(data) => saveTimeEstimation(data)}
                         progressBar={undefined}

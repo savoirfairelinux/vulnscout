@@ -78,18 +78,18 @@ export default function CustomExportContentManager() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4" aria-labelledby="custom-reports-heading">
+            <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                 <h3 id="custom-reports-heading" className="flex items-center gap-2 text-sm font-semibold text-white"><FontAwesomeIcon icon={faFileLines} className="text-cyan-400" />Custom reports ({customReports.length})</h3>
                 <ul className="mt-3 max-h-44 space-y-2 overflow-y-auto text-sm text-zinc-300">
                     {customReports.map(report => <li key={report.id} className="rounded border border-slate-700 bg-neutral-800 px-3 py-2">{report.id}</li>)}
-                    {customReports.length === 0 && <li className="italic text-zinc-500">No custom reports installed.</li>}
+                    {customReports.length === 0 && <li className="italic text-zinc-400">No custom reports installed.</li>}
                 </ul>
             </section>
-            <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4" aria-labelledby="custom-assets-heading">
+            <section className="rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                 <h3 id="custom-assets-heading" className="flex items-center gap-2 text-sm font-semibold text-white"><FontAwesomeIcon icon={faImage} className="text-cyan-400" />Custom assets ({assets.length})</h3>
                 <ul className="mt-3 max-h-44 space-y-2 overflow-y-auto text-sm text-zinc-300">
                     {assets.map(asset => <li key={asset.id} className="rounded border border-slate-700 bg-neutral-800 px-3 py-2">{asset.id}</li>)}
-                    {assets.length === 0 && <li className="italic text-zinc-500">No custom assets installed.</li>}
+                    {assets.length === 0 && <li className="italic text-zinc-400">No custom assets installed.</li>}
                 </ul>
             </section>
         </div>

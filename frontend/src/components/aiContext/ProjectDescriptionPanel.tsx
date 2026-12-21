@@ -14,7 +14,7 @@ type Props = {
 
 function ProjectDescriptionPanel({ projectName, value, onChange, onSave, saving, dirty, error }: Readonly<Props>) {
     return (
-        <section aria-labelledby="ai-project-heading" className={`${PANEL} space-y-3`}>
+        <div className={`${PANEL} space-y-3`}>
             <div className="flex flex-wrap items-center gap-3">
                 <h2 id="ai-project-heading" className="text-xl font-bold text-white">{projectName}</h2>
                 <span className={BADGE_PROJECT}>Project</span>
@@ -41,7 +41,7 @@ function ProjectDescriptionPanel({ projectName, value, onChange, onSave, saving,
                 />
                 {error && <p id="ai-project-description-error" className={`${ERROR} mt-1`}>{error}</p>}
             </div>
-        </section>
+        </div>
     );
 }
 

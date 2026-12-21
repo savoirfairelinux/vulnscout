@@ -129,6 +129,14 @@ describe('Packages Table', () => {
         return getDOMRect(500, 500)
     }
 
+    test('has a page heading and names each row action after its package', async () => {
+        render(<TablePackages packages={packages} />);
+
+        expect(screen.getByRole('heading', { level: 1, name: 'SBOM' })).toBeTruthy();
+        expect(screen.getByRole('table', { name: 'Packages' })).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Show vulnerabilities for aaabbbccc 1.0.0' })).toBeTruthy();
+    });
+
     test('shows scoped built and workspace badges while ordinary packages remain unlabelled', async () => {
         render(<TablePackages packages={[
             { ...packages[0], component_types: ['built'] },
@@ -255,7 +263,7 @@ describe('Packages Table', () => {
         await user.click(revisionText);
         expect(copy).not.toHaveBeenCalled();
         expect(screen.queryByText('Copied')).toBeNull();
-        await user.click(row.getByRole('button', { name: 'Show Vulnerabilities' }));
+        await user.click(row.getByRole('button', { name: /^Show vulnerabilities for / }));
         expect(showVulns).toHaveBeenCalledWith(pkg.id, undefined, undefined);
         copy.mockRestore();
     });
@@ -686,7 +694,7 @@ describe('Packages Table', () => {
                 'Name', 'Release version', 'Source revision', 'Recorded Files', 'Dependency', 'Vulnerabilities',
             ]);
 
-            const dependencyButton = await screen.findByRole('button', { name: 'Explore dependencies for aaabbbccc' });
+            const dependencyButton = await screen.findByRole('button', { name: 'Explore dependencies for aaabbbccc: 1 dependency, required by 0 packages' });
             expect(dependencyButton.getAttribute('type')).toBe('button');
             expect(dependencyButton.textContent).toContain('Explore');
             expect(dependencyButton.textContent).toContain('Deps: 1 / Req by: 0');
@@ -698,8 +706,9 @@ describe('Packages Table', () => {
             }
             expect(dependencyButton.parentElement?.tagName).toBe('TD');
             expect(dependencyButton.parentElement?.className).not.toContain('p-4');
-            expect(screen.queryByRole('button', { name: 'Explore dependencies for dddeeefff' })).toBeNull();
+            expect(screen.queryByRole('button', { name: /^Explore dependencies for dddeeefff/ })).toBeNull();
             expect(screen.getByText('Deps: 0 / Req by: 0').closest('button')).toBeNull();
+            expect(screen.getByText('0 dependencies, required by 0 packages')).toBeTruthy();
 
             const user = userEvent.setup();
             dependencyButton.focus();
@@ -709,7 +718,7 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: 'Package dependencies' })).toBeTruthy();
             expect(await within(await screen.findByRole('complementary', { name: 'Package inspector' }))
                 .findByRole('heading', { name: packages[0].id })).toBeTruthy();
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             expect(screen.queryByRole('dialog')).toBeNull();
             expectScopedDependencyRequests(fetch);
         } finally {
@@ -722,7 +731,7 @@ describe('Packages Table', () => {
         try {
             renderDependencyTable(2);
             const user = userEvent.setup();
-            const reverseButton = await screen.findByRole('button', { name: 'Explore dependencies for xxxyyyzzz' });
+            const reverseButton = await screen.findByRole('button', { name: 'Explore dependencies for xxxyyyzzz: 0 dependencies, required by 1 package' });
             expect(reverseButton.textContent).toContain('Deps: 0 / Req by: 1');
             for (const key of ['{Enter}', ' ']) {
                 reverseButton.focus();
@@ -733,7 +742,7 @@ describe('Packages Table', () => {
                 expect(await within(await screen.findByRole('complementary', { name: 'Package inspector' }))
                     .findByRole('heading', { name: packages[1].id })).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expectScopedDependencyRequests(fetch);
         } finally {
@@ -806,13 +815,13 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: `Compiler flags and defines: ${packages[0].id}` })).toBeTruthy();
             expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
             expect(detailRequests()).toHaveLength(1);
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             for (const key of ['{Enter}', ' ']) {
                 compilerButton.focus();
                 await user.keyboard(key);
                 expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expect(detailRequests()).toHaveLength(3);
             expect(JSON.parse(window.localStorage.getItem(key)!)).toContain('Compiler Flags');
@@ -923,13 +932,13 @@ describe('Packages Table', () => {
             expect(await screen.findByRole('dialog', { name: `Compiler flags and defines: ${packages[0].id}` })).toBeTruthy();
             expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
             expect(detailRequests()).toHaveLength(1);
-            await user.click(screen.getByRole('button', { name: 'Close modal' }));
+            await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             for (const key of ['{Enter}', ' ']) {
                 compilerButton.focus();
                 await user.keyboard(key);
                 expect(await screen.findByText('-DDEFINE_ONLY=1')).toBeTruthy();
                 expect(screen.getAllByRole('dialog')).toHaveLength(1);
-                await user.click(screen.getByRole('button', { name: 'Close modal' }));
+                await user.click(screen.getByRole('button', { name: 'Close dialog' }));
             }
             expect(detailRequests()).toHaveLength(3);
             expect(JSON.parse(window.localStorage.getItem(key)!)).toContain('Compiler Flags');
@@ -1128,18 +1137,18 @@ describe('Packages Table', () => {
         expect(cpeId2).toBeTruthy();
     });
 
-    test('shortcut helper icon is visible', async () => {
+    test('Keyboard shortcuts help icon is visible', async () => {
         render(<TablePackages packages={packages} />);
 
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         expect(helperBtn).toBeTruthy();
     });
 
-    test('shortcut helper shows keyboard shortcuts content', async () => {
+    test('Keyboard shortcuts help shows keyboard shortcuts content', async () => {
         render(<TablePackages packages={packages} />);
 
         const user = userEvent.setup();
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Keyboard Shortcuts')).toBeTruthy();
@@ -1151,11 +1160,11 @@ describe('Packages Table', () => {
         expect(screen.getByText('Navigate to first/last table row')).toBeTruthy();
     });
 
-    test('search syntax helper is visible and shows syntax content when clicked', async () => {
+    test('Search syntax help is visible and shows syntax content when clicked', async () => {
         render(<TablePackages packages={packages} />);
 
         const user = userEvent.setup();
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         expect(helperBtn).toBeTruthy();
 
         await user.click(helperBtn);
@@ -1465,12 +1474,12 @@ describe('Packages Table', () => {
         expect(docCheckbox).toBeTruthy();
     });
 
-    test('clicking outside shortcut helper dropdown closes it', async () => {
+    test('clicking outside Keyboard shortcuts help dropdown closes it', async () => {
         render(<TablePackages packages={packages} />);
         const user = userEvent.setup();
 
-        // Open the shortcut helper
-        const helperBtn = await screen.getByRole('button', { name: /shortcut helper/i });
+        // Open the Keyboard shortcuts help
+        const helperBtn = await screen.getByRole('button', { name: /Keyboard shortcuts help/i });
         await user.click(helperBtn);
 
         // Verify it opened
@@ -1485,12 +1494,12 @@ describe('Packages Table', () => {
         });
     });
 
-    test('clicking outside search syntax helper closes it', async () => {
+    test('clicking outside Search syntax help closes it', async () => {
         render(<TablePackages packages={packages} />);
         const user = userEvent.setup();
 
-        // Open the search syntax helper
-        const helperBtn = screen.getByRole('button', { name: /search syntax helper/i });
+        // Open the Search syntax help
+        const helperBtn = screen.getByRole('button', { name: /Search syntax help/i });
         await user.click(helperBtn);
 
         expect(await screen.findByText('Search Syntax')).toBeTruthy();

@@ -202,6 +202,13 @@ import { useMemo, useState, useCallback, useEffect } from "react";
             return total;
         }
 
+// Text alternative for a chart canvas: "label: value" for each data point.
+function chartSummary(data: { labels?: unknown[]; datasets: { data: unknown[] }[] }): string {
+    const values = data.datasets[0]?.data ?? [];
+    const points = (data.labels ?? []).map((label, i) => `${label}: ${values[i] ?? 0}`);
+    return points.length ? points.join(', ') : 'No data';
+}
+
 function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, appendCVSS, patchVuln, setTab,
     projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation, includeOutdated = false,
     onAgentContextChange }: Readonly<Props>) {
@@ -630,18 +637,20 @@ const packageColumns = [
 
       return (
         <div className="w-full flex flex-col gap-4 pb-8">
+          <h1 className="sr-only">Dashboard</h1>
 
           {/* === CHARTS SECTION === */}
           <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
 
             {/* Vulnerabilities by Severity */}
             <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
+              <h2 className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
                 Vulnerabilities by Severity
-              </div>
+              </h2>
               <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
                 <div className="h-full">
                   <Pie
+                    aria-label={chartSummary(dataSetVulnBySeverity)}
                     data={dataSetVulnBySeverity}
                     options={{ ...vulnBySeverityOptions, maintainAspectRatio: false }}
                   />
@@ -651,12 +660,13 @@ const packageColumns = [
 
             {/* Vulnerabilities by Status */}
             <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
+              <h2 className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
                 Vulnerabilities by Status
-              </div>
+              </h2>
               <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
                 <div className="h-full">
                   <Pie
+                    aria-label={chartSummary(dataSetVulnByStatus)}
                     data={dataSetVulnByStatus}
                     options={{ ...vulnByStatusOptions, maintainAspectRatio: false }}
                   />
@@ -666,12 +676,12 @@ const packageColumns = [
 
             <div className="p-3">
               <div className="bg-zinc-700 p-2 flex items-center justify-center gap-2 rounded-t-md">
-                <div
+                <h2
                   className="text-xl text-white"
                   title={includeOutdated ? undefined : "Based on assessments for today's findings; not historical scan membership or exposure."}
                 >
                   {includeOutdated ? 'Assessment trend for ever-observed findings' : 'Assessment trend for current findings'}
-                </div>
+                </h2>
                 <select
                   aria-label="Assessment trend interval"
                   className="bg-zinc-800 p-1 text-white rounded w-36"
@@ -694,6 +704,7 @@ const packageColumns = [
                       ? <p role="alert">Could not load assessment history.</p>
                       : <p role="status">Loading assessment history…</p>
                   ) : <Line
+                    aria-label={chartSummary(vulnEvolutionTime)}
                     data={vulnEvolutionTime}
                     options={{ ...LineOptions, maintainAspectRatio: false }}
                   />}
@@ -703,12 +714,13 @@ const packageColumns = [
 
             {/* Vulnerabilities by Database */}
             <div className="p-3">
-              <div className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
+              <h2 className="bg-zinc-700 p-2 text-center text-xl text-white rounded-t-md">
                 Vulnerabilities by Database
-              </div>
+              </h2>
               <div className="bg-zinc-700 p-4 w-full aspect-square rounded-b-md">
                 <div className="h-full">
                   <Bar
+                    aria-label={chartSummary(dataSetVulnBySource)}
                     data={dataSetVulnBySource}
                     options={{ ...BarOptions, maintainAspectRatio: false }}
                   />
@@ -724,12 +736,13 @@ const packageColumns = [
             {/* Most Critical Unfixed Vulnerabilities */}
             <div className="p-3 min-w-0">
               <div className="bg-zinc-700 px-4 py-2 flex items-center justify-between rounded-t-md flex-wrap gap-2">
-                <h3 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-white">
                   {includeOutdated ? 'Most critical unfixed vulnerabilities ever observed' : 'Most critical unfixed vulnerabilities'}
-                </h3>
+                </h2>
                 <button
                   className="bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
                   onClick={() => setTab('vulnerabilities')}
+                  aria-label="See all vulnerabilities"
                 >
                   See all
                 </button>
@@ -747,12 +760,13 @@ const packageColumns = [
             {/* Most Vulnerable Packages */}
             <div className="p-3 min-w-0">
               <div className="bg-zinc-700 px-4 py-2 flex items-center justify-between rounded-t-md flex-wrap gap-2">
-                <h3 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-white">
                   Most vulnerable packages
-                </h3>
+                </h2>
                 <button
                   className="bg-cyan-800 hover:bg-cyan-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
                   onClick={() => setTab('packages')}
+                  aria-label="See all packages"
                 >
                   See all
                 </button>

@@ -35,6 +35,30 @@ function unlockBodyScroll() {
     if (bodyScrollLockCount === 0) document.body.style.overflow = originalBodyOverflow;
 }
 
+// Regions that stay usable beside an open dialog, such as the docked agent chat.
+const COMPANION_SELECTOR = "[data-modal-companion]";
+
+// Make everything outside `element` inert, so assistive technologies and the keyboard stay inside the
+// dialog. Companion regions are skipped. Returns the elements to restore when the dialog closes.
+function inertOutside(element: HTMLElement): HTMLElement[] {
+    const changed: HTMLElement[] = [];
+    const visit = (node: Element) => {
+        if (!(node instanceof HTMLElement) || node.hasAttribute("inert") || node.matches(COMPANION_SELECTOR)) return;
+        if (node.querySelector(COMPANION_SELECTOR)) {
+            Array.from(node.children).forEach(visit);
+            return;
+        }
+        node.setAttribute("inert", "");
+        changed.push(node);
+    };
+    for (let current: HTMLElement | null = element; current && current !== document.body; current = current.parentElement) {
+        for (const sibling of Array.from(current.parentElement?.children ?? [])) {
+            if (sibling !== current) visit(sibling);
+        }
+    }
+    return changed;
+}
+
 export function ModalActions({ children, align = "end" }: Readonly<{ children: ReactNode; align?: "end" | "between" }>) {
     return <div className={`flex items-center gap-3 ${align === "between" ? "justify-between" : "justify-end"}`}>{children}</div>;
 }
@@ -80,7 +104,7 @@ export function ModalHeader({
     subtitle,
     icon,
     actions,
-    closeLabel = "Close modal",
+    closeLabel = "Close dialog",
     showCloseButton = true,
     closeDisabled = false,
     className = "",
@@ -130,7 +154,6 @@ export type ModalShellProps = {
     closeOnEscape?: boolean;
     closeOnBackdrop?: boolean;
     closeOnPanel?: boolean;
-    suspendUnderlyingDialogs?: boolean;
     embedded?: boolean;
     compactEmbedded?: boolean;
     testId?: string;
@@ -155,13 +178,12 @@ export default function ModalShell({
     headerContent,
     footer,
     size = "standard",
-    closeLabel = "Close modal",
+    closeLabel = "Close dialog",
     showCloseButton = true,
     closeDisabled = false,
     closeOnEscape = true,
     closeOnBackdrop = true,
     closeOnPanel = false,
-    suspendUnderlyingDialogs = false,
     embedded = false,
     compactEmbedded = false,
     testId = "modal-backdrop",
@@ -188,17 +210,10 @@ export default function ModalShell({
         lockBodyScroll();
         panel?.focus();
 
-        const suspendedOverlays: HTMLElement[] = [];
-        if (suspendUnderlyingDialogs && panel) {
-            for (const overlay of document.querySelectorAll<HTMLElement>('[data-modal-overlay]')) {
-                if (overlay === panel.parentElement) break;
-                if (overlay.contains(panel) || overlay.hasAttribute("inert")) continue;
-                overlay.setAttribute("inert", "");
-                suspendedOverlays.push(overlay);
-            }
-        }
+        const inertElements = panel?.parentElement ? inertOutside(panel.parentElement) : [];
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.target instanceof Element && event.target.closest(COMPANION_SELECTOR)) return;
             const openModalPanels = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
             if (openModalPanels[openModalPanels.length - 1] !== panel) return;
             if (event.key === "Escape" && closeOnEscape) {
@@ -232,11 +247,11 @@ export default function ModalShell({
         document.addEventListener("keydown", handleKeyDown);
         return () => {
             document.removeEventListener("keydown", handleKeyDown);
-            for (const overlay of suspendedOverlays) overlay.removeAttribute("inert");
+            for (const element of inertElements) element.removeAttribute("inert");
             unlockBodyScroll();
             previouslyFocusedElement?.focus();
         };
-    }, [closeOnEscape, embedded, isOpen, suspendUnderlyingDialogs]);
+    }, [closeOnEscape, embedded, isOpen]);
 
     if (!isOpen) return null;
 
@@ -258,9 +273,9 @@ export default function ModalShell({
                     if (panelRef) panelRef.current = node;
                 }}
                 tabIndex={panelTabIndex ?? (embedded ? undefined : -1)}
-                role={embedded ? "region" : "dialog"}
+                role={embedded ? undefined : "dialog"}
                 aria-modal={embedded ? undefined : true}
-                aria-labelledby={resolvedTitleId}
+                aria-labelledby={embedded ? undefined : resolvedTitleId}
                 aria-describedby={descriptionId}
                 onMouseDown={event => {
                     if (closeOnPanel && event.target === event.currentTarget) onClose();
@@ -282,7 +297,7 @@ export default function ModalShell({
                     {headerContent}
                 </ModalHeader>
                 <div className={`min-h-0 overflow-y-auto bg-neutral-900 p-5 text-left ${surfaceClassName} ${contentClassName}`.trim()}>{children}</div>
-                {footer && <footer className={`border-t border-neutral-700 bg-neutral-950/60 px-5 py-4 ${embedded ? compactEmbedded ? "px-6 py-3" : "px-10 py-7 [&_button]:px-6 [&_button]:py-3" : ""} ${surfaceClassName}`.trim()}>{footer}</footer>}
+                {footer && <div className={`border-t border-neutral-700 bg-neutral-950/60 px-5 py-4 ${embedded ? compactEmbedded ? "px-6 py-3" : "px-10 py-7 [&_button]:px-6 [&_button]:py-3" : ""} ${surfaceClassName}`.trim()}>{footer}</div>}
             </div>
         </div>
     );

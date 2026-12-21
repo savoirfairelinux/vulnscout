@@ -1728,6 +1728,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
      * show the same empty-state shape and the same TableGeneric<ReviewRow>
      * setup, differing only in which rows/columns/copy are passed in. */
     const renderAssessmentsTable = (
+        caption: string,
         rows: ReviewRow[],
         cols: any[],
         emptyTitle: string,
@@ -1743,6 +1744,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             </div>
         ) : (
             <TableGeneric<ReviewRow>
+                caption={caption}
                 columns={cols}
                 data={rows}
                 search={search}
@@ -1762,6 +1764,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
 
     return (
         <div>
+            <h1 className="sr-only">Review</h1>
             <div className="rounded-md mb-4 p-2 bg-sky-800 text-white w-full flex flex-row items-center gap-2 flex-wrap">
                 <ExplicitSearchInput
                     id="review-search"
@@ -1777,7 +1780,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 <div className="relative">
                     <button
                         ref={searchHelperButtonRef}
-                        aria-label="search syntax helper"
+                        aria-label="Search syntax help"
                         title="View search syntax"
                         type="button"
                         className="text-white hover:text-blue-300 transition-colors"
@@ -1860,10 +1863,10 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 <div className="ml-auto flex items-center gap-2 relative">
                     <button
                         ref={shortcutButtonRef}
-                        aria-label="shortcut helper"
+                        aria-label="Keyboard shortcuts help"
                         title="View keyboard shortcuts"
                         type="button"
-                        className="text-white hover:text-blue-300 transition-colors"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                         onClick={() => setShowShortcutHelper(!showShortcutHelper)}
                     >
                         <FontAwesomeIcon icon={faCircleQuestion} />
@@ -1874,7 +1877,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                         rel="noopener noreferrer"
                         aria-label="documentation"
                         title="Open documentation"
-                        className="text-white hover:text-blue-300 transition-colors"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center text-white hover:text-blue-300 transition-colors"
                     >
                         <FontAwesomeIcon icon={faBook} />
                     </a>
@@ -2001,6 +2004,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
 
             <div className="mb-3 flex items-center gap-1 border-b border-gray-700">
                 <button
+                    type="button"
+                    aria-pressed={activeTab === 'assessments'}
                     className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
                         activeTab === 'assessments'
                             ? 'bg-sky-800 text-white border-b-2 border-sky-400'
@@ -2011,6 +2016,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     Assessments
                 </button>
                 <button
+                    type="button"
+                    aria-pressed={activeTab === 'time-estimates'}
                     className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
                         activeTab === 'time-estimates'
                             ? 'bg-sky-800 text-white border-b-2 border-sky-400'
@@ -2021,6 +2028,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     Time Estimates
                 </button>
                 <button
+                    type="button"
+                    aria-pressed={activeTab === 'custom-cvss'}
                     className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
                         activeTab === 'custom-cvss'
                             ? 'bg-sky-800 text-white border-b-2 border-sky-400'
@@ -2031,6 +2040,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     Custom CVSS
                 </button>
                 <button
+                    type="button"
+                    aria-pressed={activeTab === 'ai-assessments'}
                     className={`px-4 py-2 text-sm font-medium rounded-t transition-colors ${
                         activeTab === 'ai-assessments'
                             ? 'bg-sky-800 text-white border-b-2 border-sky-400'
@@ -2043,6 +2054,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             </div>
 
             {activeTab === 'assessments' && renderAssessmentsTable(
+                'Assessments',
                 filteredAssessments,
                 columns,
                 "No handmade assessments found",
@@ -2053,6 +2065,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             )}
 
             {activeTab === 'ai-assessments' && renderAssessmentsTable(
+                'AI Assessments',
                 filteredAiAssessments,
                 aiColumns,
                 "No AI-generated assessments found",
@@ -2072,6 +2085,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     </div>
                 ) : (
                     <TableGeneric<ReviewTimeEstimateRow>
+                        caption="Time Estimates"
                         columns={teColumns as any}
                         data={timeEstimates.map(te => ({
                             ...te,
@@ -2100,6 +2114,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     </div>
                 ) : (
                     <TableGeneric<ReviewCustomCvssRow>
+                        caption="Custom CVSS"
                         columns={cvssColumns as any}
                         data={customCvss.map(c => ({
                             ...c,

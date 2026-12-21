@@ -32,7 +32,7 @@ describe('StatusEditor', () => {
     test('should render with default values', () => {
         render(<StatusEditor {...defaultProps} />);
 
-        const statusSelect = screen.getByRole('combobox');
+        const statusSelect = screen.getByRole('combobox', { name: 'Status' });
         expect(statusSelect).toHaveValue('under_investigation');
         expect(screen.getByRole('button', { name: 'Add assessment' })).toBeInTheDocument();
     });

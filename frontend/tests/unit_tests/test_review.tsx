@@ -1251,6 +1251,20 @@ describe('Review — rendering columns and tabs', () => {
         expect(screen.getByText('4h')).toBeInTheDocument();
     });
 
+    test('has one page heading and marks the selected list', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')], { te: TIME_ESTIMATES });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        await screen.findByTitle('Edit assessment');
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Review' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Assessments' })).toHaveAttribute('aria-pressed', 'true');
+
+        await user.click(screen.getByRole('button', { name: 'Time Estimates' }));
+        expect(screen.getByRole('button', { name: 'Time Estimates' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Assessments' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
     test('shows the time-estimates empty state', async () => {
         mockNetwork([makeAssessment('a1', 'v1')], { te: [] });
         render(<Review projectId="proj1" />);
@@ -2483,13 +2497,13 @@ describe('Review — filters, search and keyboard', () => {
         expect(input).toHaveFocus();
     });
 
-    test('the keyboard shortcut helper opens and closes on outside click', async () => {
+    test('the keyboard Keyboard shortcuts help opens and closes on outside click', async () => {
         mockNetwork([makeAssessment('a1', 'v1')]);
         render(<Review projectId="proj1" />);
         const user = userEvent.setup();
         await screen.findByTitle('Edit assessment');
 
-        await user.click(screen.getByLabelText('shortcut helper'));
+        await user.click(screen.getByLabelText('Keyboard shortcuts help'));
         expect(await screen.findByText('Keyboard Shortcuts')).toBeInTheDocument();
 
         fireEvent.mouseDown(document.body);
@@ -2498,13 +2512,13 @@ describe('Review — filters, search and keyboard', () => {
         });
     });
 
-    test('the search syntax helper opens and closes on outside click', async () => {
+    test('the Search syntax help opens and closes on outside click', async () => {
         mockNetwork([makeAssessment('a1', 'v1')]);
         render(<Review projectId="proj1" />);
         const user = userEvent.setup();
         await screen.findByTitle('Edit assessment');
 
-        await user.click(screen.getByLabelText('search syntax helper'));
+        await user.click(screen.getByLabelText('Search syntax help'));
         expect(await screen.findByText('Search Syntax')).toBeInTheDocument();
 
         fireEvent.mouseDown(document.body);

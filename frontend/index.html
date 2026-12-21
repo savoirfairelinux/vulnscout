@@ -8,6 +8,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Live region present from page load so status updates are announced across the loading screen and the app. -->
+    <div id="status-announcer" role="status" class="sr-only" data-modal-companion></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -490,6 +490,7 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
                     onChange={(event) => setStatus(event.target.value)}
                     className="p-1 px-2 bg-gray-800 mr-4"
                     name="new_assessment_status"
+                    aria-label="Status"
                 >
                     <option value="under_investigation">Pending Assessment</option>
                     <option value="affected">Affected / exploitable</option>
@@ -544,7 +545,7 @@ function StatusEditor ({onAddAssessment, progressBar, clearFields: shouldClearFi
             <button
                 onClick={addAssessment}
                 type="button"
-                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center"
+                className="mt-2 bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-800 font-medium rounded-lg px-4 py-2 text-center text-white"
             >Add assessment</button>
         </>}
         {aiMode && onAssessWithAi && <div>
