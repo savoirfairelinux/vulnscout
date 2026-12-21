@@ -762,7 +762,7 @@ function Explorer() {
             </ModalShell>
 
             <div className="flex flex-1 min-h-0">
-            <main ref={mainContent} id="main-content" aria-label={tabLabels[tab] ?? 'Content'} className="relative flex-1 min-w-0 flex flex-col overflow-hidden">
+            <main ref={mainContent} id="main-content" aria-label={tabLabels[tab] ?? 'Content'} className="@container/main relative flex-1 min-w-0 flex flex-col overflow-hidden">
             <div className="px-8 pt-4">
                 <MessageBanner
                     type={bannerType}

@@ -14,8 +14,8 @@ type CardProps = {
 export function OverviewCard({ title, subtitle, aside, className = "", children }: Readonly<CardProps>) {
     return (
         <section className={`flex min-w-0 flex-col rounded-[14px] border border-white/[0.06] bg-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.35),0_8px_24px_-12px_rgba(0,0,0,0.5)] ${className}`}>
-            <header className="flex items-start justify-between gap-3 px-5 pt-5">
-                <div className="min-w-0">
+            <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <h2 className="text-[15px] font-semibold leading-snug text-neutral-50">{title}</h2>
                     {subtitle && <p className="mt-0.5 text-[13px] text-neutral-400">{subtitle}</p>}
                 </div>
@@ -33,10 +33,10 @@ export type LegendEntry = {
     onSelect?: () => void;
 };
 
-/** Two-column legend: dot, label and right-aligned count. Entries are buttons when they filter. */
+/** Legend grid (as many columns as fit): dot, label and right-aligned count. Entries are buttons when they filter. */
 export function LegendGrid({ entries, label }: Readonly<{ entries: LegendEntry[]; label: string }>) {
     return (
-        <ul aria-label={label} className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+        <ul aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-1 text-[13px]">
             {entries.map(entry => {
                 const content = (
                     <>

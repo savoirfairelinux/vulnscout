@@ -615,7 +615,9 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
           <h1 className="sr-only">Overview</h1>
 
           {/* === CHARTS SECTION === */}
-          <div className="grid w-full grid-cols-1 gap-[24px] sm:grid-cols-2 lg:grid-cols-4">
+          {/* Container breakpoints track <main> (narrower when the Agent is docked); rem is 14px (index.css):
+              50rem keeps 2 cards >= 300px, 90.5rem keeps 4 cards >= 280px, 82rem keeps both tables at their 520px min. */}
+          <div className="grid w-full grid-cols-1 gap-[24px] @[50rem]/main:grid-cols-2 @[90.5rem]/main:grid-cols-4">
 
             <OverviewCard title="Vulnerabilities by severity" aside={scope} className="min-h-[376px]">
               <div className="flex flex-1 flex-col gap-6 px-5 pb-5 pt-6">
@@ -673,10 +675,10 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
               <div className="flex flex-1 flex-col px-5 pb-4 pt-3">
                 {trendReady ? (
                   <>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span className="text-[30px] font-bold leading-none tracking-tight text-neutral-50 tabular-nums">{trendCurrent}</span>
                       <span className={[
-                        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-semibold',
+                        'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] font-semibold',
                         trendDelta < 0 ? 'bg-teal-500/15 text-teal-300'
                           : trendDelta > 0 ? 'bg-orange-500/15 text-orange-300'
                           : 'bg-white/10 text-neutral-300',
@@ -732,7 +734,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
           </div>{/* end charts section */}
 
           {/* === TABLES SECTION === */}
-          <div className="grid w-full grid-cols-1 gap-[24px] lg:grid-cols-2">
+          <div className="grid w-full grid-cols-1 gap-[24px] @[82rem]/main:grid-cols-2">
 
             <OverviewCard
               title={includeOutdated ? 'Most critical unfixed vulnerabilities ever observed' : 'Most critical unfixed vulnerabilities'}
@@ -765,7 +767,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                             <button
                               type="button"
                               onClick={() => openVuln(item.original, false)}
-                              className="rounded font-mono text-[12.5px] text-sfl-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                              className="whitespace-nowrap rounded font-mono text-[12.5px] text-sfl-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                             >
                               {item.cve}
                             </button>
