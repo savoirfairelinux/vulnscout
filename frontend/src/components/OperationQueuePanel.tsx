@@ -75,8 +75,11 @@ export default function OperationQueuePanel({
                     <ChevronRight aria-hidden="true" size={15}
                         className={`shrink-0 text-neutral-400 transition-transform ${isOpen ? "rotate-90" : ""}`}
                     />
-                    <FontAwesomeIcon icon={icon} className={colors.iconText} />
-                    <span className="text-[14px] font-semibold text-neutral-50">
+                    <FontAwesomeIcon icon={icon} className={`shrink-0 ${colors.iconText}`} />
+                    <span
+                        className="min-w-0 truncate text-[14px] font-semibold text-neutral-50"
+                        title={`${label} – ${title} ${statusText}${positionLabel}`}
+                    >
                         {label} – {title} {statusText}{positionLabel}
                     </span>
                     {status === "done" && (
@@ -93,14 +96,14 @@ export default function OperationQueuePanel({
                         onClick={onCancel}
                         title="Cancel"
                         aria-label={`Cancel ${label} – ${title}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
                         <Ban aria-hidden="true" size={15} />
                     </button>
                 )}
                 {status === "done" && onDownload && (
                     <button type="button" onClick={onDownload} title="Download export" aria-label={`Download ${label}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light">
                         <Download aria-hidden="true" size={15} />
                     </button>
                 )}
@@ -109,7 +112,7 @@ export default function OperationQueuePanel({
                         type="button"
                         onClick={onDismiss}
                         title="Close"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sfl-light"
                     >
                         <X aria-hidden="true" size={16} />
                     </button>

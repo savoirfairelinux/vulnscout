@@ -1375,7 +1375,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 const vids = row.variant_ids;
                 if (vids.length === 0) return <span className={emptyCellClass}>—</span>;
                 return (
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1">
                         {vids.map(vid => {
                             const name = variantNames[vid] ?? vid.slice(0, 8);
                             const variantTargets = row.targets.filter(t => t.variant_id === vid);
@@ -1384,11 +1384,11 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                             return (
                                 <span
                                     key={vid}
-                                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-medium ${isOutdated ? 'bg-amber-500/15 text-amber-200' : 'bg-white/10 text-neutral-100'}`}
-                                    title={isOutdated ? 'Assessed findings are missing from this variant’s current evidence' : undefined}
+                                    className={`inline-flex min-w-0 max-w-full items-center truncate rounded-full px-2.5 py-0.5 text-[13px] font-medium ${isOutdated ? 'bg-amber-500/15 text-amber-200' : 'bg-white/10 text-neutral-100'}`}
+                                    title={isOutdated ? `${name} — Assessed findings are missing from this variant’s current evidence` : name}
                                 >
-                                    {name}
-                                    {isOutdated && <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-wide">
+                                    <span className="min-w-0 truncate">{name}</span>
+                                    {isOutdated && <span className="ml-1.5 shrink-0 text-[10px] font-semibold uppercase tracking-wide">
                                         {allOutdated ? 'Outdated' : 'Partly outdated'}
                                     </span>}
                                 </span>

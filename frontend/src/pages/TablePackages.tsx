@@ -575,7 +575,7 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 id: 'variants',
                 header: 'Variants',
                 cell: info => info.getValue().length
-                    ? <div className="min-w-0 text-neutral-200">{info.getValue().join(', ')}</div>
+                    ? <div className="min-w-0 text-neutral-200 [overflow-wrap:anywhere]">{info.getValue().join(', ')}</div>
                     : dash,
                 enableSorting: false,
                 size: 122

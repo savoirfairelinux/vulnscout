@@ -1144,7 +1144,7 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
             id: 'variants',
             header: 'Variants',
             cell: info => (
-                <div className="text-[13px] text-neutral-200">
+                <div className="min-w-0 text-[13px] text-neutral-200 [overflow-wrap:anywhere]">
                     {info.getValue().join(', ')}
                 </div>
             ),

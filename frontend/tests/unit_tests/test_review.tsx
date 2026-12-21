@@ -2295,6 +2295,9 @@ describe('Review — filters, search and keyboard', () => {
         expect(screen.getByText('CVE-2020-MIXED')).toBeInTheDocument();
         expect(screen.getByText('Partly outdated')).toBeVisible();
         expect(screen.queryByText(/^Outdated$/, { selector: 'span' })).not.toBeInTheDocument();
+        // Variant pills truncate long names, so the full name lives in the tooltip.
+        expect(screen.getByTitle(/^Variant Alpha — Assessed findings are missing/)).toBeInTheDocument();
+        expect(screen.getByTitle('Variant Beta')).toBeInTheDocument();
     });
 
     test('Outdated on the AI Assessments tab includes rows whose context is outdated', async () => {

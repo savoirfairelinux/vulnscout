@@ -1661,7 +1661,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
     const noteInputClass = `h-8 min-w-0 flex-1 rounded-lg border border-white/15 bg-neutral-800 px-2.5 text-[14px] text-neutral-100 placeholder-neutral-500 ${cardFocusRing}`;
 
     const renderScope = (scan: Scan) => (
-        <p className="text-[14px] text-neutral-300">
+        <p className="min-w-0 max-w-full text-[14px] text-neutral-300 [overflow-wrap:anywhere]">
             {scan.project_name && <><span>{scan.project_name}</span><span className="mx-1">/</span></>}
             <span>{scan.variant_name ?? scan.variant_id}</span>
         </p>
@@ -1810,8 +1810,8 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
 
         return (
             <HistoryCard className="group/card">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <h2 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h2 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
                         {renderDate(steps[0].timestamp)}
                         <span className="font-bold">Scan run · {steps.length} scanners</span>
                         {runSources.map(source => (
@@ -1819,7 +1819,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                         ))}
                     </h2>
                     {renderScope(latest)}
-                    <div className="ml-auto flex items-center gap-1">
+                    <div className="ml-auto flex min-w-0 items-center gap-1">
                         <button type="button" onClick={() => setOpenGlobalId(latest.id)} className={`${primaryButtonClass} mr-2`}>
                             View Scan Result
                         </button>
@@ -1866,8 +1866,8 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
 
         return (
             <HistoryCard className="group/card">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <h2 className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h2 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-semibold text-neutral-50">
                         {renderDate(scan.timestamp)}
                         {isTool ? (
                             <>
@@ -1884,7 +1884,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                         )}
                     </h2>
                     {renderScope(scan)}
-                    <div className="ml-auto flex items-center gap-1">
+                    <div className="ml-auto flex min-w-0 items-center gap-1">
                         {renderExportMenu(scan.id, 'Export scan', exportingScanId === scan.id, [
                             { key: 'diff', label: 'Export Diff', onClick: () => handleExportScanDiff(scan) },
                             { key: 'result', label: 'Export Scan Result', onClick: () => handleExportScanResult(scan) },
