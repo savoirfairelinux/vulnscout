@@ -67,9 +67,9 @@ export function LegendGrid({ entries, label }: Readonly<{ entries: LegendEntry[]
 }
 
 /** Donut wrapper: the chart fills the square and the headline sits in the hole. */
-export function DonutFrame({ value, caption, children }: Readonly<{ value: string; caption: string; children: ReactNode }>) {
+export function DonutFrame({ value, caption, title, children }: Readonly<{ value: string; caption: string; title?: string; children: ReactNode }>) {
     return (
-        <div className="relative aspect-square w-[150px] 2xl:w-[170px]">
+        <div className="relative aspect-square w-[150px] 2xl:w-[170px]" title={title}>
             <div className="absolute inset-0">{children}</div>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center" aria-hidden="true">
                 <span className="text-[32px] font-bold leading-none tracking-tight text-neutral-50 tabular-nums">{value}</span>

@@ -15,6 +15,7 @@ import { CARD_BG, secondaryButtonClass } from "../helpers/overviewStyles";
 import type { LegendEntry } from "../components/OverviewWidgets";
 import { formatSourceName } from "../helpers/sourceNames";
 import type { Assessment } from "../handlers/assessments";
+import Variants from "../handlers/variant";
 
         ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, BarElement, LogarithmicScale, Filler);
 
@@ -180,6 +181,31 @@ import type { Assessment } from "../handlers/assessments";
             return 'All variants';
         }
 
+        const SCOPE_TOOLTIP_MAX_NAMES = 10;
+        const RESOLVED_TOOLTIP = 'Resolved: share of vulnerabilities whose assessments are all Fixed or Not affected. Vulnerabilities without any assessment are counted as resolved too.';
+
+        function listNames(names: string[]): string {
+            if (names.length <= SCOPE_TOOLTIP_MAX_NAMES) return names.join('\n');
+            const shown = names.slice(0, SCOPE_TOOLTIP_MAX_NAMES);
+            return [...shown, `+${names.length - SCOPE_TOOLTIP_MAX_NAMES} more`].join('\n');
+        }
+
+        /** Newline-separated variant names behind the scope label; undefined until names load. */
+        function scopeTooltip(names: Map<string, string> | null, variantId?: string, variantIds?: string[], baseVariantId?: string): string | undefined {
+            if (!names) return undefined;
+            const nameOf = (id: string) => names.get(id) ?? id;
+            if (baseVariantId) {
+                const compared = variantId ?? variantIds?.[0];
+                return compared
+                    ? `Base: ${nameOf(baseVariantId)}\nCompared: ${nameOf(compared)}`
+                    : `Base: ${nameOf(baseVariantId)}`;
+            }
+            if (variantIds && variantIds.length > 1) return listNames(variantIds.map(nameOf));
+            const single = variantId ?? variantIds?.[0];
+            if (single) return nameOf(single);
+            return listNames([...names.values()]);
+        }
+
         const thClass = 'h-10 px-3 text-left text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-200 first:pl-5 last:pr-5';
         const tdClass = 'px-3 first:pl-5 last:pr-5';
         function zeroise_date (date: Date, unit: string) {
@@ -266,6 +292,19 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
             }), [baseVariantId, compareOperation, variantIds, multiOperation]);
             const [historicalTrend, setHistoricalTrend] = useState<Assessment[] | null>(null);
             const [trendError, setTrendError] = useState(false);
+            const [variantNames, setVariantNames] = useState<Map<string, string> | null>(null);
+
+            useEffect(() => {
+                setVariantNames(null);
+                const controller = new AbortController();
+                const request = projectId ? Variants.list(projectId, controller.signal) : Variants.listAll(controller.signal);
+                request
+                    .then(list => {
+                        if (!controller.signal.aborted) setVariantNames(new Map(list.map(v => [v.id, v.name])));
+                    })
+                    .catch(() => { /* leave the scope label without a tooltip */ });
+                return () => controller.abort();
+            }, [projectId]);
 
             useEffect(() => {
                 setHistoricalTrend(null);
@@ -441,7 +480,6 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
         highest,
       }));
   }, [vulnerabilities, includeOutdated]);
-  const maxPackageCount = topVulnerablePackages[0]?.count ?? 0;
 
   const TopVulns = useMemo(() => {
     return rankTopVulns(vulnerabilities, includeOutdated);
@@ -561,7 +599,11 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                 onSelect: statusCounts[i] > 0 ? () => filterByStatus(slice.status) : undefined,
             }));
 
-            const scope = scopeLabel(variantId, variantIds, baseVariantId);
+            const scope = (
+                <span title={scopeTooltip(variantNames, variantId, variantIds, baseVariantId)}>
+                    {scopeLabel(variantId, variantIds, baseVariantId)}
+                </span>
+            );
             const severitySummary = `${vulnerabilities.length} vulnerabilities: ${severityLegend.map(e => `${e.value} ${e.label.toLowerCase()}`).join(', ')}.`;
             const statusSummary = resolvedPercent === null
                 ? 'No vulnerabilities.'
@@ -594,7 +636,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
             <OverviewCard title="Vulnerabilities by status" aside={scope} className="min-h-[376px]">
               <div className="flex flex-1 flex-col gap-6 px-5 pb-5 pt-6">
                 <div className="flex flex-1 items-center justify-center">
-                  <DonutFrame value={resolvedPercent === null ? '—' : `${resolvedPercent}%`} caption="Resolved">
+                  <DonutFrame value={resolvedPercent === null ? '—' : `${resolvedPercent}%`} caption="Resolved" title={RESOLVED_TOOLTIP}>
                     <Pie
                       data={dataSetVulnByStatus}
                       options={vulnByStatusOptions}
@@ -783,14 +825,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
                         <td className={`${tdClass} max-w-[140px]`}>
                           <span className="block truncate font-mono text-[12.5px] text-neutral-300" title={pkg.version}>{pkg.version}</span>
                         </td>
-                        <td className={tdClass}>
-                          <span className="flex items-center gap-3">
-                            <span className="w-7 tabular-nums">{pkg.count}</span>
-                            <span aria-hidden="true" className="h-1.5 w-full max-w-[120px] overflow-hidden rounded-full bg-white/10">
-                              <span className="block h-full rounded-full bg-teal-600" style={{ width: `${maxPackageCount ? (pkg.count / maxPackageCount) * 100 : 0}%` }} />
-                            </span>
-                          </span>
-                        </td>
+                        <td className={`${tdClass} tabular-nums`}>{pkg.count}</td>
                         <td className={tdClass}><SeverityTag severity={pkg.highest} variant="pill" /></td>
                       </tr>
                     ))}

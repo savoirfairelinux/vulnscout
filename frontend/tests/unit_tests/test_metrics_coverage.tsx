@@ -232,6 +232,68 @@ describe('Metrics — column renderers (header + cell)', () => {
         expect(cells[1]).toHaveTextContent('zlib');
         expect(cells[2]).toHaveTextContent('1.2.11');
     });
+
+    test('package rows show the vulnerability count without a bar', async () => {
+        const vuln = makeVuln('CVE-PKG3', 'Exploitable', ['zlib@1.2.11']);
+        render(<Metrics {...BASE_PROPS} vulnerabilities={[vuln]} />);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        const countCell = screen.getByTestId('top-package-row').querySelectorAll('td')[3];
+        expect(countCell).toHaveTextContent('1');
+        expect(countCell.children).toHaveLength(0);
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('Metrics — scope label tooltip', () => {
+    afterEach(() => { jest.clearAllMocks(); });
+
+    const scopeTitle = async (label: string) => {
+        const [first, second] = screen.getAllByText(label);
+        await waitFor(() => expect(first).toHaveAttribute('title'));
+        expect(second).toHaveAttribute('title', first.getAttribute('title'));
+        return first.getAttribute('title');
+    };
+
+    test('names the selected variant', async () => {
+        mockList.mockResolvedValue(VARIANTS);
+        render(<Metrics {...BASE_PROPS} variantId="v1" />);
+        expect(await scopeTitle('This variant')).toBe('alpha');
+        expect(mockList).toHaveBeenCalledWith('p1', expect.any(AbortSignal));
+    });
+
+    test('lists every selected variant, falling back to the id', async () => {
+        mockList.mockResolvedValue(VARIANTS);
+        render(<Metrics {...BASE_PROPS} variantIds={['v1', 'v2', 'v-gone']} />);
+        expect(await scopeTitle('3 variants')).toBe('alpha\nbeta\nv-gone');
+    });
+
+    test('caps the list at ten names', async () => {
+        mockList.mockResolvedValue(Array.from({ length: 13 }, (_, i) => ({ id: `id${i}`, name: `variant-${i}`, project_id: 'p1' })));
+        render(<Metrics {...BASE_PROPS} />);
+        const names = Array.from({ length: 10 }, (_, i) => `variant-${i}`);
+        expect(await scopeTitle('All variants')).toBe([...names, '+3 more'].join('\n'));
+    });
+
+    test('names the base and compared variants', async () => {
+        mockList.mockResolvedValue(VARIANTS);
+        render(<Metrics {...BASE_PROPS} variantId="v2" baseVariantId="v1" />);
+        expect(await scopeTitle('Comparison')).toBe('Base: alpha\nCompared: beta');
+    });
+
+    test('uses every variant when no project is selected', async () => {
+        jest.mocked(Variants.listAll).mockResolvedValue(VARIANTS);
+        render(<Metrics {...BASE_PROPS} projectId={undefined} />);
+        expect(await scopeTitle('All variants')).toBe('alpha\nbeta');
+        expect(mockList).not.toHaveBeenCalled();
+    });
+
+    test('has no title until the names load', async () => {
+        mockList.mockReturnValue(new Promise(() => {}));
+        render(<Metrics {...BASE_PROPS} variantId="v1" />);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by severity')).toBeInTheDocument());
+        screen.getAllByText('This variant').forEach(el => expect(el).not.toHaveAttribute('title'));
+    });
 });
 
 // ---------------------------------------------------------------------------

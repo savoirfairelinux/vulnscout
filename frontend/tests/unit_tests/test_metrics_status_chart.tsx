@@ -200,6 +200,13 @@ describe('Metrics — Vulnerabilities by Status chart', () => {
         expect(screen.getByText('Resolved')).toBeInTheDocument();
     });
 
+    test('explains how the resolved share is computed in the donut title', async () => {
+        render(<Metrics {...DEFAULT_PROPS} vulnerabilities={[makeVuln('CVE-1', { 'Fixed': 1 })]} />);
+        await waitFor(() => expect(screen.getByText('Vulnerabilities by status')).toBeInTheDocument());
+        expect(screen.getByText('Resolved').closest('[title]')).toHaveAttribute('title',
+            'Resolved: share of vulnerabilities whose assessments are all Fixed or Not affected. Vulnerabilities without any assessment are counted as resolved too.');
+    });
+
     test('charts historical-only findings once per CVE without replacing other targets’ statuses', async () => {
         const current = {
             ...makeVuln('CVE-CURRENT', { 'Pending Assessment': 1 }),
