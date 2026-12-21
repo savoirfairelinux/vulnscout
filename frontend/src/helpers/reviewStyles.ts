@@ -26,7 +26,7 @@ export const filterSelectClass = (active: boolean) => [
 ].join(" ");
 
 /** Cyan monospace vulnerability id that opens the details modal. */
-export const vulnIdCellClass = `flex h-full w-full cursor-pointer items-center px-4 py-[14px] font-mono text-[13px] text-sfl-link transition-colors hover:bg-white/[0.04] hover:underline ${focusRing}`;
+export const vulnIdCellClass = `min-w-0 cursor-pointer font-mono text-[13px] text-sfl-link transition-colors hover:underline [overflow-wrap:anywhere] ${focusRing}`;
 
 /** Muted placeholder for empty cells. */
 export const emptyCellClass = "text-neutral-500";

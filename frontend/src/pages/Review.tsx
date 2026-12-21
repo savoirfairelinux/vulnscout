@@ -9,7 +9,7 @@ import { asVulnerability } from "../handlers/vulnerabilities";
 import VulnModal from "../components/VulnModal";
 import FilterOption from "../components/FilterOption";
 import { faRobot } from '@fortawesome/free-solid-svg-icons';
-import { AlertTriangle, BookOpen, Check, CircleHelp, Copy, Download, Keyboard, Pencil, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, CircleHelp, Copy, Download, Eye, Keyboard, Pencil, Trash2, Upload } from 'lucide-react';
 import { aiContentClass, dangerOutlineButtonClass, iconButtonClass, importExportButtonClass, primaryButtonClass, tabListClass } from '../helpers/overviewStyles';
 import { emptyCellClass, filterSelectClass, resetFiltersButtonClass, reviewCheckboxClass, rowApproveButtonClass, rowEditButtonClass, rowRejectButtonClass, vulnIdCellClass } from '../helpers/reviewStyles';
 import { ReviewEmptyState, ReviewSearchField, ReviewSpinner, ReviewTabButton, StatusPill } from '../components/ReviewParts';
@@ -26,9 +26,10 @@ import MessageBanner from '../components/MessageBanner';
 import Variants from '../handlers/variant';
 import Packages from '../handlers/packages';
 import { useDocUrl } from '../helpers/useDocUrl';
-import { splitPkgId, extractSupplierName } from '../helpers/pkgId';
+import { splitPkgId, extractSupplierName, formatPkgId } from '../helpers/pkgId';
 import ReviewTransferModal from '../components/ReviewTransferModal';
-import ModalShell from '../components/ModalShell';
+import ModalShell, { ModalActions, ModalButton } from '../components/ModalShell';
+import AssessmentSummary from '../components/AssessmentSummary';
 import useDismissablePopover from '../hooks/useDismissablePopover';
 import PopoverSurface from '../components/PopoverSurface';
 import { type AgentAction, type AgentViewContext } from '../types/agent';
@@ -160,6 +161,28 @@ const rowAiReviewLabels = (row: ReviewRow, reviews: Record<string, AssessmentRev
     )]));
 };
 
+/** A row's AI review verdict per target, and how many targets got each. */
+function rowReviewSummary(row: ReviewRow, reviews: Record<string, AssessmentReview[]>) {
+    const rowReviews = reviews[row.id] ?? [];
+    const targets = row.targets.length > 0
+        ? row.targets
+        : [{ variant_id: null, package: "" }];
+    const verdicts = targets.map(t => verdictOf(
+        rowReviews.find(r => r.variant_id === t.variant_id && r.package === t.package)
+    ));
+    const count = (v: ReviewVerdict) => verdicts.filter(x => x === v).length;
+    return {
+        verdicts,
+        summary: {
+            total: verdicts.length,
+            reviewed: verdicts.filter(v => v !== "none").length,
+            agrees: count("agrees"),
+            differs: count("differs"),
+            stale: count("stale"),
+        },
+    };
+}
+
 /** Copies a row's assessment id. The confirmation swaps the icon for a
  *  checkmark in place rather than adding a label, so the button keeps its width
  *  and never pushes the neighbouring actions onto a second row. */
@@ -174,7 +197,10 @@ function CopyIdButton({ row, copiedKey, onCopy }: {
         <>
             <button
                 type="button"
-                onClick={() => onCopy(row)}
+                onClick={event => {
+                    event.stopPropagation();
+                    onCopy(row);
+                }}
                 className={`${iconButtonClass} ${copied ? '!text-emerald-400' : ''}`}
                 title={label}
                 aria-label={label}
@@ -185,6 +211,20 @@ function CopyIdButton({ row, copiedKey, onCopy }: {
                 <span role="status" className="sr-only">Copied</span>
             )}
         </>
+    );
+}
+
+function ViewAssessmentButton({ onClick }: Readonly<{ onClick: () => void }>) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={iconButtonClass}
+            title="View assessment"
+            aria-label="View assessment"
+        >
+            <Eye aria-hidden="true" size={16} />
+        </button>
     );
 }
 
@@ -286,6 +326,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         (ReviewEditSubmission & { kind: 'delete' | 'share-notes' }) | null
     >(null);
     const [aiEditingRow, setAiEditingRow] = useState<ReviewRow | null>(null);
+    const [viewingRow, setViewingRow] = useState<{ row: ReviewRow; kind: 'assessment' | 'ai' } | null>(null);
     const [aiEditHasChanges, setAiEditHasChanges] = useState(false);
     const [aiEditSaving, setAiEditSaving] = useState(false);
     const [aiEditError, setAiEditError] = useState<string | null>(null);
@@ -533,6 +574,10 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
     }, [variantId, projectId, listScope, beginListRequest]);
 
     const applySearch = () => setSearch(draftSearch.trim());
+
+    const openAssessmentView = useCallback((row: ReviewRow, kind: 'assessment' | 'ai') => {
+        setViewingRow({ row, kind });
+    }, []);
 
     const openAssessmentEditor = (row: ReviewRow) => {
         setEditHasUnsavedChanges(false);
@@ -976,6 +1021,13 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         setAiEditingRow(row);
     }, []);
 
+    const editViewedAssessment = () => {
+        if (!viewingRow) return;
+        setViewingRow(null);
+        if (viewingRow.kind === 'ai') openAiAssessmentEditor(viewingRow.row);
+        else openAssessmentEditor(viewingRow.row);
+    };
+
     const closeAiAssessmentEditor = useCallback(() => {
         if (aiEditSaving) return;
         setAiEditError(null);
@@ -1261,14 +1313,17 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         columnHelper.accessor("vuln_id", {
             id: 'id',
             header: "Vulnerability",
-            size: 150,
+            size: 190,
             cell: info => (
-                <div
-                    className={vulnIdCellClass}
-                    onClick={() => handleVulnClickWithNav(info.getValue())}
-                    title="Click to view details"
-                >
-                    <span>{info.getValue()}</span>
+                <div className="flex h-full w-full items-center gap-1 px-4 py-[14px]">
+                    <span
+                        className={vulnIdCellClass}
+                        onClick={() => handleVulnClickWithNav(info.getValue())}
+                        title="Click to view details"
+                    >
+                        {info.getValue()}
+                    </span>
+                    <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
                 </div>
             ),
         }),
@@ -1379,7 +1434,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             cell: info => {
                 const val = info.getValue();
                 return val
-                    ? <span className="line-clamp-2 text-[14px]">{val}</span>
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
                     : <span className={emptyCellClass}>—</span>;
             },
         }),
@@ -1389,7 +1444,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             cell: info => {
                 const val = info.getValue();
                 return val
-                    ? <span className="line-clamp-2 text-[14px]">{val}</span>
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
                     : <span className={emptyCellClass}>—</span>;
             },
         }),
@@ -1399,7 +1454,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             cell: info => {
                 const val = info.getValue();
                 return val
-                    ? <span className="line-clamp-2 text-[14px]">{val}</span>
+                    ? <span className="line-clamp-2 text-[14px] [overflow-wrap:anywhere]" title={val}>{val}</span>
                     : <span className={emptyCellClass}>—</span>;
             },
         }),
@@ -1418,21 +1473,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 // may cover several (variant, package) targets, each judged
                 // against its own context, so each gets its own review to
                 // look up here.
-                const rowReviews = reviews[row.original.id] ?? [];
-                const targets = row.original.targets.length > 0
-                    ? row.original.targets
-                    : [{ variant_id: null, package: "" }];
-                const verdicts = targets.map(t => verdictOf(
-                    rowReviews.find(r => r.variant_id === t.variant_id && r.package === t.package)
-                ));
-                const count = (v: ReviewVerdict) => verdicts.filter(x => x === v).length;
-                const summary = {
-                    total: verdicts.length,
-                    reviewed: verdicts.filter(v => v !== "none").length,
-                    agrees: count("agrees"),
-                    differs: count("differs"),
-                    stale: count("stale"),
-                };
+                const { verdicts, summary } = rowReviewSummary(row.original, reviews);
                 const title = describeReviewSummary(summary);
                 const pending = summary.total - summary.reviewed;
                 const singleVerdict = summary.total === 1 ? verdicts[0] : null;
@@ -1476,6 +1517,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             size: 140,
             cell: info => (
                 <div className="flex flex-nowrap items-center gap-1">
+                    <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'assessment')} />
                     <button
                         type="button"
                         onClick={() => openAssessmentEditor(info.row.original)}
@@ -1485,7 +1527,6 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     >
                         <Pencil aria-hidden="true" size={16} />
                     </button>
-                    <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
                     <button
                         type="button"
                         onClick={() => setRowToDelete(info.row.original)}
@@ -1498,7 +1539,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 </div>
             ),
         }),
-    ], [handleVulnClickWithNav, variantNames, copiedRowKey, copyRowId, reviews]);
+    ], [handleVulnClickWithNav, variantNames, copiedRowKey, copyRowId, reviews, openAssessmentView]);
 
     const aiActionsColumn = useMemo(() => columnHelper.display({
         id: 'ai-actions',
@@ -1506,6 +1547,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         size: 280,
         cell: info => (
             <div className="flex flex-nowrap items-center gap-1.5">
+                <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'ai')} />
                 <button
                     type="button"
                     onClick={() => handleApproveAiRow(info.row.original)}
@@ -1533,10 +1575,9 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 >
                     Reject
                 </button>
-                <CopyIdButton row={info.row.original} copiedKey={copiedRowKey} onCopy={copyRowId} />
             </div>
         ),
-    }), [handleApproveAiRow, openAiAssessmentEditor, handleRejectAiRow, copiedRowKey, copyRowId]);
+    }), [openAssessmentView, handleApproveAiRow, openAiAssessmentEditor, handleRejectAiRow]);
 
     const aiColumns = useMemo(
         () => columns.map(c => (c.id === 'actions' ? aiActionsColumn : c)),
@@ -1745,6 +1786,11 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             </button>
         </>
     );
+
+    const viewedReview = viewingRow && rowReviewSummary(viewingRow.row, reviews).summary;
+    const viewedReviewSummary = viewedReview && viewedReview.reviewed > 0
+        ? describeReviewSummary(viewedReview)
+        : undefined;
 
     return (
         <div>
@@ -1976,9 +2022,9 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
 
             <div className={`${tabListClass} mb-5`}>
                 <ReviewTabButton active={activeTab === 'assessments'} onClick={() => setActiveTab('assessments')} label="Assessments" count={assessments.length} />
+                <ReviewTabButton active={activeTab === 'ai-assessments'} onClick={() => setActiveTab('ai-assessments')} label="AI Assessments" count={aiAssessments.length} />
                 <ReviewTabButton active={activeTab === 'time-estimates'} onClick={() => setActiveTab('time-estimates')} label="Time Estimates" count={timeEstimates.length} />
                 <ReviewTabButton active={activeTab === 'custom-cvss'} onClick={() => setActiveTab('custom-cvss')} label="Custom CVSS" count={customCvss.length} />
-                <ReviewTabButton active={activeTab === 'ai-assessments'} onClick={() => setActiveTab('ai-assessments')} label="AI Assessments" count={aiAssessments.length} />
             </div>
 
             {activeTab === 'assessments' && renderAssessmentsTable(
@@ -2103,6 +2149,37 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                 onConfirm={handleBulkDelete}
                 onCancel={() => setBulkDeleteTab(null)}
             />
+
+            {viewingRow && (
+                <ModalShell
+                    isOpen={true}
+                    title={viewingRow.row.vuln_id}
+                    onClose={() => setViewingRow(null)}
+                    closeLabel="Close assessment view"
+                    size="large"
+                    footer={
+                        <ModalActions>
+                            <ModalButton onClick={() => setViewingRow(null)}>Close</ModalButton>
+                            <ModalButton variant="primary" onClick={editViewedAssessment}>
+                                <Pencil aria-hidden="true" size={16} />
+                                Edit
+                            </ModalButton>
+                        </ModalActions>
+                    }
+                >
+                    <AssessmentSummary
+                        status={viewingRow.row.simplified_status}
+                        justification={viewingRow.row.justification}
+                        impact={viewingRow.row.impact_statement}
+                        notes={viewingRow.row.status_notes}
+                        workaround={viewingRow.row.workaround}
+                        variants={viewingRow.row.variant_ids.map(vid => variantNames[vid] ?? vid.slice(0, 8))}
+                        packages={viewingRow.row.packages.map(formatPkgId)}
+                        date={formatDate(viewingRow.row.timestamp)}
+                        aiReview={viewedReviewSummary}
+                    />
+                </ModalShell>
+            )}
 
             {editingRow && (
                 <ModalShell

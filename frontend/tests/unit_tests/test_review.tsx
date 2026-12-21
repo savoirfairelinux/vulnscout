@@ -1233,6 +1233,17 @@ describe('Review — rendering columns and tabs', () => {
         expect(screen.getByText('Exploitable').closest('td')).not.toHaveTextContent('Outdated');
     });
 
+    test('orders the tabs Assessments, AI Assessments, Time Estimates, Custom CVSS', async () => {
+        mockNetwork([]);
+        render(<Review projectId="proj1" />);
+        await screen.findByText('No handmade assessments found');
+
+        const tabs = screen.getAllByRole('button', { pressed: undefined })
+            .filter(button => button.hasAttribute('aria-pressed'))
+            .map(button => button.textContent);
+        expect(tabs).toEqual(['Assessments', 'AI Assessments', 'Time Estimates', 'Custom CVSS']);
+    });
+
     test('shows the assessments empty state when there are none', async () => {
         mockNetwork([]);
         render(<Review projectId="proj1" />);
@@ -2727,6 +2738,74 @@ describe('Review — copying assessment ids', () => {
 
         expect(writeText).toHaveBeenCalledWith('ai1');
     });
+
+    test('copying from the vulnerability cell does not open the vulnerability modal', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        const writeText = jest.fn().mockResolvedValue(undefined);
+        stubClipboard(writeText);
+
+        const copy = await screen.findByTitle('Copy assessment id');
+        expect(copy.closest('td')).toContainElement(screen.getByTitle('Click to view details'));
+        await user.click(copy);
+
+        expect(writeText).toHaveBeenCalledWith('a1');
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+    });
+});
+
+// ===========================================================================
+// Read-only assessment view
+// ===========================================================================
+
+describe('Review — viewing assessments', () => {
+    const longImpact = 'unbroken'.repeat(40);
+
+    test('View opens a read-only summary with the full text', async () => {
+        mockNetwork([{ ...RICH_ASSESSMENT, impact_statement: longImpact }]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+
+        const view = within(screen.getByRole('dialog', { name: 'CVE-2020-2222' }));
+        expect(view.getByText(longImpact)).toBeInTheDocument();
+        expect(view.getByText('reviewed carefully')).toBeInTheDocument();
+        expect(view.getByText('apply upstream patch')).toBeInTheDocument();
+        expect(view.getByText('code not reachable')).toBeInTheDocument();
+        expect(view.getByText('Variant Alpha')).toBeInTheDocument();
+        expect(view.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(view.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+    });
+
+    test('Edit from the view opens the assessment editor', async () => {
+        mockNetwork([makeAssessment('a1', 'v1')]);
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }));
+
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Close assessment editor' })).toBeInTheDocument();
+        expect(screen.getByText('Save Changes')).toBeInTheDocument();
+    });
+
+    test('Edit from the AI assessment view opens the AI editor', async () => {
+        mockNetwork([], { aiReviewList: [makeAssessment('ai1', 'v1')] });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByText('AI Assessments'));
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        expect(within(screen.getByRole('dialog')).getByText('shared note')).toBeInTheDocument();
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Edit' }));
+
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Confirm and approve' })).toBeInTheDocument();
+    });
 });
 
 // ===========================================================================
@@ -3031,6 +3110,17 @@ describe('Review page AI review column', () => {
         verdict: 'differs' as const,
         is_stale: false,
     };
+
+    test('the assessment view shows the AI review summary', async () => {
+        mockNetwork([multiTargetAssessment], { reviews: { 'assess-1': [differsReview] } });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        await screen.findByTitle('1 differ · 1 not reviewed');
+
+        await user.click(screen.getByRole('button', { name: 'View assessment' }));
+
+        expect(within(screen.getByRole('dialog')).getByText('1 differ · 1 not reviewed')).toBeInTheDocument();
+    });
 
     test('renders one row per server-side assessment', async () => {
         // Arrange
