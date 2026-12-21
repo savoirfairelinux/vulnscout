@@ -36,7 +36,7 @@ export type LegendEntry = {
 /** Legend grid (as many columns as fit): dot, label and right-aligned count. Entries are buttons when they filter. */
 export function LegendGrid({ entries, label }: Readonly<{ entries: LegendEntry[]; label: string }>) {
     return (
-        <ul aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-1 text-[13px]">
+        <ul aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-1 text-[13px]">
             {entries.map(entry => {
                 const content = (
                     <>

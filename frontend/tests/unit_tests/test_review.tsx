@@ -149,7 +149,11 @@ jest.mock('../../src/components/TableGeneric', () => {
                     <tbody>
                         {data.map((row: any, i: number) => (
                             <tr key={i} data-testid="mock-table-row"
-                                title={row[hoverField]?.map((text: { content: string }) => text.content).join('\n')}>
+                                title={row[hoverField]?.map((text: { content: string }) => text.content).join('\n')}
+                                // Like TableGeneric, a ctrl/meta-click anywhere on a row toggles its selection.
+                                onClick={(event: any) => {
+                                    if (event.ctrlKey || event.metaKey) rowFor(row).getToggleSelectedHandler()();
+                                }}>
                                 {columns.map((col: any, ci: number) => (
                                     <td key={ci}>
                                         {col.cell ? col.cell({ row: rowFor(row), getValue: () => val(row, col) }) : null}
@@ -2743,7 +2747,7 @@ describe('Review — copying assessment ids', () => {
         expect(writeText).toHaveBeenCalledWith('ai1');
     });
 
-    test('copying from the vulnerability cell does not open the vulnerability modal', async () => {
+    test('copying from the vulnerability cell neither opens the vulnerability modal nor selects the row', async () => {
         mockNetwork([makeAssessment('a1', 'v1')]);
         render(<Review projectId="proj1" />);
         const user = userEvent.setup();
@@ -2751,12 +2755,22 @@ describe('Review — copying assessment ids', () => {
         stubClipboard(writeText);
 
         const copy = await screen.findByTitle('Copy assessment id');
-        expect(copy.closest('td')).toContainElement(screen.getByTitle('Click to view details'));
+        const idText = screen.getByTitle('Click to view details');
+        expect(copy.closest('td')).toContainElement(idText);
+        // The id text beside the button does open the modal.
+        await user.click(idText);
+        await user.click(await screen.findByText('close-vuln-modal'));
+        await waitFor(() => expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument());
+
+        // A modified click must stay on the button rather than reach the row's selection toggle.
+        await user.keyboard('{Control>}');
         await user.click(copy);
+        await user.keyboard('{/Control}');
 
         expect(writeText).toHaveBeenCalledWith('a1');
-        await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+        await screen.findByRole('status');
         expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+        expect(within(copy.closest('tr')!).getByRole('checkbox')).not.toBeChecked();
     });
 });
 
@@ -2809,6 +2823,27 @@ describe('Review — viewing assessments', () => {
 
         expect(screen.getAllByRole('dialog')).toHaveLength(1);
         expect(screen.getByRole('button', { name: 'Confirm and approve' })).toBeInTheDocument();
+    });
+
+    test.each(['custom', 'ai'] as const)('the %s view follows a background refresh and closes once the assessment is gone', async origin => {
+        const viewed = { ...makeAssessment('a1', 'v1'), origin };
+        // mockNetwork serves these arrays by reference, so mutating them changes the next refresh.
+        const listed: unknown[] = [viewed];
+        mockNetwork(origin === 'custom' ? listed : [], { aiReviewList: origin === 'ai' ? listed : [] });
+        render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+        if (origin === 'ai') await user.click(await screen.findByText('AI Assessments'));
+        await user.click(await screen.findByRole('button', { name: 'View assessment' }));
+        expect(within(screen.getByRole('dialog')).getByText('shared note')).toBeInTheDocument();
+
+        listed[0] = { ...viewed, status_notes: 'refreshed note' };
+        await act(async () => { window.dispatchEvent(new Event(AGENT_WRITE_EVENT)); });
+        await waitFor(() => expect(within(screen.getByRole('dialog')).getByText('refreshed note')).toBeInTheDocument());
+        expect(screen.queryByText('shared note')).not.toBeInTheDocument();
+
+        listed.length = 0;
+        await act(async () => { window.dispatchEvent(new Event(AGENT_WRITE_EVENT)); });
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
 });
 

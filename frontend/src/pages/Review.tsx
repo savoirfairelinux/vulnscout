@@ -201,7 +201,7 @@ function CopyIdButton({ row, copiedKey, onCopy }: {
                     event.stopPropagation();
                     onCopy(row);
                 }}
-                className={`${iconButtonClass} ${copied ? '!text-emerald-400' : ''}`}
+                className={`${iconButtonClass} shrink-0 ${copied ? '!text-emerald-400' : ''}`}
                 title={label}
                 aria-label={label}
             >
@@ -326,7 +326,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         (ReviewEditSubmission & { kind: 'delete' | 'share-notes' }) | null
     >(null);
     const [aiEditingRow, setAiEditingRow] = useState<ReviewRow | null>(null);
-    const [viewingRow, setViewingRow] = useState<{ row: ReviewRow; kind: 'assessment' | 'ai' } | null>(null);
+    const [viewing, setViewing] = useState<{ id: string; kind: 'assessment' | 'ai' } | null>(null);
     const [aiEditHasChanges, setAiEditHasChanges] = useState(false);
     const [aiEditSaving, setAiEditSaving] = useState(false);
     const [aiEditError, setAiEditError] = useState<string | null>(null);
@@ -576,8 +576,18 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
     const applySearch = () => setSearch(draftSearch.trim());
 
     const openAssessmentView = useCallback((row: ReviewRow, kind: 'assessment' | 'ai') => {
-        setViewingRow({ row, kind });
+        setViewing({ id: row.id, kind });
     }, []);
+
+    // Look the viewed row up in the live lists so a background refresh never
+    // leaves the view showing stale text.
+    const viewingRow = viewing
+        ? (viewing.kind === 'ai' ? aiAssessments : assessments).find(row => row.id === viewing.id)
+        : undefined;
+    const viewedRowGone = viewing !== null && viewingRow === undefined;
+    useEffect(() => {
+        if (viewedRowGone) setViewing(null);
+    }, [viewedRowGone]);
 
     const openAssessmentEditor = (row: ReviewRow) => {
         setEditHasUnsavedChanges(false);
@@ -1022,10 +1032,10 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
     }, []);
 
     const editViewedAssessment = () => {
-        if (!viewingRow) return;
-        setViewingRow(null);
-        if (viewingRow.kind === 'ai') openAiAssessmentEditor(viewingRow.row);
-        else openAssessmentEditor(viewingRow.row);
+        if (!viewing || !viewingRow) return;
+        setViewing(null);
+        if (viewing.kind === 'ai') openAiAssessmentEditor(viewingRow);
+        else openAssessmentEditor(viewingRow);
     };
 
     const closeAiAssessmentEditor = useCallback(() => {
@@ -1792,7 +1802,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         </>
     );
 
-    const viewedReview = viewingRow && rowReviewSummary(viewingRow.row, reviews).summary;
+    const viewedReview = viewingRow && rowReviewSummary(viewingRow, reviews).summary;
     const viewedReviewSummary = viewedReview && viewedReview.reviewed > 0
         ? describeReviewSummary(viewedReview)
         : undefined;
@@ -2159,13 +2169,13 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             {viewingRow && (
                 <ModalShell
                     isOpen={true}
-                    title={viewingRow.row.vuln_id}
-                    onClose={() => setViewingRow(null)}
+                    title={viewingRow.vuln_id}
+                    onClose={() => setViewing(null)}
                     closeLabel="Close assessment view"
                     size="large"
                     footer={
                         <ModalActions>
-                            <ModalButton onClick={() => setViewingRow(null)}>Close</ModalButton>
+                            <ModalButton onClick={() => setViewing(null)}>Close</ModalButton>
                             <ModalButton variant="primary" onClick={editViewedAssessment}>
                                 <Pencil aria-hidden="true" size={16} />
                                 Edit
@@ -2174,14 +2184,14 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     }
                 >
                     <AssessmentSummary
-                        status={viewingRow.row.simplified_status}
-                        justification={viewingRow.row.justification}
-                        impact={viewingRow.row.impact_statement}
-                        notes={viewingRow.row.status_notes}
-                        workaround={viewingRow.row.workaround}
-                        variants={viewingRow.row.variant_ids.map(vid => variantNames[vid] ?? vid.slice(0, 8))}
-                        packages={viewingRow.row.packages.map(formatPkgId)}
-                        date={formatDate(viewingRow.row.timestamp)}
+                        status={viewingRow.simplified_status}
+                        justification={viewingRow.justification}
+                        impact={viewingRow.impact_statement}
+                        notes={viewingRow.status_notes}
+                        workaround={viewingRow.workaround}
+                        variants={viewingRow.variant_ids.map(vid => variantNames[vid] ?? vid.slice(0, 8))}
+                        packages={viewingRow.packages.map(formatPkgId)}
+                        date={formatDate(viewingRow.timestamp)}
                         aiReview={viewedReviewSummary}
                     />
                 </ModalShell>

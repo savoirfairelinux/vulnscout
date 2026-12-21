@@ -616,7 +616,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
 
           {/* === CHARTS SECTION === */}
           {/* Container breakpoints track <main> (narrower when the Agent is docked); rem is 14px (index.css):
-              50rem keeps 2 cards >= 300px, 90.5rem keeps 4 cards >= 280px, 82rem keeps both tables at their 520px min. */}
+              50rem keeps 2 cards >= 300px, 90.5rem keeps 4 cards >= 280px. */}
           <div className="grid w-full grid-cols-1 gap-[24px] @[50rem]/main:grid-cols-2 @[90.5rem]/main:grid-cols-4">
 
             <OverviewCard title="Vulnerabilities by severity" aside={scope} className="min-h-[376px]">
@@ -734,6 +734,7 @@ function Metrics({ vulnerabilities, goToVulnsTabWithFilter, appendAssessment, ap
           </div>{/* end charts section */}
 
           {/* === TABLES SECTION === */}
+          {/* 82rem of <main> keeps both tables at their 520px min. */}
           <div className="grid w-full grid-cols-1 gap-[24px] @[82rem]/main:grid-cols-2">
 
             <OverviewCard
