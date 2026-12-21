@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 // @ts-expect-error TS6133
 import React, { useEffect } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import NavigationBar from '../../src/components/NavigationBar';
 import { ROUTES } from '../../src/routes';
@@ -29,6 +29,11 @@ function LocationDisplay() {
     return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
+function BackButton() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>history back</button>;
+}
+
 function RegisterGuard() {
     const { registerGuard } = useUnsavedGuard();
     useEffect(() => {
@@ -44,6 +49,7 @@ function renderWithLocation(path: string, { guarded = false } = {}) {
                 {guarded && <RegisterGuard />}
                 <NavigationBar {...DEFAULT_PROPS} />
                 <LocationDisplay />
+                <BackButton />
             </MemoryRouter>
         </UnsavedGuardProvider>,
     );
@@ -151,6 +157,20 @@ describe('NavigationBar', () => {
             expect(screen.getByTestId('location')).toHaveTextContent(ROUTES.review);
             expect(button).toHaveAttribute('aria-expanded', 'false');
             expect(list).not.toBeInTheDocument();
+        });
+
+        test('stays closed when history navigation returns to the entry it was opened on', () => {
+            renderWithLocation(ROUTES.scans);
+            const { button, list } = openMenu();
+            fireEvent.click(within(list).getByRole('link', { name: 'Vulnerabilities' }));
+
+            act(() => {
+                screen.getByRole('button', { name: 'history back' }).click();
+            });
+
+            expect(screen.getByTestId('location')).toHaveTextContent(ROUTES.scans);
+            expect(button).toHaveAttribute('aria-expanded', 'false');
+            expect(document.getElementById(button.getAttribute('aria-controls')!)).toBeNull();
         });
 
         test('closes on Escape and returns focus to the menu button', () => {

@@ -66,13 +66,17 @@ function useGuardedNavigation() {
   };
 }
 
-// Below the breakpoint the page links collapse into this dropdown. It stays open only
-// for the location it was opened on, so any navigation closes it; a guarded link
-// keeps it open behind the unsaved-changes prompt until the leave is confirmed.
+// Below the breakpoint the page links collapse into this dropdown. Any location change
+// (including Back/Forward) closes it; a guarded link keeps it open behind the
+// unsaved-changes prompt until the leave is confirmed.
 function PageMenu({ guardedClick }: Readonly<{ guardedClick: ReturnType<typeof useGuardedNavigation> }>) {
   const location = useLocation();
-  const [openedAt, setOpenedAt] = useState<string | null>(null);
-  const isOpen = openedAt === location.key;
+  const [isOpen, setIsOpen] = useState(false);
+  const [seenKey, setSeenKey] = useState(location.key);
+  if (seenKey !== location.key) {
+    setSeenKey(location.key);
+    setIsOpen(false);
+  }
   const listId = useId();
   const containerRef = useRef<HTMLLIElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -80,11 +84,11 @@ function PageMenu({ guardedClick }: Readonly<{ guardedClick: ReturnType<typeof u
   useEffect(() => {
     if (!isOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpenedAt(null);
+      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setOpenedAt(null);
+      setIsOpen(false);
       buttonRef.current?.focus();
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -100,7 +104,7 @@ function PageMenu({ guardedClick }: Readonly<{ guardedClick: ReturnType<typeof u
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setOpenedAt(isOpen ? null : location.key)}
+        onClick={() => setIsOpen(!isOpen)}
         aria-label="Menu"
         aria-expanded={isOpen}
         aria-controls={listId}
