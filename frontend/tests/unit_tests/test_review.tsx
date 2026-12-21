@@ -1915,7 +1915,7 @@ function mockNetworkWithDeferredVuln(
 }
 
 const searchAssessments = (value: string) => {
-    const input = screen.getByPlaceholderText(/Search by vulnerability/);
+    const input = screen.getByRole('searchbox', { name: 'Search' });
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: 'Enter' });
 };
@@ -2469,7 +2469,7 @@ describe('Review — filters, search and keyboard', () => {
         await screen.findByTitle('Edit assessment');
         const user = userEvent.setup();
 
-        const input = screen.getByPlaceholderText(/Search by vulnerability/);
+        const input = screen.getByRole('searchbox', { name: 'Search' });
         await user.type(input, 'pkg');
         expect(screen.getByTestId('mock-table')).toHaveAttribute('data-search', '');
 
@@ -2493,7 +2493,8 @@ describe('Review — filters, search and keyboard', () => {
         render(<Review projectId="proj1" />);
         await screen.findByTitle('Edit assessment');
 
-        const input = screen.getByPlaceholderText(/Search by vulnerability/);
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        expect(input).toHaveAccessibleDescription('Search by vulnerability, package, status, ...');
         expect(input).not.toHaveFocus();
         fireEvent.keyDown(document, { key: '/' });
         expect(input).toHaveFocus();

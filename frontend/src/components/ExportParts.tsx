@@ -27,10 +27,10 @@ export function RadioMark({ checked }: Readonly<{ checked: boolean }>) {
 
 type StepItem = { key: string; label: string; detail?: string };
 
-/** Horizontal stepper for the in-page wizard: done steps get a check, the current one is filled. */
+/** Horizontal stepper for the in-page wizard (stacked on phones): done steps get a check, the current one is filled. */
 export function StepTrack({ steps, current }: Readonly<{ steps: StepItem[]; current: number }>) {
     return (
-        <ol className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <ol className="flex flex-col gap-y-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
             {steps.map((step, index) => {
                 const done = index < current;
                 const active = index === current;
@@ -51,7 +51,7 @@ export function StepTrack({ steps, current }: Readonly<{ steps: StepItem[]; curr
                             </span>
                             {done && step.detail && <span className="max-w-[16rem] truncate text-[14px] text-neutral-400" title={step.detail}>· {step.detail}</span>}
                         </span>
-                        {index < steps.length - 1 && <span aria-hidden="true" className={`h-0.5 w-12 rounded-full ${done ? "bg-sfl-light" : "bg-white/15"}`} />}
+                        {index < steps.length - 1 && <span aria-hidden="true" className={`hidden h-0.5 w-12 rounded-full sm:block ${done ? "bg-sfl-light" : "bg-white/15"}`} />}
                     </li>
                 );
             })}

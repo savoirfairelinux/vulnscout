@@ -9,7 +9,7 @@ import { asVulnerability } from "../handlers/vulnerabilities";
 import VulnModal from "../components/VulnModal";
 import FilterOption from "../components/FilterOption";
 import { faRobot } from '@fortawesome/free-solid-svg-icons';
-import { AlertTriangle, BookOpen, Check, CircleHelp, Copy, Download, Eye, Keyboard, Pencil, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, CircleHelp, Copy, Download, Eye, Keyboard, Pencil, Trash2, Upload, X } from 'lucide-react';
 import { aiContentClass, dangerOutlineButtonClass, iconButtonClass, importExportButtonClass, primaryButtonClass, tabListClass } from '../helpers/overviewStyles';
 import { emptyCellClass, filterSelectClass, resetFiltersButtonClass, reviewCheckboxClass, rowApproveButtonClass, rowEditButtonClass, rowRejectButtonClass, vulnIdCellClass } from '../helpers/reviewStyles';
 import { ReviewEmptyState, ReviewSearchField, ReviewSpinner, ReviewTabButton, StatusPill } from '../components/ReviewParts';
@@ -1515,6 +1515,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             id: 'actions',
             header: "Actions",
             size: 140,
+            compactSize: 108,
             cell: info => (
                 <div className="flex flex-nowrap items-center gap-1">
                     <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'assessment')} />
@@ -1545,35 +1546,39 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
         id: 'ai-actions',
         header: "Actions",
         size: 280,
+        compactSize: 144,
         cell: info => (
             <div className="flex flex-nowrap items-center gap-1.5">
                 <ViewAssessmentButton onClick={() => openAssessmentView(info.row.original, 'ai')} />
                 <button
                     type="button"
                     onClick={() => handleApproveAiRow(info.row.original)}
-                    className={rowApproveButtonClass}
+                    className={`${rowApproveButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Approve AI suggestion"
                     aria-label="Approve AI suggestion"
                 >
-                    Approve
+                    <Check aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Approve</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => openAiAssessmentEditor(info.row.original)}
-                    className={rowEditButtonClass}
+                    className={`${rowEditButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Edit AI suggestion"
                     aria-label="Edit AI suggestion"
                 >
-                    Edit
+                    <Pencil aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Edit</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => handleRejectAiRow(info.row.original)}
-                    className={rowRejectButtonClass}
+                    className={`${rowRejectButtonClass} max-sm:w-8 max-sm:px-0`}
                     title="Reject AI suggestion"
                     aria-label="Reject AI suggestion"
                 >
-                    Reject
+                    <X aria-hidden="true" size={16} className="sm:hidden" />
+                    <span className="max-sm:sr-only">Reject</span>
                 </button>
             </div>
         ),
@@ -1822,7 +1827,8 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                         onChange={setDraftSearch}
                         onSearch={applySearch}
                         label="Search"
-                        placeholder="Search by vulnerability, package, status, ..."
+                        placeholder="Search…"
+                        hint="Search by vulnerability, package, status, ..."
                         ariaLabel="Search reviews"
                         className="w-[300px]"
                     />

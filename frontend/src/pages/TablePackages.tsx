@@ -3,7 +3,7 @@ import { createColumnHelper, Row } from '@tanstack/react-table'
 import { lazy, Suspense, useMemo, useState, useRef, useEffect, useCallback } from "react";
 import TableGeneric from "../components/TableGeneric";
 import FilterOption from "../components/FilterOption";
-import { BookOpen, CircleHelp, Keyboard, Search } from 'lucide-react';
+import { BookOpen, CircleHelp, Keyboard, Search, Shield } from 'lucide-react';
 import { useDocUrl } from '../helpers/useDocUrl';
 import { extractSupplierName } from '../helpers/pkgId';
 import { formatSourceName, getOriginalSourceName } from '../helpers/sourceNames';
@@ -637,20 +637,24 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                     return (
                         <button
                             type="button"
-                            className={`${cellButtonClass} ${hasVulnerabilities
+                            className={`${cellButtonClass} max-sm:px-2 ${hasVulnerabilities
                                 ? 'border-white/20 text-neutral-100 hover:bg-white/10'
                                 : 'border-white/10 text-neutral-400 hover:bg-white/5'}`}
+                            title="Show Vulnerabilities"
+                            aria-label="Show Vulnerabilities"
                             onClick={() => {
                                 const { id, inventoryVariantIds } = info.getValue();
                                 onShowVulns?.(id, matchConditionError ? undefined : appliedMatchCondition || undefined, inventoryVariantIds);
                             }}
                             >
-                            Show Vulnerabilities
+                            <Shield aria-hidden="true" size={16} className="sm:hidden" />
+                            <span className="max-sm:sr-only">Show Vulnerabilities</span>
                         </button>
                     );
                 },
                 enableSorting: false,
-                size: 175
+                size: 175,
+                compactSize: 48
             })
         ]
     }, [onShowVulns, appliedMatchCondition, matchConditionError, matchingVulnerabilityIds, matchedFindingCount, dependencyError, compilerError, compilerDocuments, severityBreakdown, maxVulnerabilityCount]);
@@ -727,7 +731,8 @@ function TablePackages({ packages, vulnerabilities = emptyVulnerabilities, onSho
                 onChange={setDraftSearch}
                 onSearch={applySearch}
                 label="Search"
-                placeholder="Search by package name, version, ..."
+                placeholder="Search…"
+                hint="Search by package name, version, ..."
                 ariaLabel="Search packages"
                 icon={<Search aria-hidden="true" size={16} />}
                 className="w-[300px]"

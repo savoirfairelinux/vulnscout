@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowUpShortWide, faArrowDownWideShort, faSort, faCircleQuestion } from "@fortawesome/free-solid-svg-icons";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleHelp } from 'lucide-react';
-import { ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect, useId } from "react";
+import { CSSProperties, ReactNode, useMemo, useRef, useState, useEffect, useCallback, useLayoutEffect, useId } from "react";
 import Fuse from 'fuse.js';
 import { useLocalStorageState } from '../handlers/localStorage';
 
@@ -12,6 +12,8 @@ declare module '@tanstack/react-table' {
     interface ColumnDefBase<TData extends RowData, TValue = unknown> {
         HintText?: ReactNode | ((data: TData, value: TValue) => ReactNode);
         HintAriaLabel?: string;
+        /** Width in px below `sm`, where the header label is hidden and the cells should render icon-only. */
+        compactSize?: number;
     }
 }
 
@@ -26,6 +28,12 @@ function isPinnedColumn(columnId: string): boolean {
     return leftPinnedColumnIds.has(columnId) || rightPinnedColumnIds.has(columnId);
 }
 
+function getCompactSize(columnDef: unknown): number | undefined {
+    return (columnDef as { compactSize?: number }).compactSize;
+}
+
+const compactColumnClassName = 'max-sm:!w-[var(--compact-width)] max-sm:!min-w-[var(--compact-width)] max-sm:px-2';
+
 // Pinned columns keep their width and cast a shadow only while other columns scroll beneath them.
 function columnLayoutClassName(columnId: string, pinnedBackground: string, shadows: PinnedShadows): string {
     if (leftPinnedColumnIds.has(columnId)) {
@@ -37,13 +45,15 @@ function columnLayoutClassName(columnId: string, pinnedBackground: string, shado
     return 'flex-auto';
 }
 
-function bodyCellClassName(columnId: string, shadows: PinnedShadows, refreshed = false): string {
+function bodyCellClassName(column: { id: string, columnDef: unknown }, shadows: PinnedShadows, refreshed = false): string {
+    const columnId = column.id;
+    const compact = getCompactSize(column.columnDef) === undefined ? '' : ` ${compactColumnClassName}`;
     if (refreshed) {
         const padding = refreshedUnpaddedCellColumnIds.has(columnId) ? 'p-0' : 'px-4 py-[14px]';
-        return `${padding} flex items-center text-left ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
+        return `${padding} flex items-center text-left ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}${compact}`;
     }
     const padding = unpaddedCellColumnIds.has(columnId) ? 'p-0' : 'p-4';
-    return `${padding} border border-slate-500 ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}`;
+    return `${padding} border border-slate-500 ${columnLayoutClassName(columnId, 'bg-inherit', shadows)}${compact}`;
 }
 
 // The refreshed look keeps only whole-cell actions unpadded; links and buttons sit inside padded cells.
@@ -321,6 +331,13 @@ function TableGeneric<DataType> ({
         return () => observer.disconnect()
     }, [measureHeaders, visibleColumnKey])
     const columnWidth = (column: { id: string, getSize: () => number }) => Math.max(column.getSize(), headerMinWidths[column.id] ?? 0)
+    const columnStyle = (column: { id: string, getSize: () => number, columnDef: unknown }): CSSProperties => {
+        const width = columnWidth(column)
+        const compactSize = getCompactSize(column.columnDef)
+        return compactSize === undefined
+            ? { width, minWidth: width }
+            : { width, minWidth: width, '--compact-width': `${compactSize}px` } as CSSProperties
+    }
     const tableMinWidth = visibleColumns.reduce((total, column) => total + columnWidth(column), 0)
 
     const [pinnedShadows, setPinnedShadows] = useState<PinnedShadows>({ left: false, right: false })
@@ -522,9 +539,10 @@ function TableGeneric<DataType> ({
                                         refreshed
                                             ? `px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.07em] text-neutral-200 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`
                                             : `p-4 border border-slate-600 ${isPinnedColumn(header.column.id) ? '' : 'relative '}${columnLayoutClassName(header.column.id, 'bg-slate-700', pinnedShadows)}`,
-                                        header.column.getCanSort() ? 'cursor-pointer select-none' : ''
+                                        header.column.getCanSort() ? 'cursor-pointer select-none' : '',
+                                        getCompactSize(header.column.columnDef) === undefined ? '' : compactColumnClassName
                                     ].join(' ')}
-                                    style={{width: columnWidth(header.column), minWidth: columnWidth(header.column)}}
+                                    style={columnStyle(header.column)}
                                     aria-sort={refreshed && sortDirection ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
                                     onClick={header.column.getToggleSortingHandler()}
                                 >
@@ -539,10 +557,9 @@ function TableGeneric<DataType> ({
                                     >
                                         {header.isPlaceholder
                                             ? null
-                                            : flexRender(
-                                                header.column.columnDef.header,
-                                                header.getContext()
-                                            )}
+                                            : getCompactSize(header.column.columnDef) === undefined
+                                                ? flexRender(header.column.columnDef.header, header.getContext())
+                                                : <span className="max-sm:sr-only">{flexRender(header.column.columnDef.header, header.getContext())}</span>}
                                         {hintText && (
                                             <button
                                                 type="button"
@@ -638,11 +655,8 @@ function TableGeneric<DataType> ({
                                             return (
                                             <td
                                                 key={cell.id}
-                                                className={bodyCellClassName(cell.column.id, pinnedShadows, refreshed)}
-                                                style={{
-                                                    width: columnWidth(cell.column),
-                                                    minWidth: columnWidth(cell.column),
-                                                }}
+                                                className={bodyCellClassName(cell.column, pinnedShadows, refreshed)}
+                                                style={columnStyle(cell.column)}
                                             >
                                                 {flexRender(
                                                     cell.column.columnDef.cell,
@@ -686,11 +700,8 @@ function TableGeneric<DataType> ({
                                         return (
                                         <td
                                             key={cell.id}
-                                            className={bodyCellClassName(cell.column.id, pinnedShadows, refreshed)}
-                                            style={{
-                                                width: columnWidth(cell.column),
-                                                minWidth: columnWidth(cell.column),
-                                            }}
+                                            className={bodyCellClassName(cell.column, pinnedShadows, refreshed)}
+                                            style={columnStyle(cell.column)}
                                         >
                                             {flexRender(
                                                 cell.column.columnDef.cell,

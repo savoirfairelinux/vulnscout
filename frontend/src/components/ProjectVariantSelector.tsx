@@ -376,7 +376,7 @@ function ProjectVariantSelector({ defaultProject, defaultScope, includeOutdated 
                 title={triggerLabel}
             >
                 <div className="flex min-w-0 max-w-[240px] flex-col items-start leading-none">
-                    <span aria-hidden="true" className="max-w-full truncate text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
+                    <span aria-hidden="true" className="max-w-full truncate text-[11px] font-semibold uppercase tracking-[0.12em] text-cyan-200/80">Project · Variant</span>
                     <span className="mt-1 flex min-w-0 max-w-full items-baseline gap-1 text-[13px]">
                         <span className="truncate font-semibold">{projectLabel}</span>
                         <span aria-hidden="true" className="opacity-60">/</span>

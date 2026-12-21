@@ -8,6 +8,8 @@ type Props = {
     onChange: (value: string) => void;
     onSearch: () => void | Promise<void>;
     placeholder: string;
+    /** Full search hint, shown as the field's tooltip when the placeholder is shortened. */
+    hint?: string;
     ariaLabel: string;
     loading?: boolean;
     ariaInvalid?: boolean;
@@ -29,6 +31,7 @@ const ExplicitSearchInput = forwardRef<HTMLInputElement, Readonly<Props>>(functi
     onChange,
     onSearch,
     placeholder,
+    hint,
     ariaLabel,
     loading = false,
     ariaInvalid = false,
@@ -56,6 +59,7 @@ const ExplicitSearchInput = forwardRef<HTMLInputElement, Readonly<Props>>(functi
             aria-invalid={ariaInvalid}
             className={refreshedClassName ?? inputClassName}
             placeholder={placeholder}
+            title={hint}
         />
     );
 

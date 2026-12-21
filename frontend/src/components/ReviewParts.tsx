@@ -12,13 +12,15 @@ type SearchFieldProps = {
     onChange: (value: string) => void;
     onSearch: () => void | Promise<void>;
     placeholder: string;
+    /** Full search hint, shown as the field's tooltip when the placeholder is shortened. */
+    hint?: string;
     ariaLabel: string;
     className?: string;
 };
 
 /** Search input with the explicit search button drawn as a leading magnifier. */
 export const ReviewSearchField = forwardRef<HTMLInputElement, Readonly<SearchFieldProps>>(function ReviewSearchField({
-    id, label, value, onChange, onSearch, placeholder, ariaLabel, className = "",
+    id, label, value, onChange, onSearch, placeholder, hint, ariaLabel, className = "",
 }, ref) {
     const applySearch = () => void onSearch();
     return (
@@ -37,6 +39,7 @@ export const ReviewSearchField = forwardRef<HTMLInputElement, Readonly<SearchFie
                 }}
                 type="search"
                 placeholder={placeholder}
+                title={hint}
                 className={[
                     "h-9 w-full rounded-[10px] border border-white/15 bg-transparent pl-10 pr-3 text-[14px] text-neutral-100 placeholder-neutral-400 transition-colors hover:border-white/25",
                     "focus:outline-none focus-visible:border-sfl-light focus-visible:ring-2 focus-visible:ring-sfl-light focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-800",

@@ -353,7 +353,8 @@ describe('Packages Table', () => {
     test('package search applies only with the button or Enter', async () => {
         render(<TablePackages packages={packages} />);
         const user = userEvent.setup();
-        const input = screen.getByPlaceholderText('Search by package name, version, ...');
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        expect(input.title).toBe('Search by package name, version, ...');
 
         await user.type(input, 'aaabbbccc');
         expect(screen.getByText('xxxyyyzzz')).toBeTruthy();

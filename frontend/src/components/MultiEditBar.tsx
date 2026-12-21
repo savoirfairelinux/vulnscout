@@ -263,49 +263,52 @@ function MultiEditBar ({vulnerabilities, selectedVulns, resetVulns, appendAssess
                     </span>
                 </div>
 
-                <button
-                    type="button"
-                    className={selectionBarButtonClass()}
-                    disabled={!hasSelection}
-                    onClick={() => { hideBanner(); resetVulns(); }}
-                >
-                    <X aria-hidden="true" size={16} />
-                    Reset selection
-                </button>
+                {/* Phones collapse the idle bar to its count so it doesn't take half the screen. */}
+                <div className={hasSelection ? "contents" : "contents max-sm:hidden"}>
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass()}
+                        disabled={!hasSelection}
+                        onClick={() => { hideBanner(); resetVulns(); }}
+                    >
+                        <X aria-hidden="true" size={16} />
+                        Reset selection
+                    </button>
 
-                <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/15" />
+                    <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/15" />
 
-                <BulkAssessmentAction
-                    key={JSON.stringify([projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation])}
-                    vulnerabilities={vulnerabilities}
-                    selectedVulns={selectedVulns}
-                    context={{ page: 'vulnerabilities', projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation }}
-                    disabled={isLoading}
-                    onPrepare={() => { hideBanner(); setPanelOpened(0); }}
-                    onError={message => triggerBanner(message, 'error')}
-                />
+                    <BulkAssessmentAction
+                        key={JSON.stringify([projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation])}
+                        vulnerabilities={vulnerabilities}
+                        selectedVulns={selectedVulns}
+                        context={{ page: 'vulnerabilities', projectId, variantId, baseVariantId, compareOperation, variantIds, multiOperation }}
+                        disabled={isLoading}
+                        onPrepare={() => { hideBanner(); setPanelOpened(0); }}
+                        onError={message => triggerBanner(message, 'error')}
+                    />
 
-                <button
-                    type="button"
-                    className={selectionBarButtonClass(panelOpened === 1)}
-                    disabled={!hasSelection}
-                    aria-pressed={panelOpened === 1}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 1 ? 0 : 1); }}
-                >
-                    <PenLine aria-hidden="true" size={16} />
-                    Change status
-                </button>
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass(panelOpened === 1)}
+                        disabled={!hasSelection}
+                        aria-pressed={panelOpened === 1}
+                        onClick={() => { hideBanner(); setPanelOpened(panelOpened == 1 ? 0 : 1); }}
+                    >
+                        <PenLine aria-hidden="true" size={16} />
+                        Change status
+                    </button>
 
-                <button
-                    type="button"
-                    className={selectionBarButtonClass(panelOpened === 2)}
-                    disabled={!hasSelection}
-                    aria-pressed={panelOpened === 2}
-                    onClick={() => { hideBanner(); setPanelOpened(panelOpened == 2 ? 0 : 2); }}
-                >
-                    <Clock aria-hidden="true" size={16} />
-                    Change time estimate
-                </button>
+                    <button
+                        type="button"
+                        className={selectionBarButtonClass(panelOpened === 2)}
+                        disabled={!hasSelection}
+                        aria-pressed={panelOpened === 2}
+                        onClick={() => { hideBanner(); setPanelOpened(panelOpened == 2 ? 0 : 2); }}
+                    >
+                        <Clock aria-hidden="true" size={16} />
+                        Change time estimate
+                    </button>
+                </div>
             </div>
         </div>
 

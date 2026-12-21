@@ -615,6 +615,7 @@ describe('Vulnerability Table', () => {
 
         const user = userEvent.setup();
         const search_bar = await screen.getByRole('searchbox');
+        expect(search_bar).toHaveAccessibleDescription('Search by ID, packages, description, ...');
 
         await user.type(search_bar, '2018-5678');
         await user.click(screen.getByRole('button', { name: 'Search vulnerabilities' }));

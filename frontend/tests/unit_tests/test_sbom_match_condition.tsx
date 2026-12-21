@@ -89,7 +89,7 @@ describe('SBOM match condition', () => {
     test('keeps search and match-condition help beside their respective inputs', () => {
         render(<TablePackages packages={packages} vulnerabilities={vulnerabilities} />);
 
-        const searchInput = screen.getByPlaceholderText('Search by package name, version, ...');
+        const searchInput = screen.getByRole('searchbox', { name: 'Search' });
         const searchButton = screen.getByRole('button', { name: 'Search packages' });
         const searchHelp = screen.getByRole('button', { name: 'search syntax helper' });
         const matchConditionInput = screen.getByLabelText('Match condition');

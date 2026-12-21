@@ -2054,7 +2054,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
                         Hide Vulnerability Scan
                     </ToolbarToggle>
 
-                    <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/25" />
+                    <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-white/25 sm:block" />
                     <span className="text-[13px] font-semibold text-sky-100">Show:</span>
                     <ScannerToggle source="grype" pressed={showGrype} onClick={() => setShowGrype(v => !v)} title={showGrype ? "Grype scans visible" : "Grype scans hidden"}>
                         Grype

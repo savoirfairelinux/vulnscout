@@ -10,6 +10,8 @@ type SearchFieldProps = {
     onChange: (value: string) => void;
     onSearch: () => void;
     placeholder: string;
+    /** Full search hint, shown as the field's tooltip when the placeholder is shortened. */
+    hint?: string;
     /** Accessible name of the apply button shown as the leading icon. */
     ariaLabel: string;
     icon: ReactNode;
@@ -21,7 +23,7 @@ type SearchFieldProps = {
 
 /** 36px toolbar field that applies on Enter or on its leading icon button; the label is for screen readers only. */
 export const PackagesSearchField = forwardRef<HTMLInputElement, Readonly<SearchFieldProps>>(function PackagesSearchField({
-    id, label, value, onChange, onSearch, placeholder, ariaLabel, icon, ariaInvalid = false, mono = false, inputType = "search", className = "",
+    id, label, value, onChange, onSearch, placeholder, hint, ariaLabel, icon, ariaInvalid = false, mono = false, inputType = "search", className = "",
 }, ref) {
     return (
         <div className={`relative flex h-9 items-center ${className}`}>
@@ -40,6 +42,7 @@ export const PackagesSearchField = forwardRef<HTMLInputElement, Readonly<SearchF
                 type={inputType}
                 aria-invalid={ariaInvalid}
                 placeholder={placeholder}
+                title={hint}
                 className={[
                     "h-9 w-full rounded-[10px] border bg-transparent pl-10 pr-3 text-neutral-100 placeholder-neutral-400 transition-colors",
                     mono ? "font-mono text-[13px]" : "text-[14px]",

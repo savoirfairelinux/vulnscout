@@ -25,7 +25,7 @@ import { Link } from "react-router-dom";
 import { ROUTES } from "../routes";
 
 type SourceBanner = { message: string; type: 'error' | 'success' } | null;
-import { BookOpen, CircleHelp, Keyboard, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, CircleHelp, Keyboard, Pencil, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { choicePillClass, outlineButtonClass } from '../helpers/overviewStyles';
 import { choiceFocusClass, formatIsoDate, vulnCellButtonClass, vulnDropdownFieldClass, vulnDropdownLabelClass, vulnDropdownPanelClass, vulnResetFiltersButtonClass, vulnToolbarIconButtonClass } from '../helpers/vulnerabilityStyles';
 import { AffectedPackages, EpssScore, Kbd, KnownExploitedBadge, VulnDropdownButton, VulnStatusPill } from '../components/VulnerabilityTableParts';
@@ -1217,20 +1217,24 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     <div className="flex h-full items-center">
                     <button
                         type="button"
-                        className={vulnCellButtonClass}
+                        className={`${vulnCellButtonClass} max-sm:px-2`}
+                        title="Edit"
+                        aria-label="Edit"
                         onClick={() => {
                           const vuln = info.getValue();
                           handleEditClick(vuln);
                           setIsEditing(true);
                       }}
                     >
-                        Edit
+                        <Pencil aria-hidden="true" size={16} className="sm:hidden" />
+                        <span className="max-sm:sr-only">Edit</span>
                     </button>
 
                     </div>
                 ),
                 enableSorting: false,
-                size: 90
+                size: 90,
+                compactSize: 48
             })
         ]
     }, [handleEditClick, searchFilteredData, showCustomSeverityFilter, severityRange, nvdProgress, epssProgress, euvdProgress, showingOutdated]);
@@ -1591,7 +1595,8 @@ function TableVulnerabilities ({ vulnerabilities, includeOutdated = false, dataR
                     onChange={setDraftSearch}
                     onSearch={applySearch}
                     label="Search"
-                    placeholder="Search by ID, packages, description, ..."
+                    placeholder="Search…"
+                    hint="Search by ID, packages, description, ..."
                     ariaLabel="Search vulnerabilities"
                     loading={descriptionSearchLoading}
                 />
