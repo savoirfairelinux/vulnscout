@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import ScansHandler from "../handlers/scans";
 import type { Scan, ScanDiff, FindingDiffEntry, FindingUpgradeEntry, PackageDiffEntry, PackageUpgradeEntry, AssessmentDiffEntry, GlobalResult } from "../handlers/scans";
 import Operations from "../handlers/operations";
@@ -11,7 +12,7 @@ import { extractSupplierName } from "../helpers/pkgId";
 import { formatSourceName } from "../helpers/sourceNames";
 import { downloadJson } from "../helpers/exportJson";
 import { Book, Check, Crosshair, Download, Filter, LoaderCircle, PencilLine, Plus, Trash2, Upload, X } from "lucide-react";
-import { SCANNER_COLORS, iconButtonClass, outlineButtonClass, primaryButtonClass, tabClass, tabCountClass, tabListClass, toolbarButtonClass, toolbarPrimaryButtonClass } from "../helpers/overviewStyles";
+import { SCANNER_COLORS, iconButtonClass, primaryButtonClass, segmentClass, segmentGroupClass, tabClass, tabCountClass, tabListClass, toolbarButtonClass, toolbarPrimaryButtonClass } from "../helpers/overviewStyles";
 import { chipClass, countBubbleClass, dialogRowClass, dialogTableClass, dialogTableWrapClass, dialogThClass, dialogTheadClass, smallInputClass } from "../helpers/dialogStyles";
 import { Badge, HistoryCard, Overline, PageToolbar, StatBlock, StatRow, TimelineItem, ToolbarToggle } from "../components/HistoryWidgets";
 import { ChangeSummary, HistoryEmptyState, ImportMarker, RunMarker, ScannerMarker, ScannerToggle } from "../components/ScanCards";
@@ -27,7 +28,7 @@ import type { Variant } from "../handlers/variant";
 import Projects from "../handlers/project";
 import type { ScanConfiguration } from "../handlers/project";
 import Vulnerabilities from "../handlers/vulnerabilities";
-import ModalShell, { ModalActions, ModalButton } from "../components/ModalShell";
+import ModalShell from "../components/ModalShell";
 import type { AgentViewContext } from "../types/agent";
 
 type Props = {
@@ -136,7 +137,7 @@ function FindingDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{entries.length}</span>
@@ -152,7 +153,7 @@ function FindingDiffTable({ entries, label, colorClass }: {
             {entries.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className={`max-h-48 ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -200,7 +201,7 @@ function FindingUpgradeDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{entries.length}</span>
@@ -216,7 +217,7 @@ function FindingUpgradeDiffTable({ entries, label, colorClass }: {
             {entries.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className={`max-h-48 ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -262,7 +263,7 @@ function PackageDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{entries.length}</span>
@@ -280,7 +281,7 @@ function PackageDiffTable({ entries, label, colorClass }: {
             {entries.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className={`max-h-48 ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -321,7 +322,7 @@ function PackageUpgradeDiffTable({ entries, label, colorClass }: {
         : entries;
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{entries.length}</span>
@@ -339,7 +340,7 @@ function PackageUpgradeDiffTable({ entries, label, colorClass }: {
             {entries.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className={`max-h-48 ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -392,7 +393,7 @@ function AssessmentDiffTable({ entries, label, colorClass = "text-white" }: {
     const hasTargets = entries.some(entry => entry.targets?.length);
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{entries.length}</span>
@@ -408,7 +409,7 @@ function AssessmentDiffTable({ entries, label, colorClass = "text-white" }: {
             {entries.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                    <div className={`max-h-[70vh] ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -472,7 +473,7 @@ function VulnDiffList({ vulns, label, colorClass, originMap, sourceLabel = 'Orig
         : vulns;
 
     return (
-        <div className="mb-6 last:mb-0">
+        <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between mb-2 gap-3">
                 <h3 className={`flex items-center gap-2 text-[14px] font-semibold ${colorClass}`}>
                     {label} <span className={countBubbleClass}>{vulns.length}</span>
@@ -490,7 +491,7 @@ function VulnDiffList({ vulns, label, colorClass, originMap, sourceLabel = 'Orig
             {vulns.length === 0 ? (
                 <p className="text-[13px] text-neutral-400">None</p>
             ) : (
-                <div className={`max-h-64 ${dialogTableWrapClass}`}>
+                <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                     <table className={dialogTableClass}>
                         <thead className={dialogTheadClass}>
                             <tr>
@@ -553,9 +554,6 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
             onClose={onClose}
             testId="scan-result-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={
-                <ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>
-            }
         >
             {/* Tab bar */}
             {data && (
@@ -597,12 +595,12 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
             )}
 
             {/* Body */}
-            <div className="flex-1 space-y-4 overflow-auto px-6 py-5 text-neutral-200">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
                 {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
                 {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
 
                 {data && section === 'packages' && (
-                    <div className={`max-h-[70vh] ${dialogTableWrapClass}`}>
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                         <table className={dialogTableClass}>
                             <thead className={dialogTheadClass}>
                                 <tr>
@@ -627,7 +625,7 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'findings' && (
-                    <div className={`max-h-[70vh] ${dialogTableWrapClass}`}>
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                         <table className={dialogTableClass}>
                             <thead className={dialogTheadClass}>
                                 <tr>
@@ -654,7 +652,7 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'vulnerabilities' && (
-                    <div className={`max-h-[70vh] ${dialogTableWrapClass}`}>
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                         <table className={dialogTableClass}>
                             <thead className={dialogTheadClass}>
                                 <tr>
@@ -675,7 +673,7 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
                 )}
 
                 {data && section === 'assessments' && (
-                    <div className={`max-h-[70vh] ${dialogTableWrapClass}`}>
+                    <div className={`min-h-0 flex-1 ${dialogTableWrapClass}`}>
                         <table className={dialogTableClass}>
                             <thead className={dialogTheadClass}>
                                 <tr>
@@ -706,6 +704,165 @@ function GlobalResultModal({ scanId, onClose }: { scanId: string; onClose: () =>
     );
 }
 
+type DiffTone = 'added' | 'removed' | 'upgraded' | 'unchanged';
+type DiffGroup = { key: string; label: string; count: number; tone: DiffTone; content: ReactNode };
+type DiffView = { label: string; intro?: ReactNode; groups: DiffGroup[] };
+
+const DIFF_TONE_COUNT_CLASS: Record<DiffTone, string> = {
+    added: 'bg-emerald-500/15 text-emerald-300',
+    removed: 'bg-red-500/15 text-red-300',
+    upgraded: 'bg-amber-500/15 text-amber-300',
+    unchanged: 'bg-white/10 text-neutral-400',
+};
+
+/** Segmented sub-tabs: one diff group (added, removed, …) is shown at a time. */
+function DiffGroupTabs({ label, groups, selected, onSelect }: {
+    label: string;
+    groups: DiffGroup[];
+    selected: string;
+    onSelect: (key: string) => void;
+}) {
+    return (
+        <div className={`${segmentGroupClass} flex-wrap self-start`} role="group" aria-label={label}>
+            {groups.map(g => (
+                <button key={g.key} type="button" aria-pressed={g.key === selected} className={segmentClass(g.key === selected)} onClick={() => onSelect(g.key)}>
+                    {g.label}
+                    <span className={`rounded-full px-2 py-px text-[12px] font-semibold tabular-nums ${DIFF_TONE_COUNT_CLASS[g.count > 0 ? g.tone : 'unchanged']}`}>
+                        {g.count.toLocaleString()}
+                    </span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function buildDiffView(diff: ScanDiff, section: Section, isToolScan: boolean): DiffView {
+    const assessmentsAdded = Array.isArray(diff.assessments_added) ? diff.assessments_added : [];
+    const assessmentsRemoved = Array.isArray(diff.assessments_removed) ? diff.assessments_removed : [];
+    const assessmentsUnchanged = Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged : [];
+    const showsAll = diff.is_first || isToolScan;
+
+    switch (section) {
+    case 'packages':
+        if (diff.is_first) return {
+            label: 'Package changes',
+            intro: `This is the first scan — all ${diff.package_count.toLocaleString()} packages are new.`,
+            groups: [{ key: 'all', label: 'All', count: diff.packages_added.length, tone: 'added',
+                content: <PackageDiffTable entries={diff.packages_added} label="All packages" colorClass="text-cyan-300" /> }],
+        };
+        return { label: 'Package changes', groups: [
+            { key: 'added', label: 'Added', count: diff.packages_added.length, tone: 'added',
+                content: <PackageDiffTable entries={diff.packages_added} label="Added packages" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.packages_removed.length, tone: 'removed',
+                content: <PackageDiffTable entries={diff.packages_removed} label="Removed packages" colorClass="text-red-300" /> },
+            { key: 'upgraded', label: 'Upgraded', count: diff.packages_upgraded.length, tone: 'upgraded',
+                content: <PackageUpgradeDiffTable entries={diff.packages_upgraded} label="Upgraded packages" colorClass="text-amber-300" /> },
+            { key: 'unchanged', label: 'Unchanged', count: diff.packages_unchanged.length, tone: 'unchanged',
+                content: <PackageDiffTable entries={diff.packages_unchanged} label="Unchanged packages" colorClass="text-neutral-300" /> },
+        ] };
+    case 'findings': {
+        if (showsAll) {
+            const entries = diff.all_findings ?? diff.findings_added;
+            return {
+                label: 'Finding changes',
+                intro: diff.is_first
+                    ? `This is the first scan — all ${diff.finding_count.toLocaleString()} findings are listed below.`
+                    : `All ${diff.finding_count.toLocaleString()} findings detected by this scan.`,
+                groups: [{ key: 'all', label: 'All', count: entries.length, tone: 'added',
+                    content: <FindingDiffTable entries={entries} label="All findings" colorClass="text-cyan-300" /> }],
+            };
+        }
+        const groups: DiffGroup[] = [
+            { key: 'added', label: 'Added', count: diff.findings_added.length, tone: 'added',
+                content: <FindingDiffTable entries={diff.findings_added} label="Added findings" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.findings_removed.length, tone: 'removed',
+                content: <FindingDiffTable entries={diff.findings_removed} label="Removed findings" colorClass="text-red-300" /> },
+        ];
+        if (diff.findings_upgraded.length > 0) groups.push(
+            { key: 'upgraded', label: 'Upgraded', count: diff.findings_upgraded.length, tone: 'upgraded',
+                content: <FindingUpgradeDiffTable entries={diff.findings_upgraded} label="Findings on upgraded packages" colorClass="text-amber-300" /> },
+        );
+        groups.push(
+            { key: 'unchanged', label: 'Unchanged', count: diff.findings_unchanged.length, tone: 'unchanged',
+                content: <FindingDiffTable entries={diff.findings_unchanged} label="Unchanged findings" colorClass="text-neutral-300" /> },
+        );
+        return { label: 'Finding changes', groups };
+    }
+    case 'vulnerabilities': {
+        if (showsAll) {
+            const vulns = diff.all_vulns ?? diff.vulns_added;
+            return {
+                label: 'Vulnerability changes',
+                intro: diff.is_first
+                    ? `This is the first scan — all ${diff.vuln_count.toLocaleString()} vulnerabilities are listed below.`
+                    : `All ${diff.vuln_count.toLocaleString()} vulnerabilities detected by this scan.`,
+                groups: [{ key: 'all', label: 'All', count: vulns.length, tone: 'added',
+                    content: <VulnDiffList vulns={vulns} label="All vulnerabilities" colorClass="text-cyan-300" /> }],
+            };
+        }
+        const originMap: Record<string, string[]> = {};
+        for (const f of diff.findings_removed) {
+            if (f.origin) {
+                const origins = originMap[f.vulnerability_id] || [];
+                if (!origins.includes(f.origin)) origins.push(f.origin);
+                originMap[f.vulnerability_id] = origins;
+            }
+        }
+        return { label: 'Vulnerability changes', groups: [
+            { key: 'added', label: 'New', count: diff.vulns_added.length, tone: 'added',
+                content: <VulnDiffList vulns={diff.vulns_added} label="New vulnerabilities" colorClass="text-emerald-300" /> },
+            { key: 'removed', label: 'Removed', count: diff.vulns_removed.length, tone: 'removed',
+                content: <VulnDiffList vulns={diff.vulns_removed} label="Removed vulnerabilities" colorClass="text-red-300" originMap={originMap} /> },
+            { key: 'unchanged', label: 'Unchanged', count: diff.vulns_unchanged.length, tone: 'unchanged',
+                content: <VulnDiffList vulns={diff.vulns_unchanged} label="Unchanged vulnerabilities" colorClass="text-neutral-300" /> },
+        ] };
+    }
+    case 'assessments': {
+        if (diff.is_first) return {
+            label: 'Assessment changes',
+            intro: `This is the first scan — all ${(diff.assessment_count ?? 0).toLocaleString()} assessments were created during this import.`,
+            groups: [{ key: 'all', label: 'All', count: assessmentsAdded.length, tone: 'added',
+                content: <AssessmentDiffTable entries={assessmentsAdded} label="All assessments" colorClass="text-cyan-300" /> }],
+        };
+        return {
+            label: 'Assessment changes',
+            intro: `${assessmentsAdded.length.toLocaleString()} new, ${assessmentsRemoved.length.toLocaleString()} removed, ${assessmentsUnchanged.length.toLocaleString()} unchanged assessment(s).`,
+            groups: [
+                { key: 'added', label: 'New', count: assessmentsAdded.length, tone: 'added',
+                    content: <AssessmentDiffTable entries={assessmentsAdded} label="New assessments" colorClass="text-emerald-300" /> },
+                { key: 'removed', label: 'Removed', count: assessmentsRemoved.length, tone: 'removed',
+                    content: <AssessmentDiffTable entries={assessmentsRemoved} label="Removed assessments" colorClass="text-red-300" /> },
+                { key: 'unchanged', label: 'Unchanged', count: assessmentsUnchanged.length, tone: 'unchanged',
+                    content: <AssessmentDiffTable entries={assessmentsUnchanged} label="Unchanged assessments" colorClass="text-neutral-300" /> },
+            ],
+        };
+    }
+    case 'newly_detected': {
+        const findings = diff.newly_detected_findings_list ?? [];
+        const vulns = diff.newly_detected_vulns_list ?? [];
+        const assessments = diff.newly_detected_assessments_list ?? [];
+        return {
+            label: 'New discoveries',
+            intro: <>Findings and vulnerabilities discovered by the tool scan that were <strong className="font-semibold text-purple-300">not previously known</strong> — they are new items not found in the SBOM or any earlier tool scan.</>,
+            groups: [
+                { key: 'findings', label: 'New findings', count: findings.length, tone: 'added',
+                    content: findings.length > 0
+                        ? <FindingDiffTable entries={findings} label="New findings discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new findings discovered.</p> },
+                { key: 'vulnerabilities', label: 'New vulnerabilities', count: vulns.length, tone: 'added',
+                    content: vulns.length > 0
+                        ? <VulnDiffList vulns={vulns} label="New vulnerabilities discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new vulnerabilities discovered.</p> },
+                { key: 'assessments', label: 'New assessments', count: assessments.length, tone: 'added',
+                    content: assessments.length > 0
+                        ? <AssessmentDiffTable entries={assessments} label="New assessments discovered" colorClass="text-emerald-300" />
+                        : <p className="text-[13px] text-neutral-400">No new assessments discovered.</p> },
+            ],
+        };
+    }
+    }
+}
+
 function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: string; onClose: () => void }) {
     const [diff, setDiff] = useState<ScanDiff | null>(null);
     const [loading, setLoading] = useState(true);
@@ -726,6 +883,16 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             });
     }, [scanId]);
 
+    const [group, setGroup] = useState<string | null>(null);
+    const selectSection = (next: Section) => {
+        setSection(next);
+        setGroup(null);
+    };
+    const view = diff ? buildDiffView(diff, section, isToolScan) : null;
+    const activeGroup = view
+        ? view.groups.find(g => g.key === group) ?? view.groups.find(g => g.count > 0) ?? view.groups[0]
+        : undefined;
+
     const tabCls = (s: Section) => tabClass(section === s);
 
     return (
@@ -736,15 +903,12 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             onClose={onClose}
             testId="scan-diff-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={
-                <ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>
-            }
         >
             {/* Tab bar */}
             {diff && (
                 <div className={`${tabListClass} mx-6 mt-4`}>
                     {!isToolScan && (
-                    <button className={tabCls('packages')} onClick={() => setSection('packages')}>
+                    <button className={tabCls('packages')} onClick={() => selectSection('packages')}>
                         Packages
                         {diff.is_first ? (
                             <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
@@ -768,7 +932,7 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
                         )}
                     </button>
                     )}
-                    <button className={tabCls('findings')} onClick={() => setSection('findings')}>
+                    <button className={tabCls('findings')} onClick={() => selectSection('findings')}>
                         Findings
                         {(diff.is_first || isToolScan) ? (
                             <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
@@ -791,7 +955,7 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
                             </>
                         )}
                     </button>
-                    <button className={tabCls('vulnerabilities')} onClick={() => setSection('vulnerabilities')}>
+                    <button className={tabCls('vulnerabilities')} onClick={() => selectSection('vulnerabilities')}>
                         Vulnerabilities
                         {(diff.is_first || isToolScan) ? (
                             <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
@@ -811,7 +975,7 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
                             </>
                         )}
                     </button>
-                    <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>
+                    <button className={tabCls('assessments')} onClick={() => selectSection('assessments')}>
                         Assessments
                         {diff.is_first ? (
                             <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-cyan-500/20 text-cyan-200">
@@ -832,7 +996,7 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
                         )}
                     </button>
                     {isToolScan && diff.newly_detected_findings != null && (
-                    <button className={tabCls('newly_detected')} onClick={() => setSection('newly_detected')}>
+                    <button className={tabCls('newly_detected')} onClick={() => selectSection('newly_detected')}>
                         New Discovered
                         <span className="rounded-full px-2 py-px text-[12px] font-semibold tabular-nums bg-emerald-500/15 text-emerald-300">
                             {(diff.newly_detected_findings ?? 0).toLocaleString()} findings
@@ -849,197 +1013,16 @@ function DiffModal({ scanId, scanType, onClose }: { scanId: string; scanType: st
             )}
 
             {/* Body */}
-            <div className="flex-1 space-y-4 overflow-auto px-6 py-5 text-neutral-200">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
                 {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
                 {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
-                {diff && section === 'packages' && (
+                {view && activeGroup && (
                     <>
-                        {diff.is_first && (
-                            <p className="mb-4 text-[13px] text-neutral-400">
-                                This is the first scan — all {diff.package_count.toLocaleString()} packages are new.
-                            </p>
+                        {view.groups.length > 1 && (
+                            <DiffGroupTabs label={view.label} groups={view.groups} selected={activeGroup.key} onSelect={setGroup} />
                         )}
-                        <PackageDiffTable
-                            entries={diff.packages_added}
-                            label={diff.is_first ? "All packages" : "Added packages"}
-                            colorClass={diff.is_first ? "text-cyan-300" : "text-emerald-300"}
-                        />
-                        {!diff.is_first && (
-                            <PackageDiffTable
-                                entries={diff.packages_removed}
-                                label="Removed packages"
-                                colorClass="text-red-300"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <PackageUpgradeDiffTable
-                                entries={diff.packages_upgraded}
-                                label="Upgraded packages"
-                                colorClass="text-amber-300"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <PackageDiffTable
-                                entries={diff.packages_unchanged}
-                                label="Unchanged packages"
-                                colorClass="text-neutral-300"
-                            />
-                        )}
-                    </>
-                )}
-                {diff && section === 'findings' && (
-                    <>
-                        {(diff.is_first || isToolScan) ? (
-                            <>
-                                <p className="mb-4 text-[13px] text-neutral-400">
-                                    {diff.is_first
-                                        ? `This is the first scan — all ${diff.finding_count.toLocaleString()} findings are listed below.`
-                                        : `All ${diff.finding_count.toLocaleString()} findings detected by this scan.`}
-                                </p>
-                                <FindingDiffTable
-                                    entries={diff.all_findings ?? diff.findings_added}
-                                    label="All findings"
-                                    colorClass="text-cyan-300"
-                                />
-                            </>
-                        ) : (
-                            <>
-                                <FindingDiffTable
-                                    entries={diff.findings_added}
-                                    label="Added findings"
-                                    colorClass="text-emerald-300"
-                                />
-                                <FindingDiffTable
-                                    entries={diff.findings_removed}
-                                    label="Removed findings"
-                                    colorClass="text-red-300"
-                                />
-                                {diff.findings_upgraded.length > 0 && (
-                                    <FindingUpgradeDiffTable
-                                        entries={diff.findings_upgraded}
-                                        label="Findings on upgraded packages"
-                                        colorClass="text-amber-300"
-                                    />
-                                )}
-                                <FindingDiffTable
-                                    entries={diff.findings_unchanged}
-                                    label="Unchanged findings"
-                                    colorClass="text-neutral-300"
-                                />
-                            </>
-                        )}
-                    </>
-                )}
-                {diff && section === 'vulnerabilities' && (
-                    <>
-                        {(diff.is_first || isToolScan) ? (
-                            <>
-                                <p className="mb-4 text-[13px] text-neutral-400">
-                                    {diff.is_first
-                                        ? `This is the first scan — all ${diff.vuln_count.toLocaleString()} vulnerabilities are listed below.`
-                                        : `All ${diff.vuln_count.toLocaleString()} vulnerabilities detected by this scan.`}
-                                </p>
-                                <VulnDiffList
-                                    vulns={diff.all_vulns ?? diff.vulns_added}
-                                    label="All vulnerabilities"
-                                    colorClass="text-cyan-300"
-                                />
-                            </>
-                        ) : (
-                            <>
-                                <VulnDiffList
-                                    vulns={diff.vulns_added}
-                                    label="New vulnerabilities"
-                                    colorClass="text-emerald-300"
-                                />
-                                {(() => {
-                                    const originMap: Record<string, string[]> = {};
-                                    for (const f of diff.findings_removed) {
-                                        if (f.origin) {
-                                            const origins = originMap[f.vulnerability_id] || [];
-                                            if (!origins.includes(f.origin)) origins.push(f.origin);
-                                            originMap[f.vulnerability_id] = origins;
-                                        }
-                                    }
-                                    return (
-                                        <VulnDiffList
-                                            vulns={diff.vulns_removed}
-                                            label="Removed vulnerabilities"
-                                            colorClass="text-red-300"
-                                            originMap={originMap}
-                                        />
-                                    );
-                                })()}
-                                <VulnDiffList
-                                    vulns={diff.vulns_unchanged}
-                                    label="Unchanged vulnerabilities"
-                                    colorClass="text-neutral-300"
-                                />
-                            </>
-                        )}
-                    </>
-                )}
-                {diff && section === 'assessments' && (
-                    <>
-                        <p className="mb-4 text-[13px] text-neutral-400">
-                            {diff.is_first
-                                ? `This is the first scan — all ${(diff.assessment_count ?? 0).toLocaleString()} assessments were created during this import.`
-                                : `${(Array.isArray(diff.assessments_added) ? diff.assessments_added.length : 0).toLocaleString()} new, ${(Array.isArray(diff.assessments_removed) ? diff.assessments_removed.length : 0).toLocaleString()} removed, ${(Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged.length : 0).toLocaleString()} unchanged assessment(s).`
-                            }
-                        </p>
-                        <AssessmentDiffTable
-                            entries={Array.isArray(diff.assessments_added) ? diff.assessments_added : []}
-                            label={diff.is_first ? "All assessments" : "New assessments"}
-                            colorClass={diff.is_first ? "text-cyan-300" : "text-emerald-300"}
-                        />
-                        {!diff.is_first && (
-                            <AssessmentDiffTable
-                                entries={Array.isArray(diff.assessments_removed) ? diff.assessments_removed : []}
-                                label="Removed assessments"
-                                colorClass="text-red-300"
-                            />
-                        )}
-                        {!diff.is_first && (
-                            <AssessmentDiffTable
-                                entries={Array.isArray(diff.assessments_unchanged) ? diff.assessments_unchanged : []}
-                                label="Unchanged assessments"
-                                colorClass="text-neutral-300"
-                            />
-                        )}
-                    </>
-                )}
-                {diff && section === 'newly_detected' && isToolScan && (
-                    <>
-                        <p className="mb-4 text-[13px] text-neutral-400">
-                            Findings and vulnerabilities discovered by the tool scan that were <strong className="font-semibold text-purple-300">not previously known</strong> — they are new items not found in the SBOM or any earlier tool scan.
-                        </p>
-                        {diff.newly_detected_findings_list && diff.newly_detected_findings_list.length > 0 ? (
-                            <FindingDiffTable
-                                entries={diff.newly_detected_findings_list}
-                                label="New findings discovered"
-                                colorClass="text-emerald-300"
-                            />
-                        ) : (
-                            <p className="mb-4 text-[13px] text-neutral-400">No new findings discovered.</p>
-                        )}
-                        {diff.newly_detected_vulns_list && diff.newly_detected_vulns_list.length > 0 ? (
-                            <VulnDiffList
-                                vulns={diff.newly_detected_vulns_list}
-                                label="New vulnerabilities discovered"
-                                colorClass="text-emerald-300"
-                            />
-                        ) : (
-                            <p className="text-[13px] text-neutral-400">No new vulnerabilities discovered.</p>
-                        )}
-                        {diff.newly_detected_assessments_list && diff.newly_detected_assessments_list.length > 0 ? (
-                            <AssessmentDiffTable
-                                entries={diff.newly_detected_assessments_list}
-                                label="New assessments discovered"
-                                colorClass="text-emerald-300"
-                            />
-                        ) : (
-                            <p className="text-[13px] text-neutral-400">No new assessments discovered.</p>
-                        )}
+                        {view.intro && <p className="text-[13px] text-neutral-400">{view.intro}</p>}
+                        <Fragment key={`${section}:${activeGroup.key}`}>{activeGroup.content}</Fragment>
                     </>
                 )}
             </div>
@@ -1147,7 +1130,6 @@ function ScanRunDiffModal({ steps, onClose }: { steps: Scan[]; onClose: () => vo
             onClose={onClose}
             testId="scan-run-diff-modal-backdrop"
             contentClassName="flex min-h-0 flex-1 flex-col p-0 md:p-0"
-            footer={<ModalActions><ModalButton onClick={onClose}>Close</ModalButton></ModalActions>}
         >
             {result && (
                 <div className={`${tabListClass} mx-6 mt-4`}>
@@ -1156,7 +1138,7 @@ function ScanRunDiffModal({ steps, onClose }: { steps: Scan[]; onClose: () => vo
                     <button className={tabCls('assessments')} onClick={() => setSection('assessments')}>Assessments <span className={tabCountClass(section === 'assessments')}>{result.assessments.length.toLocaleString()}</span></button>
                 </div>
             )}
-            <div className="flex-1 overflow-auto px-6 py-5 text-neutral-200">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-5 text-neutral-200">
                 {loading && <p role="status" className="flex items-center gap-2 text-[13px] text-neutral-300"><LoaderCircle aria-hidden="true" size={16} className="animate-spin text-cyan-300" />Loading…</p>}
                 {error && <p role="alert" className="rounded-[10px] border border-red-500/40 bg-red-950/40 px-3 py-2 text-[13px] text-red-200">{error}</p>}
                 {result && section === 'findings' && <FindingDiffTable entries={result.findings} label="New findings" colorClass="text-emerald-300" />}
@@ -1783,7 +1765,7 @@ function ScanHistory({ variantId, projectId, variantIds, onScanComplete, onAgent
         <div className="min-w-0 lg:border-l lg:border-white/10 lg:pl-6">
             <div className="flex min-h-9 items-center justify-between gap-3">
                 <Overline>Changes since previous scan</Overline>
-                <button type="button" onClick={onViewDiff} className={outlineButtonClass}>View Scan Diff</button>
+                <button type="button" onClick={onViewDiff} className={primaryButtonClass}>View Scan Diff</button>
             </div>
             <ChangeSummary lines={lines} />
         </div>

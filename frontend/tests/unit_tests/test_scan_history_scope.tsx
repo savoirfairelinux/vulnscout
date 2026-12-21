@@ -528,8 +528,7 @@ describe('ScanHistory selected variant scope', () => {
         expect(screen.getByText('Exploitable')).toBeInTheDocument();
         expect(screen.queryByText('Active assessments')).not.toBeInTheDocument();
         expect(resultModal.querySelectorAll('input[type="text"]')).toHaveLength(1);
-        expect(resultModal.querySelector('.overflow-auto.max-h-\\[70vh\\]')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
         expect(screen.queryByText('Scan Result — Active Items')).not.toBeInTheDocument();
     });
 
@@ -540,19 +539,35 @@ describe('ScanHistory selected variant scope', () => {
         fireEvent.click(await screen.findByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByTestId('scan-diff-modal-backdrop')).toBeInTheDocument();
         expect(screen.getByRole('heading', {name: 'Added packages 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Removed packages 1'})).not.toBeInTheDocument();
+        const packageGroups = screen.getByRole('group', {name: 'Package changes'});
+        expect(within(packageGroups).getByRole('button', {name: 'Added 1'})).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(within(packageGroups).getByRole('button', {name: 'Upgraded 1'}));
+        expect(within(packageGroups).getByRole('button', {name: 'Upgraded 1'})).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('heading', {name: 'Upgraded packages 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'Added packages 1'})).not.toBeInTheDocument();
+
         fireEvent.click(screen.getByRole('button', {name: /Findings/}));
+        // The sub-tab resets to the first non-empty group when the top tab changes.
+        expect(screen.getByRole('heading', {name: 'Added findings 1'})).toBeInTheDocument();
+        const findingGroups = screen.getByRole('group', {name: 'Finding changes'});
+        fireEvent.click(within(findingGroups).getByRole('button', {name: 'Upgraded 1'}));
         expect(screen.getByRole('heading', {name: 'Findings on upgraded packages 1'})).toBeInTheDocument();
         const diffModal = screen.getByTestId('scan-diff-modal-backdrop');
         const filters = diffModal.querySelectorAll<HTMLInputElement>('input[type="text"]');
-        expect(filters.length).toBeGreaterThan(0);
+        expect(filters).toHaveLength(1);
         expect(filters[0]).toHaveAttribute('placeholder', 'Filter…');
         fireEvent.change(filters[0], {target: {value: 'does-not-match'}});
         fireEvent.change(filters[0], {target: {value: ''}});
         fireEvent.click(screen.getByRole('button', {name: /Vulnerabilities/}));
+        fireEvent.click(within(screen.getByRole('group', {name: 'Vulnerability changes'})).getByRole('button', {name: 'Removed 1'}));
         expect(screen.getByRole('heading', {name: 'Removed vulnerabilities 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'New vulnerabilities 1'})).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /Assessments/}));
+        fireEvent.click(within(screen.getByRole('group', {name: 'Assessment changes'})).getByRole('button', {name: 'Removed 1'}));
         expect(screen.getByRole('heading', {name: 'Removed assessments 1'})).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
+        expect(screen.queryByTestId('scan-diff-modal-backdrop')).not.toBeInTheDocument();
     });
 
     test('shows SBOM assessment removals when no assessments remain active', async () => {
@@ -602,12 +617,17 @@ describe('ScanHistory selected variant scope', () => {
 
         fireEvent.click(await screen.findByRole('button', {name: 'View Scan Result'}));
         expect(await screen.findByText('Failed to load scan result.')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Close modal'}));
 
         fireEvent.click(screen.getByRole('button', {name: 'View Scan Diff'}));
         expect(await screen.findByText('Tool scan diff details')).toBeInTheDocument();
+        expect(screen.getByRole('heading', {name: 'All findings 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('group', {name: 'Finding changes'})).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', {name: /New Discovered/}));
         expect(screen.getByRole('heading', {name: 'New findings discovered 1'})).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('group', {name: 'New discoveries'})).getByRole('button', {name: 'New vulnerabilities 1'}));
+        expect(screen.getByRole('heading', {name: 'New vulnerabilities discovered 1'})).toBeInTheDocument();
+        expect(screen.queryByRole('heading', {name: 'New findings discovered 1'})).not.toBeInTheDocument();
     });
 
     test('exercises simple timeline, wizard, description, delete, and import controls', async () => {
@@ -780,7 +800,7 @@ describe('ScanHistory selected variant scope', () => {
             expect(assessmentRows).toHaveLength(3);
             expect(within(assessmentRows[1]).getByText('Grype, NVD CPE')).toBeInTheDocument();
             expect(within(assessmentRows[2]).getByText('Grype')).toBeInTheDocument();
-            fireEvent.click(await screen.findByRole('button', {name: 'Close'}));
+            fireEvent.click(await screen.findByRole('button', {name: 'Close modal'}));
 
             fireEvent.click(within(runCard).getByRole('button', {name: 'View Scan Result'}));
             await waitFor(() => expect(mockGetGlobalResult).toHaveBeenCalledWith('nvd-step'));

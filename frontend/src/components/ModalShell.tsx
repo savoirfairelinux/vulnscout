@@ -248,7 +248,7 @@ export default function ModalShell({
             data-testid={testId}
             data-modal-overlay={embedded ? undefined : true}
             tabIndex={-1}
-            className={`${embedded ? "w-full" : "fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-[1px]"} ${backdropClassName}`.trim()}
+            className={`${embedded ? "w-full" : "fixed inset-0 z-[100] !m-0 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[1px]"} ${backdropClassName}`.trim()}
             onMouseDown={handleBackdropMouseDown}
         >
             <div
