@@ -1786,7 +1786,7 @@ function mockNetworkWithVulnById(
         if (assessMatch) return JSON.stringify([]);
         const variantsMatch = url.match(/\/api\/vulnerabilities\/([^/]+)\/variants/);
         if (variantsMatch) return JSON.stringify(VARIANTS);
-        const vulnMatch = url.match(/\/api\/vulnerabilities\/([^/]+)$/);
+        const vulnMatch = new URL(url).pathname.match(/\/api\/vulnerabilities\/([^/]+)$/);
         if (vulnMatch) {
             const id = decodeURIComponent(vulnMatch[1]);
             return JSON.stringify({ id, version: '4.0', base_score: 5 });
@@ -1887,7 +1887,7 @@ function mockNetworkWithDeferredVuln(
         if (assessMatch) return JSON.stringify([]);
         const variantsMatch = url.match(/\/api\/vulnerabilities\/([^/]+)\/variants/);
         if (variantsMatch) return JSON.stringify(VARIANTS);
-        const vulnMatch = url.match(/\/api\/vulnerabilities\/([^/]+)$/);
+        const vulnMatch = new URL(url).pathname.match(/\/api\/vulnerabilities\/([^/]+)$/);
         if (vulnMatch) {
             const id = decodeURIComponent(vulnMatch[1]);
             if (id in deferGates) await deferGates[id];
@@ -1953,20 +1953,27 @@ describe('Review — Assessments tab navigation', () => {
         expect(screen.getByTestId('vuln-modal-nav-info')).toBeInTheDocument();
     });
 
-    test('clicking Next fetches and displays the next distinct vulnerability', async () => {
+    test.each([
+        ['project_id=proj1', { projectId: 'proj1' }],
+        ['variant_id=v1', { variantId: 'v1' }],
+    ])('scopes vulnerability details on open and Next to %s', async (query, scope) => {
         mockNetworkWithVulnById([NAV_DUP_A, NAV_DUP_B, NAV_OTHER]);
-        render(<Review projectId="proj1" />);
+        render(<Review {...scope} />);
         const user = userEvent.setup();
 
         await openAssessmentsModal(user, 0);
         expect(await screen.findByTestId('vuln-modal-nav-info')).toHaveTextContent('nav 0 of 2');
         expect(screen.getByTestId('vuln-modal-vuln-id')).toHaveTextContent('CVE-NAV-1');
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining(`/api/vulnerabilities/CVE-NAV-1?${query}`),
+            expect.anything(),
+        );
 
         await user.click(screen.getByText('nav-next'));
 
         await waitFor(() => {
             expect(fetchMock).toHaveBeenCalledWith(
-                expect.stringContaining('/api/vulnerabilities/CVE-NAV-2'),
+                expect.stringContaining(`/api/vulnerabilities/CVE-NAV-2?${query}`),
                 expect.anything(),
             );
         });

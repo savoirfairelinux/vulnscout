@@ -795,7 +795,7 @@ class TestSccBulkWriter:
             assert _db.session.query(Observation).filter_by(
                 finding_id=existing.id, scan_id=scan.id).one().scanner_verdict == "affected"
 
-    def test_details_scope_verdicts_to_current_variant_and_scan(self, app, tmp_path):
+    def test_details_scope_verdicts_to_project_variant_and_scan(self, app, tmp_path):
         scan_file = tmp_path / "scan_status.txt"
         scan_file.write_text("__END_OF_SCAN_SCRIPT__")
         app.config["SCAN_FILE"] = str(scan_file)
@@ -803,6 +803,8 @@ class TestSccBulkWriter:
             project = Project.create("P")
             variant = Variant.create("x86", project.id)
             other = Variant.create("arm", project.id)
+            outside_project = Project.create("Other project")
+            outside_variant = Variant.create("x86", outside_project.id)
             pkg = _make_packages([("busybox", "1.37.0")])[0]
             computed = _Computed("CVE-2018-1000500")
 
@@ -816,11 +818,17 @@ class TestSccBulkWriter:
 
             original = run_scan(variant, "affected", 1)
             latest = run_scan(variant, "fixed", 2)
-            run_scan(other, "not_affected", 3)
+            sibling_scan = run_scan(other, "not_affected", 3)
             run_scan(variant, "not_affected", 4, in_progress=True)
+            run_scan(outside_variant, "affected", 5)
 
             client = app.test_client()
-            url = f"/api/vulnerabilities/{computed.identifier}?variant_id={variant.id}"
+            details_url = f"/api/vulnerabilities/{computed.identifier}"
+            project_response = client.get(f"{details_url}?project_id={project.id}")
+            assert project_response.status_code == 200
+            assert {row["scan_id"] for row in project_response.json["scanner_verdicts"]} == {latest, sibling_scan}
+
+            url = f"{details_url}?variant_id={variant.id}"
             response = client.get(url)
             assert response.status_code == 200
             [verdict] = response.json["scanner_verdicts"]

@@ -1402,6 +1402,7 @@ def test_explorer_evidence_agrees_across_findings_packages_search_and_writes(app
             assert inventory["synthetic-removed@1"]["inventory_variant_ids"] == [base_id]
             assert inventory["synthetic-removed@1"]["outdated"] is True
         detail = client.get(f"/api/vulnerabilities/{retained_id}?{query}").get_json()
+        assert detail.pop("scanner_verdicts") == []
         assert detail == {**rows("vulnerabilities", query)[retained_id], "description": detail["description"]}
         texts = {text["content"] for text in detail["texts"]}
         matches = client.post(f"/api/vulnerabilities/search-descriptions?{query}", json={
