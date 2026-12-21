@@ -565,6 +565,18 @@ def test_extract_cve_details_collects_vulnerable_cpes():
     ]
 
 
+def test_extract_cve_details_preserves_version_constraints_for_single_configuration():
+    criteria = "cpe:2.3:a:example:server:*:*:*:*:*:*:*:*"
+    result = NVD_DB.extract_cve_details({"configurations": {"nodes": [{"cpeMatch": [{
+        "vulnerable": True, "criteria": criteria, "versionEndExcluding": "2.0",
+    }]}]}})
+
+    assert result["cpes"] == [criteria]
+    assert result["versions_data"]["server (nvd-cpe-match)"] == {
+        "fix": [">=? 2.0"], "affected": ["< 2.0"],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Lines 259-260: extract_cve_details — invalid published date
 # ---------------------------------------------------------------------------

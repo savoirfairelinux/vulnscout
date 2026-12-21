@@ -6,9 +6,10 @@ import csv
 import io
 import json
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from flask import Response, abort, current_app, jsonify, request
-from sqlalchemy import ColumnElement, case, exists, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select, true
 
 from ..extensions import db
 from ..helpers.datetime_utils import ensure_utc_iso
@@ -17,7 +18,6 @@ from ..models.refresh_run import (
     RefreshChange, RefreshRun, RefreshRunScope, RefreshTarget, RefreshTargetLink,
 )
 
-SCOPE_KEYS = ("project_id", "variant_id")
 CHANGE_FILTERS = ("source", "field", "kind", "change_type")
 
 
@@ -26,12 +26,43 @@ def pagination(params: dict) -> tuple[int, int]:
     return (min(1000, max(1, int(params.get("limit", 100)))), max(0, int(params.get("offset", 0))))
 
 
+def _request_params() -> dict:
+    params = request.args.to_dict()
+    if "variant_ids" in params:
+        if "variant_id" in params:
+            abort(400, description="Use either variant_id or variant_ids")
+        try:
+            variant_ids = tuple(dict.fromkeys(
+                str(UUID(value.strip())) for value in params["variant_ids"].split(",")
+            ))
+        except ValueError:
+            abort(400, description="Invalid variant_ids")
+        return {**params, "variant_ids": variant_ids}
+    return params
+
+
+def _scope_values(params: dict) -> dict:
+    scope = {key: (params[key],) for key in ("project_id", "variant_id") if params.get(key)}
+    if params.get("variant_ids"):
+        scope["variant_id"] = params["variant_ids"]
+    return scope
+
+
 def _scoped(params: dict) -> bool:
-    return any(params.get(key) for key in SCOPE_KEYS)
+    return bool(_scope_values(params))
+
+
+def _scope_filter(model, params: dict, *, allow_broader: bool = False) -> list:
+    conditions = []
+    for key, values in _scope_values(params).items():
+        column = getattr(model, key)
+        matches = column.in_(values)
+        conditions.append(or_(matches, column.is_(None)) if allow_broader else matches)
+    return conditions
 
 
 def _link_filter(params: dict) -> list:
-    return [getattr(RefreshTargetLink, key) == params[key] for key in SCOPE_KEYS if params.get(key)]
+    return _scope_filter(RefreshTargetLink, params)
 
 
 def _initiated_in_scope(run_id, source, params: dict) -> ColumnElement[bool]:
@@ -42,11 +73,17 @@ def _initiated_in_scope(run_id, source, params: dict) -> ColumnElement[bool]:
     """
     applicable = [RefreshRunScope.run_id == run_id,
                   or_(RefreshRunScope.source.is_(None), RefreshRunScope.source == source)]
-    matching = [or_(getattr(RefreshRunScope, key) == params[key], getattr(RefreshRunScope, key).is_(None))
-                for key in SCOPE_KEYS if params.get(key)]
+    matching = _scope_filter(RefreshRunScope, params, allow_broader=True)
     # Correlate with the enclosing run/target/change rows explicitly, as this is nested two levels deep.
-    scopes = exists().where(*applicable).correlate(RefreshRun, RefreshTarget, RefreshChange)
-    return or_(~scopes, exists().where(*applicable, *matching).correlate(RefreshRun, RefreshTarget, RefreshChange))
+    correlated = (RefreshRun, RefreshTarget, RefreshChange)
+    scopes = exists().where(*applicable).correlate(*correlated)
+    visible = exists().where(*applicable, *matching).correlate(*correlated)
+    if "variant_id" in _scope_values(params):
+        # A parent project row describes the containing project, not additional variants.
+        explicit_variant = RefreshRunScope.variant_id.is_not(None)
+        explicit = exists().where(*applicable, explicit_variant).correlate(*correlated)
+        return or_(~scopes, visible.where(explicit_variant), and_(~explicit, visible))
+    return or_(~scopes, visible)
 
 
 def _target_filter(run_id, params: dict) -> list:
@@ -84,7 +121,7 @@ def visible_run(params: dict):
     if _scoped(params) and not params.get("vuln_id"):
         visible = or_(visible, exists().where(
             RefreshRunScope.run_id == RefreshRun.run_id,
-            *[getattr(RefreshRunScope, key) == params[key] for key in SCOPE_KEYS if params.get(key)],
+            *_scope_filter(RefreshRunScope, params),
         ))
     return visible
 
@@ -117,13 +154,20 @@ def _scoped_sources(rows: list[RefreshRunScope], source_status: dict[str, str], 
     """Sources initiated from the requested scope; mirrors ``_initiated_in_scope``."""
     if not _scoped(params):
         return list(source_status)
+    scope = _scope_values(params)
 
     def matches(row: RefreshRunScope) -> bool:
-        return all(getattr(row, key) in (params[key], None) for key in SCOPE_KEYS if params.get(key))
+        return all(getattr(row, key) is None or getattr(row, key) in values for key, values in scope.items())
 
-    return [source for source in source_status
-            if not (applicable := [row for row in rows if row.source in (None, source)])
-            or any(matches(row) for row in applicable)]
+    visible = []
+    for source in source_status:
+        applicable = [row for row in rows if row.source in (None, source)]
+        if "variant_id" in scope:
+            explicit = [row for row in applicable if row.variant_id is not None]
+            applicable = explicit or applicable
+        if not applicable or any(matches(row) for row in applicable):
+            visible.append(source)
+    return visible
 
 
 def _scoped_scope(run: RefreshRun, sources: list[str]) -> dict:
@@ -250,7 +294,7 @@ def export_artifact(data: dict, format_: str) -> str:
 def init_app(app):
     @app.get("/api/refresh-runs")
     def list_refresh_runs():
-        params = request.args.to_dict()
+        params = _request_params()
         try:
             limit, offset = pagination(params)
         except ValueError:
@@ -269,7 +313,7 @@ def init_app(app):
     @app.get("/api/refresh-runs/<run_id>/metadata", endpoint="get_refresh_run_metadata")
     @app.get("/api/refresh-runs/<run_id>/export", endpoint="export_refresh_run")
     def get_refresh_run(run_id=None):
-        params = request.args.to_dict()
+        params = _request_params()
         export = request.path.endswith("/export")
         format_ = params.get("format", "json")
         try:

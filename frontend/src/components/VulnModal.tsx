@@ -29,7 +29,6 @@ import { useDocUrl } from '../helpers/useDocUrl';
 import { splitPkgId, formatPkgId, extractSupplierName } from '../helpers/pkgId';
 import type { Variant } from '../handlers/variant';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
-import { refreshIndividual } from "../handlers/individualRefresh";
 import ModalShell, { ModalActions, ModalButton } from "./ModalShell";
 import { agentActionState as queueActionState, enqueueAgentActions, openAgentChat } from '../handlers/agentQueue';
 import AgentActionButton from './AgentActionButton';
@@ -39,6 +38,10 @@ import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { assessmentKey } from "../helpers/aiAssessment";
 import { assessmentReviewKey } from "../helpers/aiAssessmentReview";
 import VulnHistory from "./VulnHistory";
+import Operations from "../handlers/operations";
+import { waitForQueue } from "../handlers/operationStore";
+import VulnerabilityRefreshRun from "../handlers/vulnerabilityRefreshRun";
+import type { RefreshSource } from "../types/operation";
 
 type Props = {
     vuln: Vulnerability;
@@ -61,6 +64,7 @@ type Props = {
 
 // How long the inline "Copied" confirmation stays next to a copy button.
 const COPIED_FEEDBACK_MS = 2000;
+const REFRESH_QUEUE_WAIT_MS = 5 * 60 * 1000;
 
 const hasAssessmentText = (value: string | null | undefined): boolean => Boolean(value?.trim());
 
@@ -588,6 +592,21 @@ type PendingAiEditTransition =
     const [refreshOmissions, setRefreshOmissions] = useState<string[]>([]);
     const [refreshedList, setRefreshedList] = useState<string[]>([]);
     const [historyVersion, setHistoryVersion] = useState(0);
+    const refreshScopeKey = JSON.stringify([vuln.id, projectId, variantId, comparisonScope, includeOutdated]);
+    const refreshScopeRef = useRef(refreshScopeKey);
+    refreshScopeRef.current = refreshScopeKey;
+    const refreshController = useRef<AbortController | null>(null);
+    useEffect(() => () => refreshController.current?.abort(), [refreshScopeKey]);
+    const historyVariantIds = useMemo(() => {
+        // Difference shows only the compared variant (pair) or the first selected variant (multi).
+        if (comparisonScope?.baseVariantId && variantId) {
+            return comparisonScope.operation === 'intersection' ? [comparisonScope.baseVariantId, variantId] : undefined;
+        }
+        const ids = comparisonScope?.variantIds;
+        if (ids && ids.length >= 2) {
+            return comparisonScope.multiOperation === 'difference' ? ids.slice(0, 1) : ids;
+        }
+    }, [comparisonScope, variantId]);
     // Identifies which copy button was last used, so only that one confirms.
     const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
 
@@ -606,14 +625,14 @@ type PendingAiEditTransition =
         if (modalRef.current) {
             modalRef.current.scrollTop = 0;
         }
-    }, [vuln.id]);
+    }, [vuln.id, projectId, variantId]);
 
     useEffect(() => {
         setRefreshing(false);
         setRefreshError(null);
         setRefreshedList([]);
         setRefreshOmissions([]);
-    }, [vuln.id]);
+    }, [refreshScopeKey]);
 
     useEffect(() => {
         setEditingAiRow(null);
@@ -697,134 +716,85 @@ type PendingAiEditTransition =
     const isGhsaVuln = vuln.id.toUpperCase().startsWith('GHSA-');
 
     const handleRefresh = useCallback(async () => {
+        const controller = new AbortController();
+        refreshController.current = controller;
+        const scopeChanged = () => refreshScopeRef.current !== refreshScopeKey
+            || controller.signal.aborted;
         setRefreshing(true);
         setRefreshError(null);
         setRefreshedList([]);
         setRefreshOmissions([]);
-        const reloadMetadata = async (): Promise<Partial<Vulnerability>> => {
+        try {
+            const sources: RefreshSource[] = isGhsaVuln ? ['ghsa'] : ['nvd', 'epss'];
+            const queued = await Operations.enqueue(sources.map(source => Operations.refreshJob(source, [vuln.id], {
+                mode: 'api', project_id: projectId, variant_id: variantId, refresh_type: 'individual',
+            })));
+            if (scopeChanged()) return;
+            if (!queued.ok) throw new Error(queued.error);
+            const settled = await waitForQueue(queued.queueId, queued.operations.map(operation => operation.op_id), {
+                signal: controller.signal, timeoutMs: REFRESH_QUEUE_WAIT_MS,
+            });
+            if (scopeChanged()) return;
+            const run = await VulnerabilityRefreshRun.exact(queued.queueId, vuln.id, { projectId, variantId });
+            if (scopeChanged()) return;
+            const successful: string[] = [];
+            const omissions: string[] = [];
+            const failed: string[] = [];
+            const identifier = vuln.id.toUpperCase();
+            for (const operation of settled) {
+                const source = operation.source.toUpperCase();
+                const target = run.coverage.find(entry => entry.source === operation.source && entry.vuln_id === identifier);
+                if (operation.status === 'done' && target?.status === 'complete' && run.source_status?.[operation.source] === 'complete') {
+                    successful.push(source);
+                } else if (operation.status === 'done' && target?.status === 'no_record') {
+                    omissions.push(`${source} returned no record`);
+                } else if (operation.status === 'done' && target?.status === 'skipped' && target.error === 'Provider requires a CVE identifier') {
+                    omissions.push(`${source} requires a CVE identifier`);
+                } else {
+                    const error = operation.error || target?.error;
+                    failed.push(`${source} ${operation.status === 'done' ? target?.status || 'incomplete' : operation.status}${error ? ` — ${error}` : ''}`);
+                }
+            }
+            setRefreshOmissions(omissions);
+            if (failed.length) setRefreshError(`Refresh incomplete: ${failed.join('; ')}.`);
+            if (!successful.length) return;
+
             const details = comparisonScope || includeOutdated
                 ? await Vulnerabilities.getDetails(vuln.id, variantId, projectId, undefined, comparisonScope, includeOutdated)
                 : await Vulnerabilities.getDetails(vuln.id, variantId, projectId);
+            if (scopeChanged()) return;
             if (!details) throw new Error("Failed to load refreshed vulnerability details.");
-            // Refresh endpoints return global records, not the modal's project/variant scope.
-            return {
-                aliases: details.aliases,
-                related_vulnerabilities: details.related_vulnerabilities,
-                urls: details.urls,
-                cpes: details.cpes,
-                published: details.published,
-                data_fetched_at: details.data_fetched_at,
-                data_updated_at: details.data_updated_at,
-                nvd_fetched_at: details.nvd_fetched_at,
-                ghsa_fetched_at: details.ghsa_fetched_at,
-                texts: details.texts,
-                severity: details.severity,
-                euvd: details.euvd,
-                euvd_fetched_at: details.euvd_fetched_at,
-            };
-        };
-        const metadataForRow = (row: Vulnerability, metadata: Partial<Vulnerability>) =>
-            includeOutdated && row.packages_status_by_variant === undefined
-                ? { ...metadata, texts: row.texts, severity: row.severity } : metadata;
-        const latest = (...values: Array<string | undefined>) =>
-            values.filter((value): value is string => Boolean(value)).sort().pop();
-        try {
-            const results = await refreshIndividual(vuln.id, projectId, variantId);
-            if (vuln.id.toUpperCase().startsWith('GHSA-')) {
-                const result = results.ghsa;
-                if (result) {
-                    const metadata = await reloadMetadata();
-                    patchVuln(vuln.id, latest => ({ ...latest, ...metadataForRow(latest, metadata) }));
-                    setRefreshedList(['GHSA']);
-                } else {
-                    setRefreshError("GitHub Advisory Database refresh failed. Please try again later.");
-                }
-            } else {
-                const errors: string[] = [];
-                const omissions: string[] = [];
-                if (results.nvdOmission) omissions.push(results.nvdOmission === "no_record"
-                    ? "NVD returned no record" : "NVD requires a CVE identifier");
-                if (results.epssOmission) omissions.push(results.epssOmission === "no_record"
-                    ? "EPSS returned no record" : "EPSS requires a CVE identifier");
-                setRefreshOmissions(omissions);
-                const nvdValue = results.nvd;
-                const nvdUpdated = nvdValue?.kind === "success";
-                if (!nvdUpdated && !results.nvdOmission) {
-                    if (nvdValue?.kind === "error" && nvdValue.code === "rate_limited") {
-                        errors.push(nvdValue.apiKeyConfigured
-                            ? "NVD rate-limited. Your NVD API key may be exhausted, please try again later."
-                            : "NVD rate-limited. Set NVD API key in settings to reduce throttling.");
-                    } else if (nvdValue?.kind === "error" && nvdValue.code === "unauthorized") {
-                        errors.push("NVD API key rejected. Check your key in Settings.");
-                    } else {
-                        errors.push("NVD API unavailable. Please try again later.");
-                    }
-                }
-                if (!results.epss && !results.epssOmission) {
-                    errors.push("EPSS API unavailable");
-                }
-                const euvdValue = results.euvd;
-                if (!euvdValue) {
-                    errors.push("ENISA EUVD unavailable");
-                }
-
-                const epssUpdated = results.epss !== null;
-
-                let merged: Partial<Vulnerability> = {};
-
-                if (nvdUpdated || epssUpdated || euvdValue) {
-                    if (nvdUpdated) {
-                        try {
-                            merged = await reloadMetadata();
-                            setRefreshedList(prev => [...prev, "NVD"]);
-                        } catch (error) {
-                            errors.push(`Failed to load refreshed vulnerability details: ${String(error)}`);
-                        }
-                    }
-
-                    if (epssUpdated) {
-                        merged = {
-                            ...merged,
-                            epss: results.epss!.epss,
-                            data_fetched_at: latest(merged.data_fetched_at, results.epss!.data_fetched_at),
-                            data_updated_at: latest(merged.data_updated_at, results.epss!.data_updated_at),
-                        };
-                        setRefreshedList(prev => [...prev, "EPSS"]);
-                    }
-
-                    if (euvdValue) {
-                        merged = {
-                            ...merged,
-                            euvd: euvdValue.euvd,
-                            euvd_fetched_at: euvdValue.euvd_fetched_at,
-                            data_fetched_at: latest(merged.data_fetched_at, euvdValue.data_fetched_at),
-                            data_updated_at: latest(merged.data_updated_at, euvdValue.data_updated_at),
-                        };
-                        setRefreshedList(prev => [...prev, "ENISA EUVD"]);
-                    }
-
-                    patchVuln(vuln.id, current => ({
-                        ...current,
-                        ...metadataForRow(current, merged),
-                        aliases: euvdValue
-                            ? [...new Set([...(merged.aliases ?? current.aliases), ...euvdValue.aliases])]
-                            : merged.aliases ?? current.aliases,
-                        data_fetched_at: latest(current.data_fetched_at, merged.data_fetched_at),
-                        data_updated_at: latest(current.data_updated_at, merged.data_updated_at),
-                    }));
-                }
-
-                if (errors.length > 0) {
-                    setRefreshError(errors.join(". ") + ". Please try again later.");
-                }
-            }
+            patchVuln(vuln.id, current => {
+                const preserveActiveMetadata = includeOutdated && current.packages_status_by_variant === undefined;
+                return {
+                    ...current,
+                    aliases: details.aliases,
+                    related_vulnerabilities: details.related_vulnerabilities,
+                    urls: details.urls,
+                    cpes: details.cpes,
+                    published: details.published,
+                    data_fetched_at: details.data_fetched_at,
+                    data_updated_at: details.data_updated_at,
+                    nvd_fetched_at: details.nvd_fetched_at,
+                    ghsa_fetched_at: details.ghsa_fetched_at,
+                    texts: preserveActiveMetadata ? current.texts : details.texts,
+                    severity: preserveActiveMetadata ? current.severity : details.severity,
+                    epss: successful.includes('EPSS') ? details.epss : current.epss,
+                };
+            });
+            setRefreshedList(successful);
         } catch (error) {
-            setRefreshError(String(error) + " Please try again later.");
+            if (!scopeChanged()) {
+                setRefreshError(previous => `${previous ? `${previous} ` : ''}${String(error)} Please try again later.`);
+            }
         } finally {
-            setRefreshing(false);
-            setHistoryVersion(version => version + 1);
+            if (refreshController.current === controller) refreshController.current = null;
+            if (!scopeChanged()) {
+                setRefreshing(false);
+                setHistoryVersion(version => version + 1);
+            }
         }
-    }, [vuln, patchVuln, variantId, projectId, comparisonScope, includeOutdated]);
+    }, [vuln.id, patchVuln, variantId, projectId, isGhsaVuln, comparisonScope, includeOutdated, refreshScopeKey]);
 
     const copyRowId = async (row: Assessment) => {
         try {
@@ -1476,7 +1446,7 @@ type PendingAiEditTransition =
 
     const allRefreshed = isGhsaVuln
         ? refreshedList.includes('GHSA')
-        : ['NVD', 'EPSS', 'ENISA EUVD'].every(source => refreshedList.includes(source));
+        : ['NVD', 'EPSS'].every(source => refreshedList.includes(source));
     const partialRefreshed = refreshedList.length > 0 && !allRefreshed;
 
     // Get the default status for new assessments
@@ -1752,7 +1722,7 @@ type PendingAiEditTransition =
                     <button
                         onClick={handleRefresh}
                         disabled={refreshing}
-                        title={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD, EPSS & ENISA EUVD"}
+                        title={isGhsaVuln ? "Refresh from GitHub Advisory Database" : "Refresh from NVD & EPSS"}
                         type="button"
                         className={`rounded-lg border bg-transparent px-3 py-2 text-sm font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${
                             allRefreshed
@@ -2088,7 +2058,8 @@ type PendingAiEditTransition =
                             </div>
                         )}
 
-                        <VulnHistory vulnId={vuln.id} reloadKey={historyVersion} />
+                        <VulnHistory vulnId={vuln.id} projectId={projectId} variantId={historyVariantIds ? undefined : variantId}
+                            variantIds={historyVariantIds} reloadKey={historyVersion} />
 
                         <div className="mb-6 mt-6" tabIndex={isEditing ? undefined : -1}>
                             <TimeEstimateEditor
