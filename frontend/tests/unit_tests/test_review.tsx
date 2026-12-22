@@ -2163,6 +2163,49 @@ describe('Review — Assessments tab navigation', () => {
         await new Promise((r) => setTimeout(r, 0));
         expect(screen.getByTestId('vuln-modal-vuln-id')).toHaveTextContent('CVE-NAV-2');
     });
+
+    test('a pending modal open is discarded after changing projects', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        mockNetworkWithDeferredVuln([NAV_DUP_A], { 'CVE-NAV-1': gate });
+        const { rerender } = render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByTitle('Click to view details'));
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-1?project_id=proj1'),
+            expect.anything(),
+        );
+        rerender(<Review projectId="proj2" />);
+        await act(async () => { release(); });
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+
+        await openAssessmentsModal(user, 0);
+        expect(screen.getByTestId('vuln-modal')).toHaveAttribute('data-project-id', 'proj2');
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-1?project_id=proj2'),
+            expect.anything(),
+        );
+    });
+
+    test('changing variants closes the modal and discards pending navigation', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        mockNetworkWithDeferredVuln([NAV_DUP_A, NAV_OTHER], { 'CVE-NAV-2': gate });
+        const { rerender } = render(<Review variantId="v1" />);
+        const user = userEvent.setup();
+
+        await openAssessmentsModal(user, 0);
+        await user.click(screen.getByText('nav-next'));
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-2?variant_id=v1'),
+            expect.anything(),
+        );
+        rerender(<Review variantId="v2" />);
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+        await act(async () => { release(); });
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+    });
 });
 
 describe('Review — Time Estimates & Custom CVSS tab navigation', () => {
