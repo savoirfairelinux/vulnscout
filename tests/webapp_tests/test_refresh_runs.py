@@ -364,6 +364,50 @@ def test_refresh_history_for_a_subset_of_project_variants(app, client):
     assert client.get(f"/api/refresh-runs/{excluded_run}", query_string=query).status_code == 404
 
 
+@pytest.mark.parametrize("captured_on_b", [False, True])
+def test_subset_evidence_matches_the_same_captured_and_initiating_variant(app, client, captured_on_b):
+    with app.app_context():
+        finding = db.session.scalar(db.select(Finding).where(Finding.vulnerability_id == CVE))
+        board_b, board_c = [Variant(id=uuid.uuid4(), name=f"board-{name}", project_id=uuid.UUID(PROJECT))
+                            for name in ("b", "c")]
+        db.session.add_all([board_b, board_c])
+        db.session.flush()
+        for variant in (board_b, board_c) if captured_on_b else (board_c,):
+            scan = Scan(id=uuid.uuid4(), variant_id=variant.id, scan_type="sbom")
+            db.session.add(scan)
+            db.session.flush()
+            db.session.add(Observation(finding_id=finding.id, scan_id=scan.id))
+        db.session.commit()
+        variant_b, variant_c = str(board_b.id), str(board_c.id)
+        run = create_run({"epss": [CVE]}, scope={"source_scopes": {"epss": {
+            "variants": [{"project_id": PROJECT, "variant_id": identifier} for identifier in (variant_b, variant_c)],
+        }}})
+        _change(run, 0.7)
+        finish_source(run, "epss")
+
+    scope = {"project_id": PROJECT, "variant_ids": f"{VARIANT},{variant_b}"}
+    endpoint = f"/api/refresh-runs/{run}"
+    expected = int(captured_on_b)
+    listed = client.get("/api/refresh-runs", query_string=scope).get_json()["runs"]
+    # The initiating scope retains the run even when none of its evidence matches.
+    assert [row["run_id"] for row in listed] == [run]
+    assert listed[0]["summary"]["refreshed_vulnerabilities"] == expected
+    assert listed[0]["summary"]["total_changes"] == expected
+    for path in (endpoint, f"{endpoint}/export"):
+        data = client.get(path, query_string=scope).get_json()
+        for key in ("coverage", "changes"):
+            assert len(data[key]) == expected
+            for row in data[key]:
+                assert {package["variant_id"] for package in row["packages"]} == {variant_b}
+    assert client.get(endpoint, query_string={**scope, "vuln_id": CVE}).status_code == (200 if captured_on_b else 404)
+    assert client.get(endpoint, query_string={"project_id": PROJECT, "variant_id": VARIANT}).status_code == 404
+    project_data = client.get(endpoint, query_string={"project_id": PROJECT}).get_json()
+    assert project_data["summary"]["refreshed_vulnerabilities"] == 1
+    assert {package["variant_id"] for package in project_data["coverage"][0]["packages"]} == (
+        {VARIANT, variant_b, variant_c} if captured_on_b else {VARIANT, variant_c}
+    )
+
+
 def test_mixed_batch_sources_are_visible_only_in_their_initiating_project(app, client):
     with app.app_context():
         project = Project(id=uuid.uuid4(), name="other")

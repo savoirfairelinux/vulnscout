@@ -103,12 +103,31 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
         project_id: projectId,
         ...(subset ? { variant_ids: subset } : { variant_id: variantId }),
     }), [projectId, variantId, subset]);
+    const [historyScope, setHistoryScope] = useState({ scope, unsupportedComparison });
 
-    useEffect(() => { setListOffset(0); }, [scope]);
+    // Reset before committing the new scope, without remounting the refresh controls.
+    if (historyScope.scope !== scope || historyScope.unsupportedComparison !== unsupportedComparison) {
+        setHistoryScope({ scope, unsupportedComparison });
+        setRun(null);
+        setPage(null);
+        setRunList(null);
+        setListOffset(0);
+        setOffset(0);
+        setSource('');
+        setChangeType('');
+        setError('');
+        setListError('');
+        setPageError('');
+        setLoading(true);
+        setPageLoading(false);
+        setSection('changes');
+        setShowAllCoverage(false);
+    }
+
     useEffect(() => {
         setSection('changes');
         setShowAllCoverage(false);
-    }, [runId, scope]);
+    }, [runId]);
 
     useEffect(() => {
         if (unsupportedComparison) return;

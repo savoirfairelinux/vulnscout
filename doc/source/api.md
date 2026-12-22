@@ -2048,8 +2048,9 @@ All accept optional `project_id`, `variant_id`, `variant_ids` (comma-separated),
 observation/package links, including shared CVEs, and removes other scopes'
 package links. `latest` chooses by scoped target coverage, not by whether any
 fields changed. Empty-target runs match only their captured initiating scope.
-`variant_ids` takes precedence over `variant_id` and matches any listed variant
-within the requested project.
+`variant_ids` takes precedence over `variant_id`. Within the requested project,
+each returned package link must match both a listed variant and the refresh
+source's initiating scope.
 `limit` defaults to 100 (maximum 1000), `offset` to 0; pagination applies to
 changes in detail responses and to runs in list responses. Exports include all
 filtered changes without pagination. Coverage is never truncated or affected
