@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Savoir-faire Linux, Inc.
 // SPDX-License-Identifier: GPL-3.0-only
 
-export type RefreshScope = { project_id?: string; variant_id?: string };
+export type RefreshScope = { project_id?: string; variant_id?: string; variant_ids?: string };
 export type RefreshCoverage = {
     source: string;
     vuln_id: string;

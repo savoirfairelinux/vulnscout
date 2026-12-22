@@ -534,6 +534,43 @@ describe('Refresh overview', () => {
         expect(list).toHaveBeenCalledTimes(1);
     });
 
+    test('loads the timeline and result for only the selected variant subset', async () => {
+        render(<MemoryRouter><RefreshOverview projectId="project-a" variantIds={['variant-a', 'variant-b']}
+            multiOperation="intersection" comparisonScope /></MemoryRouter>);
+        const scope = { project_id: 'project-a', variant_ids: 'variant-a,variant-b' };
+        expect(await openResult()).toBeInTheDocument();
+        expect(latest).toHaveBeenCalledWith(scope, expect.any(AbortSignal));
+        expect(list).toHaveBeenCalledWith(expect.objectContaining(scope), expect.any(AbortSignal));
+        expect(detail).toHaveBeenCalledWith('persisted-run', scope, expect.any(AbortSignal));
+        await waitFor(() => expect(detail).toHaveBeenCalledWith('persisted-run',
+            expect.objectContaining({ ...scope, limit: 25 }), expect.any(AbortSignal)));
+    });
+
+    test('clears the previous subset and does not request its result page while the new scope loads', async () => {
+        const view = render(<MemoryRouter><RefreshOverview projectId="project-a"
+            variantIds={['variant-a', 'variant-b']} comparisonScope /></MemoryRouter>);
+        await openResult();
+        await userEvent.selectOptions(await screen.findByLabelText('Source'), 'epss');
+        expect(await screen.findByText('New description')).toBeInTheDocument();
+        const refreshToggle = screen.getByTestId('refresh-dropdown-toggle');
+        detail.mockClear().mockImplementation(() => new Promise(() => {}));
+        list.mockClear().mockImplementation(() => new Promise(() => {}));
+
+        view.rerender(<MemoryRouter><RefreshOverview projectId="project-a"
+            variantIds={['variant-a', 'variant-c']} comparisonScope /></MemoryRouter>);
+
+        const scope = { project_id: 'project-a', variant_ids: 'variant-a,variant-c' };
+        expect(screen.getByText('Loading refresh runs…')).toBeInTheDocument();
+        expect(screen.getByText('Loading refresh results…')).toBeInTheDocument();
+        expect(screen.queryByRole('list', { name: 'Refresh runs' })).not.toBeInTheDocument();
+        expect(screen.queryByText('New description')).not.toBeInTheDocument();
+        expect(screen.getByTestId('refresh-dropdown-toggle')).toBe(refreshToggle);
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(list).toHaveBeenCalledWith(expect.objectContaining({ ...scope, offset: 0 }), expect.any(AbortSignal));
+        expect(detail).toHaveBeenCalledTimes(1);
+        expect(detail).toHaveBeenCalledWith('persisted-run', scope, expect.any(AbortSignal));
+    });
+
     test('never broadens unsupported comparison scopes into project requests', () => {
         render(<MemoryRouter><RefreshOverview projectId="project-a" comparisonScope /></MemoryRouter>);
         expect(screen.getByRole('alert')).toHaveTextContent('No broader scope has been loaded');

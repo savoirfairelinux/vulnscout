@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Savoir-faire Linux, Inc.
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faEyeSlash, faLayerGroup } from '@fortawesome/free-solid-svg-icons';
@@ -97,15 +97,40 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
     const [pageLoading, setPageLoading] = useState(false);
     const [section, setSection] = useState<'overview' | 'coverage' | 'changes'>('changes');
     const [showAllCoverage, setShowAllCoverage] = useState(false);
+    const subset = variantIds && variantIds.length > 1 ? variantIds.join(',') : undefined;
+    const unsupportedComparison = comparisonScope && (!!baseVariantId || !subset);
+    const scope = useMemo(() => ({
+        project_id: projectId,
+        ...(subset ? { variant_ids: subset } : { variant_id: variantId }),
+    }), [projectId, variantId, subset]);
+    const [historyScope, setHistoryScope] = useState({ scope, unsupportedComparison });
 
-    useEffect(() => { setListOffset(0); }, [projectId, variantId]);
+    // Reset before committing the new scope, without remounting the refresh controls.
+    if (historyScope.scope !== scope || historyScope.unsupportedComparison !== unsupportedComparison) {
+        setHistoryScope({ scope, unsupportedComparison });
+        setRun(null);
+        setPage(null);
+        setRunList(null);
+        setListOffset(0);
+        setOffset(0);
+        setSource('');
+        setChangeType('');
+        setError('');
+        setListError('');
+        setPageError('');
+        setLoading(true);
+        setPageLoading(false);
+        setSection('changes');
+        setShowAllCoverage(false);
+    }
+
     useEffect(() => {
         setSection('changes');
         setShowAllCoverage(false);
-    }, [runId, projectId, variantId]);
+    }, [runId]);
 
     useEffect(() => {
-        if (comparisonScope) return;
+        if (unsupportedComparison) return;
         const controller = new AbortController();
         setRun(null);
         setPage(null);
@@ -114,7 +139,6 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
         setOffset(0);
         setSource('');
         setChangeType('');
-        const scope = { project_id: projectId, variant_id: variantId };
         const request = runId ? RefreshRuns.detail(runId, scope, controller.signal) : RefreshRuns.latest(scope, controller.signal);
         request.then(result => {
             if (!controller.signal.aborted) setRun(result);
@@ -124,28 +148,28 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
             if (!controller.signal.aborted) setLoading(false);
         });
         return () => controller.abort();
-    }, [runId, projectId, variantId, reload, dataRevision, comparisonScope]);
+    }, [runId, scope, reload, dataRevision, unsupportedComparison]);
 
     useEffect(() => {
-        if (comparisonScope) return;
+        if (unsupportedComparison) return;
         const controller = new AbortController();
         setRunList(null);
         setListError('');
-        RefreshRuns.list({ project_id: projectId, variant_id: variantId, limit: RUN_PAGE_SIZE, offset: listOffset,
+        RefreshRuns.list({ ...scope, limit: RUN_PAGE_SIZE, offset: listOffset,
             hide_individual: hideIndividual || undefined }, controller.signal)
             .then(result => { if (!controller.signal.aborted) setRunList(result); })
             .catch(reason => { if (!controller.signal.aborted) setListError(String(reason)); });
         return () => controller.abort();
-    }, [projectId, variantId, listOffset, listReload, dataRevision, comparisonScope, hideIndividual]);
+    }, [scope, listOffset, listReload, dataRevision, unsupportedComparison, hideIndividual]);
 
     useEffect(() => {
-        if (!run || run.run_id !== runId || comparisonScope) return;
+        if (!run || run.run_id !== runId || unsupportedComparison) return;
         const controller = new AbortController();
         setPage(null);
         setPageError('');
         setPageLoading(true);
         const filters: RefreshFilters = {
-            project_id: projectId, variant_id: variantId, source,
+            ...scope, source,
             kind: changeType === 'first_enrichment' ? 'first_enrichment' : undefined,
             change_type: changeType && changeType !== 'first_enrichment' ? changeType : undefined,
             offset, limit: PAGE_SIZE,
@@ -159,7 +183,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
             }).catch(reason => { if (!controller.signal.aborted) setPageError(String(reason)); })
             .finally(() => { if (!controller.signal.aborted) setPageLoading(false); });
         return () => controller.abort();
-    }, [run, runId, projectId, variantId, source, changeType, offset, comparisonScope]);
+    }, [run, runId, scope, source, changeType, offset, unsupportedComparison]);
 
     const summary = run ? counts(run.coverage) : null;
     const sourceNames = run ? [...new Set([...run.sources, ...Object.keys(run.source_status), ...run.coverage.map(row => row.source)])] : [];
@@ -187,7 +211,7 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
         getRefreshVulnerabilities={() => Vulnerabilities.list(variantId, projectId, baseVariantId, compareOperation, variantIds, multiOperation)}
         onRefreshComplete={onRefreshComplete} toolbar={<>
             <h1 className="text-lg font-bold">Refresh History</h1>
-            {!comparisonScope && <button type="button" aria-pressed={hideIndividual}
+            {!unsupportedComparison && <button type="button" aria-pressed={hideIndividual}
                 className={`py-1 px-2 rounded flex items-center gap-1 text-sm font-semibold transition-colors text-white ${hideIndividual ? 'bg-emerald-700' : 'bg-sky-900 hover:bg-sky-950'}`}
                 title={hideIndividual ? 'Individual refreshes hidden' : 'Individual refreshes visible'}
                 onClick={() => {
@@ -200,9 +224,9 @@ export default function RefreshOverview({ projectId, variantId, dataRevision = 0
             </button>}
         </>} toolbarActions={!comparisonScope && <RefreshHistoryExport projectId={projectId} />} />;
 
-    if (comparisonScope) return <section className="w-full px-6 py-6 space-y-3 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
+    if (unsupportedComparison) return <section className="w-full px-6 py-6 space-y-3 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">
         {refreshControls}
-        <p role="alert">Refresh results require one project or one variant. Select all variants of a project or a single variant, rather than a variant comparison. No broader scope has been loaded.</p>
+        <p role="alert">Refresh results are unavailable for this variant comparison. Select project variants directly to see their history. No broader scope has been loaded.</p>
     </section>;
 
     return <section className="w-full px-6 py-6 space-y-5 text-gray-800 dark:text-neutral-200" aria-label="Refresh changes">

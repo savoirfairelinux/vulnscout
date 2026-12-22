@@ -17,7 +17,6 @@ from ..models.refresh_run import (
     RefreshChange, RefreshRun, RefreshRunScope, RefreshTarget, RefreshTargetLink,
 )
 
-SCOPE_KEYS = ("project_id", "variant_id")
 CHANGE_FILTERS = ("source", "field", "kind", "change_type")
 
 
@@ -26,15 +25,31 @@ def pagination(params: dict) -> tuple[int, int]:
     return (min(1000, max(1, int(params.get("limit", 100)))), max(0, int(params.get("offset", 0))))
 
 
+def _scope_values(params: dict) -> dict[str, list[str]]:
+    values = {}
+    if project_id := params.get("project_id"):
+        values["project_id"] = [project_id]
+    if "variant_ids" in params:
+        values["variant_id"] = [value.strip() for value in params["variant_ids"].split(",")]
+    elif variant_id := params.get("variant_id"):
+        values["variant_id"] = [variant_id]
+    return values
+
+
 def _scoped(params: dict) -> bool:
-    return any(params.get(key) for key in SCOPE_KEYS)
+    return bool(_scope_values(params))
 
 
-def _link_filter(params: dict) -> list:
-    return [getattr(RefreshTargetLink, key) == params[key] for key in SCOPE_KEYS if params.get(key)]
+def _scope_filter(model, params: dict, *, allow_global: bool = False) -> list:
+    filters = []
+    for key, values in _scope_values(params).items():
+        column = getattr(model, key)
+        match = column.in_(values)
+        filters.append(or_(match, column.is_(None)) if allow_global else match)
+    return filters
 
 
-def _initiated_in_scope(run_id, source, params: dict) -> ColumnElement[bool]:
+def _initiated_in_scope(run_id, source, params: dict, *, per_link: bool = False) -> ColumnElement[bool]:
     """A run started from another project must not leak through CVEs shared with the selected one.
 
     Each source is matched against the scopes that initiated it; runs without
@@ -42,11 +57,32 @@ def _initiated_in_scope(run_id, source, params: dict) -> ColumnElement[bool]:
     """
     applicable = [RefreshRunScope.run_id == run_id,
                   or_(RefreshRunScope.source.is_(None), RefreshRunScope.source == source)]
-    matching = [or_(getattr(RefreshRunScope, key) == params[key], getattr(RefreshRunScope, key).is_(None))
-                for key in SCOPE_KEYS if params.get(key)]
-    # Correlate with the enclosing run/target/change rows explicitly, as this is nested two levels deep.
-    scopes = exists().where(*applicable).correlate(RefreshRun, RefreshTarget, RefreshChange)
-    return or_(~scopes, exists().where(*applicable, *matching).correlate(RefreshRun, RefreshTarget, RefreshChange))
+    if per_link:
+        matching = []
+        for key in _scope_values(params):
+            column = getattr(RefreshRunScope, key)
+            matching.append(or_(column == getattr(RefreshTargetLink, key), column.is_(None)))
+    else:
+        matching = _scope_filter(RefreshRunScope, params, allow_global=True)
+    outer = (RefreshRun, RefreshTarget, RefreshChange, RefreshTargetLink)
+    scopes = exists().where(*applicable).correlate(*outer)
+    return or_(~scopes, exists().where(*applicable, *matching).correlate(*outer))
+
+
+def _captured_link_filter(run_id, source, params: dict) -> list:
+    filters = _scope_filter(RefreshTargetLink, params)
+    if "variant_ids" in params:
+        # A subset is a union of single-variant evidence, not independent scope matches.
+        filters.append(_initiated_in_scope(run_id, source, params, per_link=True))
+    return filters
+
+
+def _evidence_filter(target_id, run_id, source, params: dict) -> list:
+    conditions: list = [exists().where(RefreshTargetLink.target_id == target_id,
+                                       *_captured_link_filter(run_id, source, params))]
+    if "variant_ids" not in params:
+        conditions.append(_initiated_in_scope(run_id, source, params))
+    return conditions
 
 
 def _target_filter(run_id, params: dict) -> list:
@@ -54,8 +90,7 @@ def _target_filter(run_id, params: dict) -> list:
     if params.get("vuln_id"):
         conditions.append(RefreshTarget.vuln_id == params["vuln_id"].upper())
     if _scoped(params):
-        conditions.append(exists().where(RefreshTargetLink.target_id == RefreshTarget.id, *_link_filter(params)))
-        conditions.append(_initiated_in_scope(run_id, RefreshTarget.source, params))
+        conditions.extend(_evidence_filter(RefreshTarget.id, run_id, RefreshTarget.source, params))
     return conditions
 
 
@@ -64,9 +99,7 @@ def _change_filter(run_id: str, params: dict) -> list:
     if params.get("vuln_id"):
         conditions.append(RefreshChange.vuln_id == params["vuln_id"].upper())
     if _scoped(params):
-        conditions.append(exists().where(RefreshTargetLink.target_id == RefreshChange.target_id,
-                                         *_link_filter(params)))
-        conditions.append(_initiated_in_scope(run_id, RefreshChange.source, params))
+        conditions.extend(_evidence_filter(RefreshChange.target_id, run_id, RefreshChange.source, params))
     conditions += [getattr(RefreshChange, key) == params[key] for key in CHANGE_FILTERS if params.get(key)]
     return conditions
 
@@ -84,7 +117,7 @@ def visible_run(params: dict):
     if _scoped(params) and not params.get("vuln_id"):
         visible = or_(visible, exists().where(
             RefreshRunScope.run_id == RefreshRun.run_id,
-            *[getattr(RefreshRunScope, key) == params[key] for key in SCOPE_KEYS if params.get(key)],
+            *_scope_filter(RefreshRunScope, params),
         ))
     return visible
 
@@ -96,12 +129,12 @@ def _packages(link: RefreshTargetLink) -> dict:
 
 def _links_by_target(target_ids: list[int], params: dict) -> dict[int, list[dict]]:
     links: dict[int, list[dict]] = {}
+    query = select(RefreshTargetLink).order_by(RefreshTargetLink.id)
+    if "variant_ids" in params:
+        query = query.join(RefreshTarget, RefreshTarget.id == RefreshTargetLink.target_id)
+    query = query.where(*_captured_link_filter(RefreshTarget.run_id, RefreshTarget.source, params))
     for start in range(0, len(target_ids), 500):
-        for link in db.session.scalars(
-            select(RefreshTargetLink)
-            .where(RefreshTargetLink.target_id.in_(target_ids[start:start + 500]), *_link_filter(params))
-            .order_by(RefreshTargetLink.id)
-        ):
+        for link in db.session.scalars(query.where(RefreshTargetLink.target_id.in_(target_ids[start:start + 500]))):
             links.setdefault(link.target_id, []).append(_packages(link))
     return links
 
@@ -115,11 +148,12 @@ def _scope_rows(run_ids: list[str]) -> dict[str, list[RefreshRunScope]]:
 
 def _scoped_sources(rows: list[RefreshRunScope], source_status: dict[str, str], params: dict) -> list[str]:
     """Sources initiated from the requested scope; mirrors ``_initiated_in_scope``."""
-    if not _scoped(params):
+    scope = _scope_values(params)
+    if not scope:
         return list(source_status)
 
     def matches(row: RefreshRunScope) -> bool:
-        return all(getattr(row, key) in (params[key], None) for key in SCOPE_KEYS if params.get(key))
+        return all((value := getattr(row, key)) is None or value in values for key, values in scope.items())
 
     return [source for source in source_status
             if not (applicable := [row for row in rows if row.source in (None, source)])
