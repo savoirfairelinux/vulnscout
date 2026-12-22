@@ -725,6 +725,11 @@ GET /api/vulnerabilities/<id>
 Optional `variant_id` applies variant-scoped effort/CVSS and observation text selection; `project_id` scopes texts to a project when no variant is supplied.
 With `variant_id` and `agent_scoped=1`, the vulnerability must be in that variant's active scope (`404` otherwise), and packages are scoped accordingly. Malformed UUID filters return `400`. Missing vulnerabilities currently return plain-text `Not found`.
 
+`scanner_verdicts` lists recorded local-engine results in the same scope,
+including the package, variant, scan source, scan ID, and timestamp. These
+results are separate from triage assessments. `include_outdated=1` also
+includes recorded results from historical scans.
+
 ### Get Variant-Specific Vulnerability Data
 
 ```

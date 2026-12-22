@@ -147,8 +147,7 @@ class TestSbomCveCheckScan:
         assert any("no vulnerabilities" in line for line in operation["logs"])
         assert operation["progress"]["message"].startswith("Found 0 vulnerabilities")
 
-    def test_matched_vulnerabilities_are_listed_in_the_log(self, app, ids):
-        """Persisted CVE identifiers appear in the per-package log line."""
+    def test_matched_vulnerabilities_are_logged_and_verdicts_are_exposed(self, app, ids):
         engine = MagicMock()
         engine.applicable_vulns.return_value = iter([(_SimpleComputed(), "affected")])
 
@@ -158,6 +157,12 @@ class TestSbomCveCheckScan:
 
         assert operation["error"] is None
         assert any("CVE-2024-SCCTEST-01" in line for line in operation["logs"])
+        response = app.test_client().get(
+            f"/api/vulnerabilities/{_SimpleComputed.identifier}?variant_id={ids['variant_id']}"
+        )
+        assert response.status_code == 200
+        [verdict] = response.json["scanner_verdicts"]
+        assert (verdict["source"], verdict["package"], verdict["verdict"]) == ("scc", "openssl@1.1.1", "affected")
 
     def test_package_level_failure_is_logged_and_scan_continues(self, app, ids):
         """One unscannable package does not abort the whole run."""

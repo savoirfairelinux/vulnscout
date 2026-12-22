@@ -1786,7 +1786,7 @@ function mockNetworkWithVulnById(
         if (assessMatch) return JSON.stringify([]);
         const variantsMatch = url.match(/\/api\/vulnerabilities\/([^/]+)\/variants/);
         if (variantsMatch) return JSON.stringify(VARIANTS);
-        const vulnMatch = url.match(/\/api\/vulnerabilities\/([^/]+)$/);
+        const vulnMatch = new URL(url).pathname.match(/\/api\/vulnerabilities\/([^/]+)$/);
         if (vulnMatch) {
             const id = decodeURIComponent(vulnMatch[1]);
             return JSON.stringify({ id, version: '4.0', base_score: 5 });
@@ -1887,7 +1887,7 @@ function mockNetworkWithDeferredVuln(
         if (assessMatch) return JSON.stringify([]);
         const variantsMatch = url.match(/\/api\/vulnerabilities\/([^/]+)\/variants/);
         if (variantsMatch) return JSON.stringify(VARIANTS);
-        const vulnMatch = url.match(/\/api\/vulnerabilities\/([^/]+)$/);
+        const vulnMatch = new URL(url).pathname.match(/\/api\/vulnerabilities\/([^/]+)$/);
         if (vulnMatch) {
             const id = decodeURIComponent(vulnMatch[1]);
             if (id in deferGates) await deferGates[id];
@@ -1953,20 +1953,27 @@ describe('Review — Assessments tab navigation', () => {
         expect(screen.getByTestId('vuln-modal-nav-info')).toBeInTheDocument();
     });
 
-    test('clicking Next fetches and displays the next distinct vulnerability', async () => {
+    test.each([
+        ['project_id=proj1', { projectId: 'proj1' }],
+        ['variant_id=v1', { variantId: 'v1' }],
+    ])('scopes vulnerability details on open and Next to %s', async (query, scope) => {
         mockNetworkWithVulnById([NAV_DUP_A, NAV_DUP_B, NAV_OTHER]);
-        render(<Review projectId="proj1" />);
+        render(<Review {...scope} />);
         const user = userEvent.setup();
 
         await openAssessmentsModal(user, 0);
         expect(await screen.findByTestId('vuln-modal-nav-info')).toHaveTextContent('nav 0 of 2');
         expect(screen.getByTestId('vuln-modal-vuln-id')).toHaveTextContent('CVE-NAV-1');
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining(`/api/vulnerabilities/CVE-NAV-1?${query}`),
+            expect.anything(),
+        );
 
         await user.click(screen.getByText('nav-next'));
 
         await waitFor(() => {
             expect(fetchMock).toHaveBeenCalledWith(
-                expect.stringContaining('/api/vulnerabilities/CVE-NAV-2'),
+                expect.stringContaining(`/api/vulnerabilities/CVE-NAV-2?${query}`),
                 expect.anything(),
             );
         });
@@ -2155,6 +2162,49 @@ describe('Review — Assessments tab navigation', () => {
         release();
         await new Promise((r) => setTimeout(r, 0));
         expect(screen.getByTestId('vuln-modal-vuln-id')).toHaveTextContent('CVE-NAV-2');
+    });
+
+    test('a pending modal open is discarded after changing projects', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        mockNetworkWithDeferredVuln([NAV_DUP_A], { 'CVE-NAV-1': gate });
+        const { rerender } = render(<Review projectId="proj1" />);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByTitle('Click to view details'));
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-1?project_id=proj1'),
+            expect.anything(),
+        );
+        rerender(<Review projectId="proj2" />);
+        await act(async () => { release(); });
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+
+        await openAssessmentsModal(user, 0);
+        expect(screen.getByTestId('vuln-modal')).toHaveAttribute('data-project-id', 'proj2');
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-1?project_id=proj2'),
+            expect.anything(),
+        );
+    });
+
+    test('changing variants closes the modal and discards pending navigation', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        mockNetworkWithDeferredVuln([NAV_DUP_A, NAV_OTHER], { 'CVE-NAV-2': gate });
+        const { rerender } = render(<Review variantId="v1" />);
+        const user = userEvent.setup();
+
+        await openAssessmentsModal(user, 0);
+        await user.click(screen.getByText('nav-next'));
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.stringContaining('/api/vulnerabilities/CVE-NAV-2?variant_id=v1'),
+            expect.anything(),
+        );
+        rerender(<Review variantId="v2" />);
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
+        await act(async () => { release(); });
+        expect(screen.queryByTestId('vuln-modal')).not.toBeInTheDocument();
     });
 });
 

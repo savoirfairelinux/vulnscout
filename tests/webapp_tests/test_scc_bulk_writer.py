@@ -104,8 +104,7 @@ def _make_packages(names):
 def _scan_pkg(writer, pkg, computed_status_pairs):
     """Feed one package's engine output through the writer.
 
-    Every verdict is forwarded — including ``not_affected`` and ``fixed`` — so
-    the full VEX picture reaches persistence, mirroring the sbom-cve-check-scan callers.
+    Every verdict is forwarded as scanner evidence, mirroring the scan callers.
     """
     seen = set()
     for computed, status in computed_status_pairs:
@@ -634,9 +633,7 @@ class TestSccBulkWriter:
             assert assessment.simplified_status == "Pending Assessment"
             assert assessment.origin == "scc"
 
-    def test_not_affected_and_fixed_are_persisted_as_pending_for_new_cves(self, app):
-        """For new CVEs, one pending assessment is created per new vulnerability
-        regardless of the engine verdict."""
+    def test_verdicts_are_recorded_separately_from_new_pending_assessments(self, app):
         with app.app_context():
             project = Project.create("P")
             variant = Variant.create("V", project.id)
@@ -648,23 +645,26 @@ class TestSccBulkWriter:
                 (_Computed("CVE-2023-0001"), "affected"),
                 (_Computed("CVE-2023-0002"), "not_affected"),
                 (_Computed("CVE-2023-0003"), "fixed"),
+                (_Computed("CVE-2023-0004"), "under_investigation"),
             ])
             writer.flush()
 
-            ids = {f.vulnerability_id for f in _db.session.query(Finding).all()}
-            assert ids == {"CVE-2023-0001", "CVE-2023-0002", "CVE-2023-0003"}
+            verdicts = {
+                obs.finding.vulnerability_id: obs.scanner_verdict
+                for obs in Observation.get_by_scan(scan.id)
+            }
+            assert verdicts == {
+                "CVE-2023-0001": "affected",
+                "CVE-2023-0002": "not_affected",
+                "CVE-2023-0003": "fixed",
+                "CVE-2023-0004": "under_investigation",
+            }
 
             statuses = {
                 a.target_rows[0].finding.vulnerability_id: a.status
                 for a in _db.session.query(Assessment).all()
             }
-            # All new findings start as under_investigation regardless of the
-            # engine verdict; a human must triage before a verdict is recorded.
-            assert statuses == {
-                "CVE-2023-0001": "under_investigation",
-                "CVE-2023-0002": "under_investigation",
-                "CVE-2023-0003": "under_investigation",
-            }
+            assert statuses == dict.fromkeys(verdicts, "under_investigation")
 
     def test_matching_last_assessment_writes_no_new_one(self, app):
         """When the engine confirms a finding's current state (even via an
@@ -765,7 +765,8 @@ class TestSccBulkWriter:
                         (variant_2.id, finding.id)
                     ]
 
-    def test_changed_status_writes_no_new_assessment_if_one_exists(self, app):
+    @pytest.mark.parametrize("origin, source", [("custom", None), ("sbom", "Imported SBOM")])
+    def test_changed_status_writes_no_new_assessment_if_one_exists(self, app, origin, source):
         """When a finding already has an assessment the sbom-cve-check-scan leaves it
         untouched, regardless of the engine's current verdict."""
         with app.app_context():
@@ -777,7 +778,7 @@ class TestSccBulkWriter:
             existing = Finding.create(pkg.id, "CVE-2023-0001", commit=False)
             Assessment.create(
                 status="not_affected", targets=[(variant.id, existing.id)],
-                origin="manual", commit=False,
+                origin=origin, source=source, commit=False,
             )
             _db.session.commit()
 
@@ -789,9 +790,56 @@ class TestSccBulkWriter:
             assessments = list(_assessments_for(existing.id, variant.id))
             assert len(assessments) == 1
             assert assessments[0].status == "not_affected"
-            # The scan still observed the finding.
+            assert assessments[0].origin == origin
+            assert assessments[0].source == source
             assert _db.session.query(Observation).filter_by(
-                finding_id=existing.id, scan_id=scan.id).count() == 1
+                finding_id=existing.id, scan_id=scan.id).one().scanner_verdict == "affected"
+
+    def test_details_scope_verdicts_to_project_variant_and_scan(self, app, tmp_path):
+        scan_file = tmp_path / "scan_status.txt"
+        scan_file.write_text("__END_OF_SCAN_SCRIPT__")
+        app.config["SCAN_FILE"] = str(scan_file)
+        with app.app_context():
+            project = Project.create("P")
+            variant = Variant.create("x86", project.id)
+            other = Variant.create("arm", project.id)
+            outside_project = Project.create("Other project")
+            outside_variant = Variant.create("x86", outside_project.id)
+            pkg = _make_packages([("busybox", "1.37.0")])[0]
+            computed = _Computed("CVE-2018-1000500")
+
+            def run_scan(target, verdict, day, *, in_progress=False):
+                scan = Scan.create("scan", target.id, scan_type="tool", scan_source="scc", in_progress=in_progress)
+                scan.timestamp = datetime(2026, 12, day, tzinfo=timezone.utc)
+                writer = _SccBulkWriter(scan.id, target.id, [pkg])
+                _scan_pkg(writer, pkg, [(computed, verdict)])
+                writer.flush()
+                return str(scan.id)
+
+            original = run_scan(variant, "affected", 1)
+            latest = run_scan(variant, "fixed", 2)
+            sibling_scan = run_scan(other, "not_affected", 3)
+            run_scan(variant, "not_affected", 4, in_progress=True)
+            run_scan(outside_variant, "affected", 5)
+
+            client = app.test_client()
+            details_url = f"/api/vulnerabilities/{computed.identifier}"
+            project_response = client.get(f"{details_url}?project_id={project.id}")
+            assert project_response.status_code == 200
+            assert {row["scan_id"] for row in project_response.json["scanner_verdicts"]} == {latest, sibling_scan}
+
+            url = f"{details_url}?variant_id={variant.id}"
+            response = client.get(url)
+            assert response.status_code == 200
+            [verdict] = response.json["scanner_verdicts"]
+            assert {
+                key: verdict[key] for key in ("scan_id", "variant", "package", "source", "verdict")
+            } == {
+                "scan_id": latest, "variant": "x86", "package": "busybox@1.37.0",
+                "source": "scc", "verdict": "fixed",
+            }
+            history = client.get(url + "&include_outdated=1").json["scanner_verdicts"]
+            assert [(row["scan_id"], row["verdict"]) for row in history] == [(latest, "fixed"), (original, "affected")]
 
     def test_duplicate_cve_within_package_deduped(self, app):
         """If the same CVE is offered twice for one package it yields one finding."""

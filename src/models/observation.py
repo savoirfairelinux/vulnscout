@@ -5,7 +5,7 @@ import uuid
 import typing
 
 from sqlalchemy.orm import Mapped, relationship, mapped_column
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, String
 
 from ..extensions import db, Base
 
@@ -22,6 +22,7 @@ class Observation(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     finding_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("findings.id"), nullable=False, index=True)
     scan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scans.id"), nullable=False, index=True)
+    scanner_verdict: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     scan: Mapped["Scan"] = relationship("Scan", back_populates="observations")
     finding: Mapped["Finding"] = relationship("Finding", back_populates="observations")

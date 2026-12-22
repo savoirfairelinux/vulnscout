@@ -4,8 +4,7 @@ import TableGeneric from "../components/TableGeneric";
 import Assessments from "../handlers/assessments";
 import type { AiAssessmentEdits, Assessment, ReviewTimeEstimate, ReviewCustomCvss } from "../handlers/assessments";
 import { asAssessment, isMultiTarget, reconcileTargetPairs, sharesNotesWithNewTargets } from "../handlers/assessments";
-import type { Vulnerability } from "../handlers/vulnerabilities";
-import { asVulnerability } from "../handlers/vulnerabilities";
+import Vulnerabilities, { type Vulnerability } from "../handlers/vulnerabilities";
 import VulnModal from "../components/VulnModal";
 import FilterOption from "../components/FilterOption";
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -348,6 +347,18 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
     const [modalVuln, setModalVuln] = useState<Vulnerability | undefined>(undefined);
     const [modalVulnIndex, setModalVulnIndex] = useState<number | undefined>(undefined);
     const [modalVulnIds, setModalVulnIds] = useState<string[]>([]);
+    const fetchGenRef = useRef(0);
+    const closeVulnModal = useCallback(() => {
+        fetchGenRef.current++;
+        setModalVuln(undefined);
+        setModalVulnIndex(undefined);
+        setModalVulnIds([]);
+    }, []);
+
+    useLayoutEffect(() => {
+        closeVulnModal();
+    }, [closeVulnModal, listScope]);
+
     const displayedVulnIdsRef = useRef<string[]>([]);
     const [agentVisibleRows, setAgentVisibleRows] = useState<{ section: ReviewTab; ids: string[] }>({ section: 'assessments', ids: [] });
 
@@ -359,7 +370,6 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             openVulnerabilityId: modalVuln?.id,
         });
     }, [activeTab, search, agentVisibleRows, modalVuln?.id, onAgentContextChange]);
-    const fetchGenRef = useRef(0);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const shortcutButtonRef = useRef<HTMLButtonElement>(null);
     const shortcutDropdownRef = useRef<HTMLDivElement>(null);
@@ -1205,14 +1215,11 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
 
     const fetchVulnForModal = useCallback(async (vulnId: string): Promise<Vulnerability | undefined> => {
         try {
-            const [vulnRes, assessRes] = await Promise.all([
-                fetch(`${import.meta.env.VITE_API_URL}/api/vulnerabilities/${encodeURIComponent(vulnId)}`, { mode: 'cors' }),
+            const [vuln, assessRes] = await Promise.all([
+                Vulnerabilities.getDetails(vulnId, variantId, projectId),
                 fetch(`${import.meta.env.VITE_API_URL}/api/vulnerabilities/${encodeURIComponent(vulnId)}/assessments`, { mode: 'cors' }),
             ]);
-            if (!vulnRes.ok) throw new Error(`HTTP ${vulnRes.status}`);
-            const vulnData = await vulnRes.json();
-            const vuln = asVulnerability(vulnData);
-            if (Array.isArray(vuln)) return undefined;
+            if (!vuln) return undefined;
 
             if (assessRes.ok) {
                 const assessData = await assessRes.json();
@@ -1225,7 +1232,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
             console.error("Failed to load vulnerability:", err);
             return undefined;
         }
-    }, []);
+    }, [variantId, projectId]);
 
     // Opens the modal with navigation context so the modal renders Previous/Next
     // buttons across the vulnerabilities currently displayed in the active tab.
@@ -2127,14 +2134,7 @@ function Review({ variantId, projectId, onAssessmentChanged, onAgentContextChang
                     appendAssessment={() => {}}
                     appendCVSS={() => null}
                     patchVuln={() => {}}
-                    onClose={() => {
-                        // Invalidate any in-flight fetch so its late completion
-                        // cannot re-open the modal with a stale vulnerability.
-                        fetchGenRef.current++;
-                        setModalVuln(undefined);
-                        setModalVulnIndex(undefined);
-                        setModalVulnIds([]);
-                    }}
+                    onClose={closeVulnModal}
                     vulnerabilities={modalVulnIndex !== undefined ? modalVulnIds.map(id => ({ id } as unknown as Vulnerability)) : undefined}
                     currentIndex={modalVulnIndex}
                     onNavigate={handleModalNavigation}

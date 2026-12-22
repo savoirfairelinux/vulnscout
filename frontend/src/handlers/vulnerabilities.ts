@@ -24,12 +24,24 @@ type StatusSummary = {
     has_active_status: boolean;
 };
 
+type ScannerVerdict = {
+    id: string;
+    verdict: 'fixed' | 'affected' | 'not_affected' | 'under_investigation';
+    source: string | null;
+    scan_id: string;
+    timestamp: string | null;
+    variant_id: string;
+    variant: string;
+    package: string;
+};
+
 type Vulnerability = {
     id: string;
     aliases: string[];
     related_vulnerabilities: string[];
     namespace: string;
     found_by: string[];
+    scanner_verdicts?: ScannerVerdict[];
     datasource: string;
     packages: string[];
     packages_current: string[];
@@ -295,6 +307,7 @@ const asVulnerability = (data: any): Vulnerability | [] => {
         related_vulnerabilities: asStringArray(data?.related_vulnerabilities),
         namespace: "unknown",
         found_by: asStringArray(data?.found_by),
+        scanner_verdicts: Array.isArray(data?.scanner_verdicts) ? data.scanner_verdicts : undefined,
         datasource: "unknown",
         packages: asStringArray(data?.packages),
         packages_current: asStringArray(data?.packages_current),

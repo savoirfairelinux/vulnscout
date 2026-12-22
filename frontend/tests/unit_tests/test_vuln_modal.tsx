@@ -113,6 +113,25 @@ describe('Vulnerability Modal', () => {
         expect(desc).toBeInTheDocument();
     })
 
+    test('shows a fixed scanner verdict without changing Pending Assessment', async () => {
+        const vuln: Vulnerability = {
+            ...vulnerability,
+            simplified_status: 'Pending Assessment',
+            assessments: [],
+            scanner_verdicts: [{
+                id: 'observation-1', verdict: 'fixed', package: 'busybox@1.37.0',
+                variant_id: 'variant-1', variant: 'x86', scan_id: 'scan-1',
+                source: 'scc', timestamp: '2026-12-21T00:00:00Z',
+            }],
+        };
+        render(<VulnModal vuln={vuln} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
+
+        expect(await screen.findByText('Scanner verdicts')).toBeInTheDocument();
+        const verdict = screen.getByText('Fixed').closest('li');
+        expect(verdict).toHaveTextContent('busybox@1.37.0 (x86) · sbom-cve-check');
+        expect(screen.getByText('Status:').parentElement).toHaveTextContent('Pending Assessment');
+    });
+
     test('render urls without datasource', async () => {
         // ARRANGE
         render(<VulnModal vuln={vulnerability} onClose={() => {}} appendAssessment={() => {}} appendCVSS={() => null} patchVuln={() => {}} />);
