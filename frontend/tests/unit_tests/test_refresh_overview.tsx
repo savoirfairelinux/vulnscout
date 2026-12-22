@@ -534,6 +534,18 @@ describe('Refresh overview', () => {
         expect(list).toHaveBeenCalledTimes(1);
     });
 
+    test('loads the timeline and result for only the selected variant subset', async () => {
+        render(<MemoryRouter><RefreshOverview projectId="project-a" variantIds={['variant-a', 'variant-b']}
+            multiOperation="intersection" comparisonScope /></MemoryRouter>);
+        const scope = { project_id: 'project-a', variant_ids: 'variant-a,variant-b' };
+        expect(await openResult()).toBeInTheDocument();
+        expect(latest).toHaveBeenCalledWith(scope, expect.any(AbortSignal));
+        expect(list).toHaveBeenCalledWith(expect.objectContaining(scope), expect.any(AbortSignal));
+        expect(detail).toHaveBeenCalledWith('persisted-run', scope, expect.any(AbortSignal));
+        await waitFor(() => expect(detail).toHaveBeenCalledWith('persisted-run',
+            expect.objectContaining({ ...scope, limit: 25 }), expect.any(AbortSignal)));
+    });
+
     test('never broadens unsupported comparison scopes into project requests', () => {
         render(<MemoryRouter><RefreshOverview projectId="project-a" comparisonScope /></MemoryRouter>);
         expect(screen.getByRole('alert')).toHaveTextContent('No broader scope has been loaded');

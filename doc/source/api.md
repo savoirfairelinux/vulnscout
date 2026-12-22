@@ -2041,12 +2041,15 @@ GET /api/refresh-runs/<run_id>/metadata
 GET /api/refresh-runs/<run_id>/export?format=json|csv
 ```
 
-All accept optional `project_id`, `variant_id`, `vuln_id`, `source`, `field`,
+All accept optional `project_id`, `variant_id`, `variant_ids` (comma-separated),
+`vuln_id`, `source`, `field`,
 `kind=first_enrichment|changed`, and
 `change_type=addition|modification|removal`. Scope uses immutable captured active
 observation/package links, including shared CVEs, and removes other scopes'
 package links. `latest` chooses by scoped target coverage, not by whether any
 fields changed. Empty-target runs match only their captured initiating scope.
+`variant_ids` takes precedence over `variant_id` and matches any listed variant
+within the requested project.
 `limit` defaults to 100 (maximum 1000), `offset` to 0; pagination applies to
 changes in detail responses and to runs in list responses. Exports include all
 filtered changes without pagination. Coverage is never truncated or affected

@@ -330,6 +330,40 @@ def test_shared_cve_visibility_is_captured_and_package_links_are_scope_filtered(
     assert {item["run_id"] for item in listed} == {run, scoped}
 
 
+def test_refresh_history_for_a_subset_of_project_variants(app, client):
+    with app.app_context():
+        finding = db.session.scalar(db.select(Finding).where(Finding.vulnerability_id == CVE))
+        variants = [Variant(id=uuid.uuid4(), name=name, project_id=uuid.UUID(PROJECT))
+                    for name in ("board-b", "board-c")]
+        db.session.add_all(variants)
+        db.session.flush()
+        for variant in variants:
+            scan = Scan(id=uuid.uuid4(), variant_id=variant.id, scan_type="sbom")
+            db.session.add(scan)
+            db.session.flush()
+            db.session.add(Observation(finding_id=finding.id, scan_id=scan.id))
+        db.session.commit()
+        selected = {VARIANT, str(variants[0].id)}
+        excluded = str(variants[1].id)
+        run = create_run({"epss": [CVE]})
+        _change(run, 0.7)
+        finish_source(run, "epss")
+        excluded_run = create_run({"epss": []}, scope={"project_id": PROJECT, "variant_id": excluded})
+        finish_source(excluded_run, "epss")
+        selected_run = create_run({"epss": []}, scope={"project_id": PROJECT, "variant_id": str(variants[0].id)})
+        finish_source(selected_run, "epss")
+
+    query = {"project_id": PROJECT, "variant_ids": ",".join(sorted(selected))}
+    listed = client.get("/api/refresh-runs", query_string=query).get_json()["runs"]
+    assert {item["run_id"] for item in listed} == {run, selected_run}
+    assert client.get("/api/refresh-runs/latest", query_string=query).get_json()["run_id"] == selected_run
+    data = client.get(f"/api/refresh-runs/{run}", query_string=query).get_json()
+    assert data["summary"]["refreshed_vulnerabilities"] == 1
+    for row in (data["coverage"][0], data["changes"][0]):
+        assert {package["variant_id"] for package in row["packages"]} == selected
+    assert client.get(f"/api/refresh-runs/{excluded_run}", query_string=query).status_code == 404
+
+
 def test_mixed_batch_sources_are_visible_only_in_their_initiating_project(app, client):
     with app.app_context():
         project = Project(id=uuid.uuid4(), name="other")

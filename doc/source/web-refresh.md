@@ -54,10 +54,11 @@ to the scope that initiated the refresh. Package links and coverage are scoped
 by the server. The selector already identifies the viewing scope, so internal
 project, variant, package and run IDs are not repeated in the page.
 
-Use one project (all its variants) or a single variant. Variant comparisons are
-not result scopes; the page asks you to select a project or variant rather than
-silently broadening the results to the whole project. Refreshing from a
-comparison still targets only its vulnerabilities.
+Select all project variants, a single variant, or a subset of variants. History
+shows recorded runs and evidence for any of the selected variants; it does not
+recompute the comparison of their vulnerabilities. When using the dedicated
+two-variant comparison, select the variants directly to see their history.
+Refreshing from a comparison still targets only its vulnerabilities.
 
 Runs follow the Scan tab's timeline,
 with provider markers, dated cards, status badges and highlighted change counts.
