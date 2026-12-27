@@ -157,6 +157,44 @@ def test_native_package_filter_applies_to_queued_scans(app, ids):
 class TestNvdScan:
     """NVD scan against the REST API."""
 
+    @pytest.mark.parametrize("existing", [False, True])
+    @patch("src.controllers.nvd_db.NVD_DB")
+    def test_api_scan_persists_version_evidence(self, mock_nvd, app, ids, existing):
+        from src.models import Vulnerability
+
+        cve_id = "CVE-2026-1234"
+        if existing:
+            from datetime import datetime
+            with app.app_context():
+                rec = Vulnerability.create_record(id=cve_id, description="existing")
+                rec.update_record(
+                    versions_data={"old": {"fix": [">? 1"], "affected": ["<= 1"]}},
+                    nvd_versions_fetched_at=datetime(2020, 1, 1),
+                )
+        mock_nvd.extract_cve_details = _RealNvdDb.extract_cve_details
+        cve = {
+            "id": cve_id,
+            "configurations": [{"nodes": [{"cpeMatch": [{
+                "criteria": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+                "vulnerable": True, "versionEndExcluding": "2.0",
+            }]}]}],
+        }
+        mock_nvd.return_value.api_get_cves_by_cpe.return_value = [{"cve": cve}]
+        _run(app, run_nvd_scan, _context("nvd", ids["variant_id"], mode="api"))
+        with app.app_context():
+            rec = _db.session.get(Vulnerability, cve_id)
+            expected = {"openssl (nvd-cpe-match)": {"fix": [">=? 2.0"], "affected": ["< 2.0"]}}
+            assert rec.versions_data == expected
+            timestamp = rec.nvd_versions_fetched_at
+            assert timestamp is not None
+            assert timestamp.year > 2020
+        mock_nvd.return_value.api_get_cves_by_cpe.return_value = [{"cve": {"id": cve_id}}]
+        _run(app, run_nvd_scan, _context("nvd", ids["variant_id"], mode="api"))
+        with app.app_context():
+            rec = _db.session.get(Vulnerability, cve_id)
+            assert rec.versions_data == expected
+            assert rec.nvd_versions_fetched_at == timestamp
+
     @patch("src.controllers.nvd_db.NVD_DB")
     def test_discovered_cves_are_persisted(self, MockNvdDb, app, ids):
         """Every CVE returned for a CPE becomes a vulnerability record."""

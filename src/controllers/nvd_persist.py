@@ -12,6 +12,8 @@ still owns its own progress reporting and finding/observation creation.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from ..extensions import db
 from ..models.vulnerability import Vulnerability as VulnModel
 from ..models.metrics import Metrics as MetricsModel
@@ -23,8 +25,8 @@ def persist_nvd_cve(cve_id: str, details: dict) -> VulnModel:
 
     *details* is the dict returned by
     :func:`~src.controllers.nvd_extract.extract_cve_details`.  Only empty fields
-    are filled in on an existing record, so scanner data never overwrites
-    richer values already present.  The row is flushed (``commit=False``); the
+    are filled in on an existing record, except version evidence, which is
+    refreshed when available. Missing evidence leaves prior data untouched. The
     caller is responsible for committing and for creating findings/observations.
 
     :return: the persisted :class:`Vulnerability` model.
@@ -59,6 +61,14 @@ def persist_nvd_cve(cve_id: str, details: dict) -> VulnModel:
             update["weaknesses"] = details["weaknesses"]
         if update:
             existing_vuln.update_record(**update, commit=False)
+
+    versions_data = details.get("versions_data")
+    if versions_data is not None:
+        existing_vuln.update_record(
+            versions_data=versions_data,
+            nvd_versions_fetched_at=datetime.now(timezone.utc),
+            commit=False,
+        )
 
     _persist_cvss_metric(details, existing_vuln)
     return existing_vuln

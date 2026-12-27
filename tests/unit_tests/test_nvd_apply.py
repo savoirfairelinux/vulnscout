@@ -24,8 +24,10 @@ class FakeVuln:
         self.cpes = kwargs.get("cpes", [])
         self.publish_date = kwargs.get("publish_date", None)
         self.nvd_last_modified = kwargs.get("nvd_last_modified", None)
+        self.versions_data = kwargs.get("versions_data", None)
         self.nvd_fetched_at = None
         self.nvd_data_updated_at = None
+        self.nvd_versions_fetched_at = None
         self._updates: dict = {}
 
     def update_record(self, commit=True, **kwargs):
@@ -107,3 +109,26 @@ def test_apply_nvd_update_commit_false_passed():
     apply_nvd_update(vuln, details, NOW)
 
     assert vuln._updates.get("commit") is False
+
+
+def test_apply_nvd_update_versions_only_stamps_versions_fetch_timestamp():
+    vuln = FakeVuln(versions_data={"existing": ["1.0"]})
+    details = {"versions_data": {"existing": ["1.0"]}}
+
+    changed = apply_nvd_update(vuln, details, NOW)
+
+    assert changed is False
+    assert vuln.nvd_versions_fetched_at == NOW
+    assert vuln.nvd_data_updated_at is None
+
+
+def test_apply_nvd_update_changed_versions_data_sets_data_timestamp():
+    vuln = FakeVuln(versions_data={"existing": ["1.0"]})
+    details = {"versions_data": {"existing": ["2.0"]}}
+
+    changed = apply_nvd_update(vuln, details, NOW)
+
+    assert changed is True
+    assert vuln.versions_data == {"existing": ["2.0"]}
+    assert vuln.nvd_versions_fetched_at == NOW
+    assert vuln.nvd_data_updated_at == NOW

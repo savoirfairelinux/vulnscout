@@ -628,12 +628,8 @@ class VulnerabilitiesController:
                         api_weaknesses_to_list_str(cve_json["weaknesses"])
                         if "weaknesses" in cve_json else None
                     )
-                    # Fix scrapper for versions_data
-                    from typing import cast
-                    from ..helpers.fixs_scrapper import FixsScrapper, NvdCve
-                    fix_scrapper = FixsScrapper()
-                    fix_scrapper.search_in_nvd({"cve": cast(NvdCve, cve_json)})
-                    vuln.versions_data = fix_scrapper.list_per_packages()
+                    from .nvd_extract import extract_version_constraints
+                    versions_data = extract_version_constraints(cve_json)
                     vuln.patch_url = (
                         api_references_filter_patches(cve_json["references"])
                         if "references" in cve_json else None
@@ -652,7 +648,11 @@ class VulnerabilitiesController:
                             rec.update_record(
                                 publish_date=publish_date or rec.publish_date,
                                 weaknesses=vuln.weaknesses,
-                                versions_data=vuln.versions_data,
+                                versions_data=versions_data,
+                                nvd_versions_fetched_at=(
+                                    datetime.datetime.now(datetime.timezone.utc)
+                                    if versions_data is not None else None
+                                ),
                                 patch_url=vuln.patch_url,
                                 nvd_last_modified=vuln.nvd_last_modified,
                                 nvd_fetched_at=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),

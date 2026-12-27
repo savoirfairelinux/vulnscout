@@ -454,6 +454,10 @@ class TestNvdScanCLI:
                     "published": "2023-01-01T00:00:00.000",
                     "lastModified": "2023-06-01T00:00:00.000",
                     "vulnStatus": "Analyzed",
+                    "configurations": [{"nodes": [{"cpeMatch": [{
+                        "criteria": "cpe:2.3:a:vendor:example:*:*:*:*:*:*:*:*",
+                        "vulnerable": True, "versionEndIncluding": "1.2",
+                    }]}]}],
                 }
             }
         ]
@@ -477,6 +481,12 @@ class TestNvdScanCLI:
                 _db.select(Scan).where(Scan.scan_source == "nvd")
             ).scalars().all()
             assert len(scans) >= 1
+            from src.models.vulnerability import Vulnerability
+            vuln = _db.session.get(Vulnerability, "CVE-2023-0001")
+            assert vuln.versions_data == {
+                "example (nvd-cpe-match)": {"fix": [">? 1.2"], "affected": ["<= 1.2"]}
+            }
+            assert vuln.nvd_versions_fetched_at is not None
 
     @patch("src.bin.cmd_vuln_scan.NVD_DB")
     def test_nvd_scan_enriches_existing_vuln(self, MockNvdDb, app, ids):

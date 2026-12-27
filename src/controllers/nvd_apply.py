@@ -55,6 +55,7 @@ def apply_nvd_update(vuln_record, details: dict, now: datetime.datetime) -> bool
     None values in *details* are treated as "no data" and never overwrite.
     """
     update_kwargs: dict = {}
+    changed = False
 
     fields = [
         ("description", "description"),
@@ -65,14 +66,24 @@ def apply_nvd_update(vuln_record, details: dict, now: datetime.datetime) -> bool
         ("cpes", "cpes"),
         ("publish_date", "publish_date"),
         ("nvd_last_modified", "nvd_last_modified"),
+        ("versions_data", "versions_data"),
     ]
     for detail_key, model_attr in fields:
         new_val = details.get(detail_key)
         if new_val is not None and new_val != getattr(vuln_record, model_attr):
             update_kwargs[model_attr] = new_val
+            changed = True
 
-    if not update_kwargs:
-        vuln_record.update_record(nvd_fetched_at=now, commit=False)
+    versions_data = details.get("versions_data")
+    if versions_data is not None:
+        update_kwargs["nvd_versions_fetched_at"] = now
+
+    if not changed:
+        vuln_record.update_record(
+            nvd_fetched_at=now,
+            commit=False,
+            **update_kwargs,
+        )
         return False
 
     update_kwargs["nvd_fetched_at"] = now
