@@ -325,6 +325,7 @@ def osv_scan_command(project: str, variant: str | None, run_id: str | None = Non
 
 
 def _osv_scan(variant_uuid, packages, purl_to_packages, osv, scan: ScanModel) -> None:
+    from ..controllers.osv_advisory import persist_osv_advisory
     total_pkgs = len(purl_to_packages)
     vulns_found: set = set()
     observation_pairs: set = set()
@@ -346,40 +347,12 @@ def _osv_scan(variant_uuid, packages, purl_to_packages, osv, scan: ScanModel) ->
         _echo_query_results(idx, total_pkgs, pkg_label, vuln_ids)
 
         for osv_vuln in osv_vulns:
-            vuln_id = osv_vuln.get("id", "")
-            if not vuln_id:
-                continue
-
-            all_ids = [vuln_id] + [
-                a for a in osv_vuln.get("aliases", [])
-                if a.startswith("CVE-")
-            ]
-            vulns_found.add(vuln_id)
-            osv_desc = osv_vuln.get("summary") or osv_vuln.get("details")
-
-            for vid in all_ids:
-                existing_vuln = _db.session.get(VulnModel, vid.upper())
-                if existing_vuln is None:
-                    existing_vuln = VulnModel.create_record(
-                        id=vid,
-                        description=osv_desc,
-                        links=[
-                            r.get("url")
-                            for r in osv_vuln.get("references", [])
-                            if r.get("url")
-                        ] or None,
-                    )
-                    existing_vuln.add_found_by("osv")
-                else:
-                    existing_vuln.add_found_by("osv")
-                    if not existing_vuln.description and osv_desc:
-                        existing_vuln.update_record(
-                            description=osv_desc, commit=False,
-                        )
-
-                for pkg in matched_packages:
-                    _persist_finding(pkg.id, vid, scan.id, variant_uuid, "osv",
-                                     observation_pairs, assessed_findings)
+            vuln_id = persist_osv_advisory(
+                osv_vuln, matched_packages, purl_str, scan, variant_uuid,
+                observation_pairs, assessed_findings,
+            )
+            if vuln_id:
+                vulns_found.add(vuln_id)
 
     _db.session.commit()
     echo(

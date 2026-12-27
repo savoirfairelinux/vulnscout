@@ -309,7 +309,9 @@ class TestOsvScan:
     def test_advisory_and_its_cve_alias_are_persisted(self, query, app, ids):
         """An advisory is recorded under its own id and under its aliases."""
         query.return_value = [
-            {"id": "GHSA-1234-5678", "aliases": ["CVE-2023-9999"]},
+            {"id": "GHSA-1234-5678", "aliases": ["CVE-2023-9999"],
+             "affected": [{"package": {"ecosystem": "PyPI", "name": "requests"},
+                           "ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "3"}]}]}]},
         ]
 
         ctx = _context("osv", ids["variant_id"])
@@ -322,6 +324,11 @@ class TestOsvScan:
             from src.models.vulnerability import Vulnerability
             assert _db.session.get(Vulnerability, "GHSA-1234-5678") is not None
             assert _db.session.get(Vulnerability, "CVE-2023-9999") is not None
+            from src.models.osv_evidence import OSVEvidence
+            rows = _db.session.scalars(_db.select(OSVEvidence)).all()
+            assert len(rows) == 4
+            assert sum(row.matched_affected_indices == [0] for row in rows) == 2
+            assert sum(row.matched_affected_indices == [] for row in rows) == 2
 
     @patch("src.controllers.osv_client.OSVClient.query_by_purl")
     def test_scan_without_matches_reports_zero_vulnerabilities(

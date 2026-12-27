@@ -207,3 +207,64 @@ def test_scan_failure_and_deletion_cleanup_only_owned_evidence(database):
     db.session.delete(example_finding)
     db.session.commit()
     assert db.session.get(OSVEvidence, kept_id) is None
+
+
+@pytest.mark.parametrize(("purl", "package", "expected"), [
+    ("pkg:pypi/Foo_Bar@1", {"ecosystem": "PyPI", "name": "foo-bar"}, [0]),
+    ("pkg:pypi/foo@1?arch=arm", {"ecosystem": "PyPI", "name": "foo"}, []),
+    ("pkg:npm/%40scope/foo@1", {"ecosystem": "npm", "name": "@scope/foo"}, [0]),
+    ("pkg:npm/%40scope/foo@1", {"ecosystem": "npm", "name": "@other/foo"}, []),
+    ("pkg:maven/org.example/foo@1", {"ecosystem": "Maven", "name": "org.example:foo"}, [0]),
+    ("pkg:generic/foo@1", {"ecosystem": "PyPI", "name": "foo"}, []),
+    ("pkg:pypi/foo@1?arch=arm", {"purl": "pkg:pypi/foo?arch=arm"}, [0]),
+    ("pkg:pypi/foo@1?arch=arm", {"purl": "pkg:pypi/foo?arch=arm",
+                                 "ecosystem": "PyPI", "name": "foo"}, [0]),
+    ("pkg:pypi/foo@1", {"purl": "pkg:pypi/foo", "ecosystem": "npm", "name": "foo"}, []),
+    ("pkg:pypi/foo@1", {"purl": "pkg:pypi/foo", "ecosystem": "PyPI", "name": "bar"}, []),
+    ("pkg:pypi/foo@1?arch=arm", {"purl": "pkg:pypi/foo?arch=x86"}, []),
+    ("pkg:cargo/foo@1", {"ecosystem": "crates.io", "name": "foo"}, [0]),
+    ("pkg:golang/example.org/foo@1", {"ecosystem": "Go", "name": "example.org/foo"}, [0]),
+    ("pkg:pypi/foo@1", {"purl": "invalid"}, []),
+    ("pkg:pypi/foo@1", {"ecosystem": "PyPI", "name": None}, []),
+    ("invalid", {"ecosystem": "PyPI", "name": "foo"}, []),
+])
+def test_conservative_osv_package_matching(purl, package, expected):
+    from src.controllers.osv_advisory import _matched_indices
+    assert _matched_indices(purl, [{"package": package}]) == expected
+
+
+def test_missing_osv_package_is_unmatched():
+    from src.controllers.osv_advisory import _matched_indices
+    assert _matched_indices("pkg:pypi/foo@1", [{"package": None}]) == []
+
+
+def test_invalid_osv_aliases_fail_before_recording(database):
+    from src.controllers.osv_advisory import persist_osv_advisory
+    variants, findings = database
+    scan = _scan(variants[0], 1)
+    with pytest.raises(ValueError, match="Invalid aliases"):
+        persist_osv_advisory(
+            {"id": "GHSA-example", "aliases": [None]}, [findings[0].package],
+            PURL, scan, variants[0].id, set(), set(),
+        )
+    assert db.session.scalars(db.select(OSVEvidence)).all() == []
+
+
+def test_ingestion_retains_aliases_and_unmatched_entries_without_duplicates(database):
+    from src.controllers.osv_advisory import persist_osv_advisory
+
+    variants, findings = database
+    scan = _scan(variants[0], 1)
+    advisory = {
+        "id": "GHSA-example", "aliases": ["CVE-2026-1234", "GHSA-other"],
+        "affected": AFFECTED + [{"package": {"ecosystem": "PyPI", "name": "different"}, "ranges": []}],
+    }
+    pairs, assessments = set(), set()
+    for _ in range(2):
+        persist_osv_advisory(advisory, [findings[0].package], PURL, scan, variants[0].id, pairs, assessments)
+    db.session.commit()
+    rows = db.session.scalars(db.select(OSVEvidence).where(OSVEvidence.scan_id == scan.id)).all()
+    assert len(rows) == 2
+    assert {row.finding.vulnerability_id for row in rows} == {"GHSA-example".upper(), "CVE-2026-1234"}
+    assert all(row.aliases == advisory["aliases"] and row.affected == advisory["affected"] for row in rows)
+    assert all(row.matched_affected_indices == [0] for row in rows)
