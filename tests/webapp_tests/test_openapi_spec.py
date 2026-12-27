@@ -7,7 +7,7 @@ import json
 import re
 from io import BytesIO
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from jsonschema.exceptions import ValidationError
@@ -469,6 +469,84 @@ def test_documented_schemas_match_nonempty_runtime_responses(client, contract_da
 def test_spec_server_respects_deployment_prefix(client):
     spec = client.get("/api/openapi", environ_overrides={"SCRIPT_NAME": "/vulnscout"}).get_json()
     assert spec["servers"][0]["url"] == "/vulnscout/"
+
+
+def test_single_assessment_nvd_evidence_is_separate_and_schema_valid(client, app, contract_data):
+    from src.models.vulnerability import Vulnerability
+
+    path = "/api/assessments/" + contract_data["assessment_id"]
+    before = client.get(path).get_json()
+    assert before["version_evidence"]["nvd"] == {
+        "state": "unavailable", "evidence_updated_at": None, "constraints_by_product": {},
+    }
+    assert before["targets"][0]["version_evidence"]["osv"] == {
+        "state": "unavailable", "advisories": [], "unmatched_advisories": [],
+    }
+    constraints = {"example (nvd-cpe-match)": {"fix": [">=? 2"], "affected": ["< 2"]}}
+    with app.app_context():
+        vuln = db.session.get(Vulnerability, "CVE-2024-1234")
+        vuln.versions_data = constraints
+        db.session.commit()
+    after = client.get(path).get_json()
+    assert after["version_evidence"]["nvd"] == {
+        "state": "available", "evidence_updated_at": None, "constraints_by_product": constraints,
+    }
+    assert after["assessment_fingerprint"] == before["assessment_fingerprint"]
+    assert after["targets"] == before["targets"]
+    spec = client.get("/api/openapi").get_json()
+    schema = spec["paths"]["/api/assessments/{assessment_id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"]
+    _assert_payload_matches(spec, schema, after)
+
+
+def test_target_osv_evidence_is_isolated_and_retained(client, app, contract_data):
+    from datetime import datetime, timezone
+    from src.models.osv_evidence import OSVEvidence
+
+    path = "/api/assessments/" + contract_data["assessment_id"]
+    before = client.get(path).get_json()
+    with app.app_context():
+        assessment = db.session.get(Assessment, UUID(contract_data["assessment_id"]))
+        first = assessment.target_rows[0]
+        second = Variant.create("second", first.variant.project_id)
+        db.session.add(AssessmentTarget(assessment_id=assessment.id, variant_id=second.id, finding_id=first.finding_id))
+        db.session.commit()
+        fingerprint_before_evidence = client.get(path).get_json()["assessment_fingerprint"]
+        old = Scan.create("old", first.variant_id, "tool", "osv")
+        later = Scan.create("later without match", first.variant_id, "tool", "osv")
+        ongoing = Scan.create("unfinished", second.id, "tool", "osv", in_progress=True)
+        for scan, advisory, indices in (
+            (old, "GHSA-old", [0]), (old, "GHSA-unmatched", []), (ongoing, "GHSA-private", [0]),
+        ):
+            db.session.add(OSVEvidence(
+                scan_id=scan.id, finding_id=first.finding_id, advisory_id=advisory,
+                queried_purl="pkg:pypi/example@1.0", retrieved_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                aliases=["CVE-2024-1234"], affected=[{
+                    "package": {"ecosystem": "PyPI", "name": "example"},
+                    "ranges": [{"type": "GIT", "events": [{"fixed": "abcdef"}]}],
+                }], matched_affected_indices=indices,
+            ))
+        db.session.commit()
+        old_id = str(old.id)
+        assert later.id != old.id
+        second_id = str(second.id)
+
+    payload = client.get(path).get_json()
+    targets = {target["variant_id"]: target for target in payload["targets"]}
+    first_osv = targets[contract_data["variant_id"]]["version_evidence"]["osv"]
+    second_osv = targets[second_id]["version_evidence"]["osv"]
+    assert first_osv["state"] == "available"
+    assert [entry["id"] for entry in first_osv["advisories"]] == ["GHSA-old"]
+    assert first_osv["advisories"][0]["scan_id"] == old_id
+    assert first_osv["advisories"][0]["scan_timestamp"] is not None
+    assert [entry["id"] for entry in first_osv["unmatched_advisories"]] == ["GHSA-unmatched"]
+    assert second_osv == {"state": "unavailable", "advisories": [], "unmatched_advisories": []}
+    assert payload["status"] == before["status"]
+    assert payload["assessment_fingerprint"] == fingerprint_before_evidence
+    spec = client.get("/api/openapi").get_json()
+    schema = spec["paths"]["/api/assessments/{assessment_id}"]["get"]["responses"]["200"]["content"][
+        "application/json"]["schema"]
+    _assert_payload_matches(spec, schema, payload)
 
 
 @pytest.mark.parametrize("path", [

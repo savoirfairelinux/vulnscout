@@ -160,7 +160,7 @@ class TestNvdScan:
     @pytest.mark.parametrize("existing", [False, True])
     @patch("src.controllers.nvd_db.NVD_DB")
     def test_api_scan_persists_version_evidence(self, mock_nvd, app, ids, existing):
-        from src.models import Vulnerability
+        from src.models import Assessment, AssessmentTarget, Finding, Vulnerability
 
         cve_id = "CVE-2026-1234"
         if existing:
@@ -188,6 +188,17 @@ class TestNvdScan:
             timestamp = rec.nvd_versions_fetched_at
             assert timestamp is not None
             assert timestamp.year > 2020
+            assessment_id = _db.session.scalar(
+                _db.select(Assessment.id).join(AssessmentTarget).join(Finding)
+                .where(Finding.vulnerability_id == cve_id)
+            )
+        response = app.test_client().get(f"/api/assessments/{assessment_id}")
+        assert response.status_code == 200
+        evidence = response.get_json()["version_evidence"]["nvd"]
+        assert evidence["state"] == "available"
+        assert evidence["constraints_by_product"] == expected
+        assert evidence["evidence_updated_at"] is not None
+
         mock_nvd.return_value.api_get_cves_by_cpe.return_value = [{"cve": {"id": cve_id}}]
         _run(app, run_nvd_scan, _context("nvd", ids["variant_id"], mode="api"))
         with app.app_context():
@@ -329,6 +340,30 @@ class TestOsvScan:
             assert len(rows) == 4
             assert sum(row.matched_affected_indices == [0] for row in rows) == 2
             assert sum(row.matched_affected_indices == [] for row in rows) == 2
+            from src.models.assessment import Assessment
+            from src.models.assessment_target import AssessmentTarget
+            from src.models.finding import Finding
+            assessments = _db.session.scalars(
+                _db.select(Assessment).join(AssessmentTarget).join(Finding)
+                .where(Finding.vulnerability_id == "CVE-2023-9999")
+            ).all()
+            target = next(
+                a.target_rows[0] for a in assessments if a.target_rows[0].finding.package.name == "requests"
+            )
+            pending = Assessment.create(
+                "under_investigation", targets=[(target.variant_id, target.finding_id)], origin="ai",
+            )
+            assessment_id = str(pending.id)
+        response = app.test_client().get(f"/api/assessments/{assessment_id}")
+        assert response.status_code == 200
+        osv = response.get_json()["targets"][0]["version_evidence"]["osv"]
+        assert response.get_json()["origin"] == "ai"
+        assert response.get_json()["status"] == "under_investigation"
+        assert osv["state"] == "available"
+        assert osv["advisories"][0]["id"] == "GHSA-1234-5678"
+        assert osv["advisories"][0]["affected"][0]["ranges"][0]["events"] == [{"fixed": "3"}]
+        assert osv["advisories"][0]["queried_purl"] == "pkg:pypi/requests@2.28.0"
+        assert osv["unmatched_advisories"] == []
 
     @patch("src.controllers.osv_client.OSVClient.query_by_purl")
     def test_scan_without_matches_reports_zero_vulnerabilities(

@@ -230,6 +230,36 @@ SCHEMAS: dict[str, Any] = {
             "variant_id": _UUID, "package": _PACKAGE_ID, "has_review": _BOOL, "is_stale": _BOOL,
         }, ("variant_id", "package", "has_review", "is_stale"))),
     }, ("id", "vuln_id", "packages", "targets", "variant_ids", "variant_id", "status")),
+    "NvdVersionEvidence": _object({
+        "state": {"type": "string", "enum": ["available", "unavailable"]},
+        "evidence_updated_at": _DATE,
+        "constraints_by_product": _map(_object({
+            "fix": _STRINGS, "affected": _STRINGS,
+        }, ("fix", "affected"))),
+    }, ("state", "evidence_updated_at", "constraints_by_product")),
+    "OsvAdvisoryEvidence": _object({
+        "id": _STRING, "aliases": _STRINGS, "queried_purl": _STRING, "scan_id": _UUID,
+        "scan_timestamp": _DATE, "retrieved_at": _DATE, "affected": _array(_object({}, additionalProperties=True)),
+    }, ("id", "aliases", "queried_purl", "scan_id", "scan_timestamp", "retrieved_at", "affected")),
+    "OsvVersionEvidence": _object({
+        "state": {"type": "string", "enum": ["available", "unavailable"]},
+        "advisories": _array(_ref("OsvAdvisoryEvidence")),
+        "unmatched_advisories": _array(_ref("OsvAdvisoryEvidence")),
+    }, ("state", "advisories", "unmatched_advisories")),
+    "AssessmentDetail": {
+        "allOf": [
+            _ref("Assessment"),
+            _object({
+                "version_evidence": _object({"nvd": _ref("NvdVersionEvidence")}, ("nvd",)),
+                "targets": _array({"allOf": [
+                    _ref("AssessmentTarget"),
+                    _object({"version_evidence": _object({
+                        "osv": _ref("OsvVersionEvidence"),
+                    }, ("osv",))}, ("version_evidence",)),
+                ]}),
+            }, ("version_evidence", "targets")),
+        ],
+    },
     "AssessmentCollection": {
         "anyOf": [
             _array(_ref("Assessment")), _map(_ref("Assessment")),

@@ -1332,13 +1332,28 @@ def init_app(app: Flask) -> None:
         """Return a single assessment by identifier.
 
         OpenAPI:
-        response 200 Assessment Assessment payload, targets, fingerprint, and reviews.
+        response 200 AssessmentDetail Assessment payload, targets, fingerprint, reviews and source evidence.
         response 404 Error Assessment not found.
         """
         item = DBAssessment.get_by_id(assessment_id)
         if item is None:
             return {"error": "Not found"}, 404
         payload = annotate_targets([item])[0]
+        from ..models.vulnerability import Vulnerability
+        vulnerability = db.session.get(Vulnerability, item.vuln_id)
+        constraints = vulnerability.versions_data if vulnerability else None
+        payload["version_evidence"] = {"nvd": {
+            "state": "available" if constraints else "unavailable",
+            "evidence_updated_at": ensure_utc_iso(vulnerability.nvd_versions_fetched_at) if vulnerability else None,
+            "constraints_by_product": constraints or {},
+        }}
+        from ..helpers.osv_evidence import latest_osv_evidence
+        evidence_by_pair = latest_osv_evidence([
+            (target.variant_id, target.finding_id) for target in item.target_rows
+        ])
+        rows_by_target = {
+            (str(target.variant_id), target.finding.package.string_id): target for target in item.target_rows
+        }
         variant_project_ids = {
             variant_id: project_id
             for variant_id, project_id in db.session.execute(
@@ -1350,6 +1365,28 @@ def init_app(app: Flask) -> None:
         for target in payload["targets"]:
             variant_uuid = UUID(target["variant_id"])
             target["project_id"] = str(variant_project_ids[variant_uuid])
+            row = rows_by_target[target["variant_id"], target["package"]]
+            matched, unmatched = [], []
+            for evidence in evidence_by_pair[row.variant_id, row.finding_id]:
+                indices = set(evidence.matched_affected_indices or [])
+                fields = {
+                    "id": evidence.advisory_id,
+                    "aliases": evidence.aliases,
+                    "queried_purl": evidence.queried_purl,
+                    "scan_id": str(evidence.scan_id),
+                    "scan_timestamp": ensure_utc_iso(evidence.scan.timestamp),
+                    "retrieved_at": ensure_utc_iso(evidence.retrieved_at),
+                }
+                matched_entries = [entry for i, entry in enumerate(evidence.affected) if i in indices]
+                unmatched_entries = [entry for i, entry in enumerate(evidence.affected) if i not in indices]
+                if matched_entries:
+                    matched.append({**fields, "affected": matched_entries})
+                if unmatched_entries or not evidence.affected:
+                    unmatched.append({**fields, "affected": unmatched_entries})
+            target["version_evidence"] = {"osv": {
+                "state": "available" if matched else "unavailable",
+                "advisories": matched, "unmatched_advisories": unmatched,
+            }}
         project_ids = set(variant_project_ids.values())
         payload["project_id"] = (
             str(next(iter(project_ids))) if len(project_ids) == 1 else None

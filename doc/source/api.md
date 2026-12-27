@@ -900,8 +900,30 @@ every `(variant_id, package)` pair the assessment covers, each annotated with
 }
 ```
 
-Single-assessment responses also include flattened `packages`, `variant_id` (null for multi-variant scope), `variant_ids`, `source`, `last_update`, `project_id`, `assessment_fingerprint`, and `reviews`.
+Single-assessment responses also include flattened `packages`, `variant_id` (null for multi-variant scope), `variant_ids`, `source`, `last_update`, `project_id`, `assessment_fingerprint`, `reviews` and `version_evidence.nvd`, with `state`
+(`available` or `unavailable`), `evidence_updated_at` (nullable), and
+`constraints_by_product`. These CVE-level constraints are not assigned to a
+target and are not an assessment verdict. The inferred `?` boundaries are not
+proof of a fixed release; product names and configuration relationships may
+be flattened, and non-vulnerable CPE matches do not necessarily establish a
+fix. `unavailable` means unknown, not that no fix exists. Legacy
+data has a null evidence timestamp. GET reads retained data without a network
+lookup and does not change fingerprints or VEX exports.
 Targets include `project_id`. `simplified_status` is not part of this serializer. Use the fingerprint when writing an independent review below.
+
+Each target also includes `version_evidence.osv`: `advisories` contains
+conservatively matched affected entries; `unmatched_advisories` retains entries
+whose package identity could not be established. Both preserve the advisory
+ID, aliases, queried PURL, scan ID, scan timestamp, retrieval time and original affected
+entries. `state` is `available` only when matched entries exist; otherwise it
+is `unavailable` (unknown). OSV Git range events can be commits, not versions.
+
+For each exact variant/finding, queried PURL and advisory ID, GET selects the
+latest retained completed scan containing that record, ordered by scan start
+time and then scan ID. A later absence, failed query, or deleted scan does not
+prove a fix; retained evidence can be stale. Scans may finish after individual
+PURL failures, which are logged. Existing installations must run a new OSV
+scan to collect this evidence; there is no automatic backfill.
 
 ### List Assessments for a Vulnerability
 

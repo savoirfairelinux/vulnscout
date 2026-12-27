@@ -6,6 +6,7 @@
 from uuid import UUID
 
 from sqlalchemy import tuple_
+from sqlalchemy.orm import contains_eager
 
 from ..extensions import db
 from ..models.osv_evidence import OSVEvidence
@@ -30,6 +31,7 @@ def latest_osv_evidence(
         query = (
             db.select(Scan.variant_id, OSVEvidence)
             .join(Scan, Scan.id == OSVEvidence.scan_id)
+            .options(contains_eager(OSVEvidence.scan))
             .where(
                 Scan.in_progress.is_(False),
                 tuple_(Scan.variant_id, OSVEvidence.finding_id).in_(pairs[start:start + _SQL_VARIABLE_LIMIT]),
