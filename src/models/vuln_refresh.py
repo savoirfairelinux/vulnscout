@@ -42,6 +42,7 @@ class VulnRefresh(Base):
     nvd_last_modified: Mapped[str | None] = mapped_column(Text)
     nvd_fetched_at: Mapped[datetime | None]
     nvd_data_updated_at: Mapped[datetime | None]
+    nvd_versions_fetched_at: Mapped[datetime | None]
 
     # GHSA enrichment timestamps
     ghsa_fetched_at: Mapped[datetime | None]
