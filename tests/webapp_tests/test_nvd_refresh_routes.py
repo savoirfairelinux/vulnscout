@@ -57,6 +57,68 @@ def existing_cve_id():
     return "CVE-2020-35492"
 
 
+@pytest.mark.parametrize("surface", ["cli", "bulk", "single"])
+@pytest.mark.parametrize("mode", ["local", "api"])
+def test_version_evidence_refresh_preserves_unknowns(app, client, existing_cve_id, surface, mode):
+    from src.controllers.vulnerabilities import VulnerabilitiesController
+
+    cve = {
+        "id": existing_cve_id,
+        "configurations": [{"nodes": [{"cpeMatch": [{
+            "criteria": "cpe:2.3:a:vendor:example:*:*:*:*:*:*:*:*",
+            "vulnerable": True, "versionStartIncluding": "1.0", "versionEndExcluding": "2.0",
+        }]}]}],
+    }
+
+    def run(payload):
+        with patch("src.controllers.vulnerabilities.get_cve_json", return_value=payload), \
+             patch("src.routes.vulnerabilities.get_cve_json", return_value=payload), \
+             patch("src.routes.vulnerabilities.NVD_DB.api_get_cve",
+                   return_value=(200, {"vulnerabilities": [{"cve": payload}]})), \
+             patch("src.controllers.refresh_jobs.NVD_DB.api_get_cve",
+                   return_value=(200, {"vulnerabilities": [{"cve": payload}]})), \
+             patch("src.controllers.refresh_jobs._get_scc_engine") as engine:
+            engine.return_value.nvd_snapshot_lookup.return_value = lambda _identifier: payload
+            if surface == "single":
+                assert client.post(f"/api/vulnerabilities/{existing_cve_id}/nvd-refresh",
+                                   json={"mode": mode}).status_code == 200
+            else:
+                with app.app_context():
+                    if surface == "bulk":
+                        run_nvd_refresh(JobContext("test:nvd-refresh", {"ids": [existing_cve_id], "mode": mode}))
+                    else:
+                        ctrl = VulnerabilitiesController.__new__(VulnerabilitiesController)
+                        ctrl.vulnerabilities = {existing_cve_id: db.session.get(Vulnerability, existing_cve_id)}
+                        ctrl._db_record_cache = {}
+                        ctrl.fetch_nvd_data()
+                    db.session.commit()
+
+    run(cve)
+    with app.app_context():
+        rec = db.session.get(Vulnerability, existing_cve_id)
+        assert rec.versions_data == {
+            "example (nvd-cpe-match)": {"fix": [">=? 2.0", "<? 1.0"], "affected": ["< 2.0", ">= 1.0"]}
+        }
+        assert rec.nvd_versions_fetched_at is not None
+        timestamp = rec.nvd_versions_fetched_at
+    run({"id": existing_cve_id})
+    with app.app_context():
+        rec = db.session.get(Vulnerability, existing_cve_id)
+        assert rec.versions_data["example (nvd-cpe-match)"]["fix"] == [">=? 2.0", "<? 1.0"]
+        assert rec.nvd_versions_fetched_at == timestamp
+
+
+def test_unrelated_update_keeps_version_evidence_timestamp(app, existing_cve_id):
+    from datetime import datetime
+    with app.app_context():
+        rec = db.session.get(Vulnerability, existing_cve_id)
+        rec.update_record(versions_data={"example": {}}, nvd_versions_fetched_at=datetime(2026, 1, 1))
+        rec.update_record(description="other update", versions_data={"example": {}})
+        assert rec.nvd_versions_fetched_at == datetime(2026, 1, 1)
+        rec.update_record(versions_data={"example": {"fix": ["new"]}})
+        assert rec.nvd_versions_fetched_at is None
+
+
 class TestCvssRefresh:
 
     @pytest.mark.parametrize("surface", ["nvd-refresh", "refresh", "bulk"])

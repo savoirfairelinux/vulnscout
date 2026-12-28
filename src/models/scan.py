@@ -16,6 +16,7 @@ if typing.TYPE_CHECKING:
     # avoid circular imports, https://stackoverflow.com/a/79601366
     from .sbom_document import SBOMDocument
     from .observation import Observation
+    from .osv_evidence import OSVEvidence
 
 
 class Scan(Base):
@@ -47,6 +48,9 @@ class Scan(Base):
     observations: Mapped[list["Observation"]] = relationship(
         back_populates="scan",
         cascade="all, delete-orphan"
+    )
+    osv_evidence: Mapped[list["OSVEvidence"]] = relationship(
+        back_populates="scan", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:

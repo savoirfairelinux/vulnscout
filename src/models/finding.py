@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
     from ..models import TimeEstimate, Vulnerability, Observation
     from .assessment_target import AssessmentTarget
+    from .osv_evidence import OSVEvidence
 
 
 class Finding(Base):
@@ -37,6 +38,8 @@ class Finding(Base):
     package: Mapped["Package"] = relationship()
     vulnerability: Mapped["Vulnerability"] = relationship(back_populates="findings")
     observations: Mapped[list["Observation"]] = relationship(
+        back_populates="finding", cascade="all, delete-orphan")
+    osv_evidence: Mapped[list["OSVEvidence"]] = relationship(
         back_populates="finding", cascade="all, delete-orphan")
     assessment_targets: Mapped[list["AssessmentTarget"]] = relationship(
         back_populates="finding",

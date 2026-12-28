@@ -113,14 +113,8 @@ def test_api_references_filter_patches():
 
 
 def test_fetch_cve_data_success(monkeypatch):
-    class FakeFixScrapper:
-        def search_in_nvd(self, vuln):
-            pass
-
-        def list_per_packages(self):
-            return {"pkg": {"fix": ["1.1"], "affected": ["1.0"]}}
-
-    monkeypatch.setattr("src.controllers.nvd_db.FixsScrapper", FakeFixScrapper)
+    monkeypatch.setattr("src.controllers.nvd_db.extract_version_constraints",
+                        lambda cve: {"pkg": {"fix": ["1.1"], "affected": ["1.0"]}})
 
     api_resp = {
         "vulnerabilities": [
@@ -171,15 +165,6 @@ def test_fetch_cve_data_connection_error(monkeypatch):
 
 
 def test_fetch_cve_data_no_weaknesses_no_references(monkeypatch):
-    class FakeFixScrapper:
-        def search_in_nvd(self, vuln):
-            pass
-
-        def list_per_packages(self):
-            return {}
-
-    monkeypatch.setattr("src.controllers.nvd_db.FixsScrapper", FakeFixScrapper)
-
     api_resp = {
         "vulnerabilities": [
             {

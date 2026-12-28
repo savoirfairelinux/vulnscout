@@ -84,13 +84,9 @@ class FixsScrapper:
         Generate a list of FixSolution from a NVD node
         Internal use only
         """
-        is_negated = negate
-        if "nodes" in node:
-            for child in node["nodes"]:
-                self._search_in_nvd_node(child, negate)
-            return
-        if "negate" in node and node["negate"]:
-            is_negated = not is_negated
+        is_negated = negate != bool(node.get("negate"))
+        for child in node.get("nodes", []):
+            self._search_in_nvd_node(child, is_negated)
         if "cpeMatch" in node:
             for match in node["cpeMatch"]:
                 res = self._extract_from_criteria(match["criteria"])

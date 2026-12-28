@@ -13,6 +13,7 @@ from .package_dependency import PackageDependency
 from .vulnerability import Vulnerability
 from .finding import Finding
 from .observation import Observation
+from .osv_evidence import OSVEvidence
 from .assessment import Assessment
 from .assessment_target import AssessmentTarget, GroupInvariantError
 from .time_estimate import TimeEstimate

@@ -194,6 +194,7 @@ def test_failed_cli_step_is_removed_without_removing_completed_steps(app, ids, c
             patch("src.controllers.scc_engine.get_engine", return_value=engine), \
             patch("src.bin.cmd_vuln_scan.get_engine", return_value=engine), \
             patch("src.bin.cmd_vuln_scan._SccBulkWriter.flush", side_effect=error), \
+            patch("src.controllers.osv_ingest.create_observation_and_assessment", side_effect=error), \
             patch("src.bin.cmd_vuln_scan._persist_finding", side_effect=error):
         nvd.extract_cve_details = _RealNvdDb.extract_cve_details
         nvd.return_value.api_get_cves_by_cpe.return_value = [{"cve": {"id": "CVE-2026-1234"}}]
@@ -454,6 +455,10 @@ class TestNvdScanCLI:
                     "published": "2023-01-01T00:00:00.000",
                     "lastModified": "2023-06-01T00:00:00.000",
                     "vulnStatus": "Analyzed",
+                    "configurations": [{"nodes": [{"cpeMatch": [{
+                        "criteria": "cpe:2.3:a:vendor:example:*:*:*:*:*:*:*:*",
+                        "vulnerable": True, "versionEndIncluding": "1.2",
+                    }]}]}],
                 }
             }
         ]
@@ -477,6 +482,12 @@ class TestNvdScanCLI:
                 _db.select(Scan).where(Scan.scan_source == "nvd")
             ).scalars().all()
             assert len(scans) >= 1
+            from src.models.vulnerability import Vulnerability
+            vuln = _db.session.get(Vulnerability, "CVE-2023-0001")
+            assert vuln.versions_data == {
+                "example (nvd-cpe-match)": {"fix": [">? 1.2"], "affected": ["<= 1.2"]}
+            }
+            assert vuln.nvd_versions_fetched_at is not None
 
     @patch("src.bin.cmd_vuln_scan.NVD_DB")
     def test_nvd_scan_enriches_existing_vuln(self, MockNvdDb, app, ids):
@@ -606,6 +617,8 @@ class TestOsvScanCLI:
                 "summary": "test osv vuln",
                 "aliases": ["CVE-2023-9999"],
                 "references": [{"url": "https://example.com"}],
+                "affected": [{"package": {"ecosystem": "PyPI", "name": "example"},
+                              "ranges": [{"type": "GIT", "events": [{"fixed": "abcdef"}]}]}],
             }
         ]
 
@@ -625,6 +638,11 @@ class TestOsvScanCLI:
                 _db.select(Scan).where(Scan.scan_source == "osv")
             ).scalars().all()
             assert len(scans) >= 1
+            from src.models.osv_evidence import OSVEvidence
+            evidence = _db.session.scalars(_db.select(OSVEvidence)).all()
+            assert evidence
+            assert {row.finding.vulnerability_id for row in evidence} == {"GHSA-TEST-0001", "CVE-2023-9999"}
+            assert all(row.affected[0]["ranges"][0]["events"] == [{"fixed": "abcdef"}] for row in evidence)
 
     @patch("src.bin.cmd_vuln_scan.OSVClient")
     def test_osv_scan_enriches_existing_vuln(self, MockOsvClient, app, ids):
@@ -664,6 +682,22 @@ class TestOsvScanCLI:
         assert result.exit_code == 0, result.output
         assert "Scan complete" in result.output
         assert "0 unique vulnerabilities" in result.output
+
+    @patch("src.bin.cmd_vuln_scan.OSVClient")
+    def test_failed_ingestion_removes_committed_scan_evidence(self, client, app, ids):
+        from src.models.osv_evidence import OSVEvidence
+
+        client.return_value.query_by_purl.return_value = [
+            {"id": "GHSA-first", "aliases": ["CVE-2026-1111"], "affected": []},
+            {"id": "GHSA-invalid", "affected": "invalid"},
+        ]
+        result = app.test_cli_runner().invoke(args=[
+            "osv-scan", "--project", ids["project_name"], "--variant", ids["variant_name"],
+        ])
+        assert result.exit_code != 0
+        with app.app_context():
+            assert _db.session.scalars(_db.select(OSVEvidence)).all() == []
+            assert _db.session.scalars(_db.select(Scan).where(Scan.scan_source == "osv")).all() == []
 
     @pytest.mark.parametrize("global_purls", [[], ["pkg:pypi/nopurl-pkg@1.0"]])
     @patch("src.bin.cmd_vuln_scan.OSVClient")

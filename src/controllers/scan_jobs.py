@@ -619,53 +619,10 @@ def _collect_purls(
     return purl_to_packages, packages_with_purls
 
 
-def _persist_osv_vulnerability(
-    osv_vuln: dict,
-    matched: List[Package],
-    scan: Scan,
-    variant_uuid: uuid_module.UUID,
-    observation_pairs: Set[Tuple[uuid_module.UUID, uuid_module.UUID]],
-    assessed_findings: Set[Tuple[uuid_module.UUID, uuid_module.UUID]],
-) -> str | None:
-    """Record one OSV advisory and its CVE aliases against every matched package."""
-    from ..models.vulnerability import Vulnerability as VulnModel
-
-    vuln_id = osv_vuln.get("id", "")
-    if not vuln_id:
-        return None
-
-    aliases = [
-        alias for alias in osv_vuln.get("aliases", []) if alias.startswith("CVE-")
-    ]
-    description = osv_vuln.get("summary") or osv_vuln.get("details")
-    links = [
-        ref.get("url") for ref in osv_vuln.get("references", []) if ref.get("url")
-    ] or None
-
-    for identifier in [vuln_id] + aliases:
-        existing = db.session.get(VulnModel, identifier.upper())
-        if existing is None:
-            existing = VulnModel.create_record(
-                id=identifier, description=description, links=links
-            )
-            existing.add_found_by("osv")
-        else:
-            existing.add_found_by("osv")
-            if not existing.description and description:
-                existing.update_record(description=description, commit=False)
-
-        for package in matched:
-            finding = Finding.get_or_create(package.id, identifier)
-            create_observation_and_assessment(
-                finding, scan, variant_uuid, "osv",
-                observation_pairs, assessed_findings,
-            )
-    return vuln_id
-
-
 def run_osv_scan(ctx: JobContext) -> None:
     """Query OSV.dev for every PURL carried by the variant's packages."""
     from .osv_client import OSVClient
+    from .osv_advisory import persist_osv_advisory
 
     variant_uuid = _variant_uuid(ctx)
     try:
@@ -711,8 +668,8 @@ def run_osv_scan(ctx: JobContext) -> None:
                 ctx.report(index, total, f"{index}/{total} PURLs")
 
                 for osv_vuln in osv_vulns:
-                    recorded = _persist_osv_vulnerability(
-                        osv_vuln, matched, scan, variant_uuid,
+                    recorded = persist_osv_advisory(
+                        osv_vuln, matched, purl_str, scan, variant_uuid,
                         observation_pairs, assessed_findings,
                     )
                     if recorded:

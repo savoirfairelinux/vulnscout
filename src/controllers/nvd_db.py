@@ -20,9 +20,10 @@ import urllib.error
 import time
 from typing import Optional, Tuple
 
-from ..helpers.fixs_scrapper import FixsScrapper
 from ..helpers.base_api_client import BaseAPIClient
-from .nvd_extract import extract_cve_details, api_weaknesses_to_list_str, api_references_filter_patches
+from .nvd_extract import (
+    extract_cve_details, extract_version_constraints, api_weaknesses_to_list_str, api_references_filter_patches,
+)
 
 
 def parse_nvd_lookup(payload: object, cve_id: str) -> dict | None:
@@ -232,8 +233,6 @@ class NVD_DB(BaseAPIClient):
                 return None
             vuln = data["vulnerabilities"][0]
             cve = vuln["cve"]
-            fix_scrapper = FixsScrapper()
-            fix_scrapper.search_in_nvd(vuln)
             return {
                 "published": cve.get("published"),
                 "lastModified": cve.get("lastModified"),
@@ -241,7 +240,7 @@ class NVD_DB(BaseAPIClient):
                     api_weaknesses_to_list_str(cve["weaknesses"])
                     if "weaknesses" in cve else []
                 ),
-                "versions_data": fix_scrapper.list_per_packages(),
+                "versions_data": extract_version_constraints(cve),
                 "patch_url": (
                     api_references_filter_patches(cve["references"])
                     if "references" in cve else []

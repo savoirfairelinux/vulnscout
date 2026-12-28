@@ -12,6 +12,34 @@ from __future__ import annotations
 import datetime
 
 
+def extract_version_constraints(cve: dict) -> dict | None:
+    """Extract usable NVD constraints, or None when configurations are unavailable."""
+    from typing import cast
+    from ..helpers.fixs_scrapper import FixsScrapper, NvdCve
+
+    configurations = cve.get("configurations")
+    if not isinstance(configurations, list) or not configurations:
+        return None
+
+    def valid_node(node: object) -> bool:
+        if not isinstance(node, dict):
+            return False
+        matches = node.get("cpeMatch", [])
+        children = node.get("nodes", [])
+        return (
+            isinstance(matches, list)
+            and all(isinstance(m, dict) and isinstance(m.get("criteria"), str) for m in matches)
+            and isinstance(children, list)
+            and all(valid_node(child) for child in children)
+        )
+
+    if not all(valid_node(node) for node in configurations):
+        return None
+    scraper = FixsScrapper()
+    scraper.search_in_nvd({"cve": cast(NvdCve, cve)})
+    return scraper.list_per_packages() or None
+
+
 def extract_affected_cpes(cve: dict) -> list[str]:
     """Return deduplicated vulnerable CPE criteria from NVD configurations."""
     configurations = cve.get("configurations", [])
@@ -139,6 +167,7 @@ def extract_cve_details(cve: dict) -> dict:
         "publish_date": publish_date,
         "weaknesses": weaknesses or None,
         "cpes": extract_affected_cpes(cve),
+        "versions_data": extract_version_constraints(cve),
         "nvd_last_modified": cve.get("lastModified"),
     }
 

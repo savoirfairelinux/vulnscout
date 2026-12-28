@@ -187,6 +187,19 @@ def test_not_cpe_nvd_scan(ex_nvd_not_cpe):
     assert len(fxs.list_vulnerables_versions()) == 0
 
 
+def test_version_extraction_requires_valid_configuration_and_handles_nested_nodes():
+    from src.controllers.nvd_extract import extract_version_constraints
+
+    match = {"criteria": "cpe:2.3:a:vendor:pkg:*:*:*:*:*:*:*:*",
+             "vulnerable": True, "versionEndIncluding": "1.5"}
+    assert extract_version_constraints({}) is None
+    assert extract_version_constraints({"configurations": [{"nodes": [{"cpeMatch": [{}]}]}]}) is None
+    result = extract_version_constraints({"configurations": [{
+        "negate": True, "nodes": [{"cpeMatch": [match]}],
+    }]})
+    assert result == {"pkg (nvd-cpe-match)": {"fix": ["<= 1.5"], "affected": [">? 1.5"]}}
+
+
 def test_all_cve_scan(ex_nvd_simple, ex_nvd_start_end, ex_nvd_inversed, ex_nvd_not_cpe):
     fxs = FixsScrapper()
     fxs.search_in_nvd({
